@@ -2477,6 +2477,21 @@ export default function PublicOrderFormPage() {
     }
   }, [orderFormPackageId, orderablePublicPackages]);
 
+  // A package tapped in the landing page's live price block (Bright, 30 Nov
+  // 2026). protohub-price-block.js forwards it from the page; only the parent
+  // page may send it, and only a package this form can sell is taken - the
+  // same as the customer tapping it here.
+  useEffect(() => {
+    const onPick = (event: MessageEvent) => {
+      if (window.parent === window || event.source !== window.parent) return;
+      if (event.data?.type !== "protohub-select-package") return;
+      const id = String(event.data.packageId ?? "");
+      if (orderablePublicPackages.some((item) => item.id === id)) setOrderFormPackageId(id);
+    };
+    window.addEventListener("message", onPick);
+    return () => window.removeEventListener("message", onPick);
+  }, [orderablePublicPackages]);
+
   useEffect(() => {
     const siblings = chosenPackage?.companionProducts ?? [];
     const companionKeys = new Set(
@@ -6548,5 +6563,143 @@ export default function PublicOrderFormPage() {
         </div>
       )}
     </main>
+  );
+}
+
+
+// ── Live price block (Bright, 30 Nov 2026: "why only on Order Now? ... build it") ──
+// #/price-block/embed?product=<id>&currency=NGN&package_set=Default
+// Placed near the top of a landing page with protohub-price-block.js. It shows
+// the SAME packages, prices and free gifts as the order form (same product
+// data, same rules above), so the page never disagrees with the form. Tapping a
+// package scrolls the page to the form and picks that package there.
+// It only reads: no cart, no Meta / TikTok event, no visit is recorded.
+/** A small copy of a stored picture: package pictures are ~1.9 MB; at 480px the
+ *  storage serves ~35 KB (WebP to phones). Non-storage links are left as they are. */
+const smallPicture = (url: string, width = 480) =>
+  url.includes("/storage/v1/object/public/")
+    ? `${url.replace("/storage/v1/object/public/", "/storage/v1/render/image/public/")}${url.includes("?") ? "&" : "?"}width=${width}&quality=70&resize=contain`
+    : url;
+
+export function PublicPriceBlockPage() {
+  const hash = typeof window === "undefined" ? "" : window.location.hash;
+  const params = useMemo(() => new URLSearchParams(hash.split("?")[1] ?? ""), [hash]);
+  const productId = params.get("product") ?? "";
+  const packageSet = cleanPackageSetLabel(params.get("package_set") ?? params.get("packageSet") ?? "");
+  const [product, setProduct] = useState<PublicProduct | null>(null);
+  const [related, setRelated] = useState<PublicProduct[]>([]);
+  const [failed, setFailed] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!productId) { setFailed(true); return; }
+    let cancelled = false;
+    productsApi.public(productId)
+      .then((res) => { if (!cancelled) { setProduct(res.product as PublicProduct); setRelated((res.related ?? []) as PublicProduct[]); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [productId]);
+
+  const packages = useMemo(
+    () => (product ? activeProductPackages(product).filter((pkg) => !isAddOnOnlyPackage(pkg)).filter((pkg) => packageMatchesSet(pkg, packageSet)) : []),
+    [product, packageSet]
+  );
+  const products = useMemo(() => (product ? [product, ...related] : []), [product, related]);
+  const cards = useMemo(() => packages.map((pkg) => {
+    const qty = Math.max(1, Number(pkg.quantity) || 1);
+    const gifts = packageShowsCustomerComponentBreakdown(pkg) ? packageFreeGiftItems(pkg, products) : [];
+    return {
+      id: pkg.id, name: pkg.name, qty, price: Number(pkg.price) || 0, currency: (pkg.currency ?? "NGN") as ProductCurrencyCode,
+      unit: qty === 1 ? (String(pkg.unitSingular ?? "").trim() || "pc") : (String(pkg.unitPlural ?? "").trim() || "pcs"),
+      giftCount: gifts.reduce((sum, gift) => sum + gift.quantity, 0),
+      image: packageImageList(pkg)[0] ?? ""
+    };
+  }).filter((card) => card.price > 0), [packages, products]);
+  // "Best value" = the lowest price per piece, worked out from the real prices.
+  const bestId = useMemo(() => {
+    if (cards.length < 2) return "";
+    return [...cards].sort((a, b) => a.price / a.qty - b.price / b.qty)[0].id;
+  }, [cards]);
+
+  // Tell the page how tall the block is (its own message: protohub-embed.js
+  // resizes the ORDER FORM on "ordo-resize", so this must never send that).
+  useEffect(() => {
+    if (typeof window === "undefined" || window.parent === window) return;
+    const send = () => {
+      const height = Math.ceil(rootRef.current?.getBoundingClientRect().height ?? document.body.scrollHeight);
+      try { window.parent.postMessage({ type: "protohub-price-block-resize", height }, "*"); } catch { /* cross-origin parent */ }
+    };
+    send();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(send) : null;
+    if (ro && rootRef.current) ro.observe(rootRef.current);
+    window.addEventListener("resize", send);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", send); };
+  }, [cards.length, failed]);
+
+  const pick = (packageId: string) => {
+    try { window.parent.postMessage({ type: "protohub-price-pick", packageId }, "*"); } catch { /* no parent */ }
+  };
+  // See-through, so the block takes the landing page's own background.
+  useEffect(() => {
+    const html = document.documentElement, body = document.body;
+    const before = [html.style.background, body.style.background];
+    html.style.background = "transparent"; body.style.background = "transparent";
+    return () => { html.style.background = before[0]; body.style.background = before[1]; };
+  }, []);
+
+  if (failed || (product && cards.length === 0)) return <div ref={rootRef} />;
+  const ink = "#0f172a", muted = "#64748b", green = "#16a34a";
+  return (
+    <div ref={rootRef} style={{ fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif", padding: "14px 2px 6px", background: "transparent" }}>
+      <style>{`
+        .ppb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+        @media(min-width:640px){.ppb-grid{grid-template-columns:repeat(${Math.min(4, Math.max(cards.length, 2))},minmax(0,1fr))}}
+        .ppb-card{position:relative;display:flex;flex-direction:column;gap:6px;text-align:left;cursor:pointer;border-radius:20px;border:1.5px solid #e2e8f0;background:#fff;padding:8px 8px 12px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 8px 20px -14px rgba(15,23,42,.35);transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease;font:inherit;color:inherit;overflow:visible}
+        .ppb-pic{display:block;width:100%;aspect-ratio:1/1;border-radius:14px;background:#f8fafc;overflow:hidden}
+        .ppb-pic img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
+        .ppb-card:hover .ppb-pic img{transform:scale(1.04)}
+        .ppb-body{display:flex;flex-direction:column;gap:5px;padding:4px 4px 0;flex:1}
+        .ppb-cta{margin-top:auto;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:12px;background:#16a34a;color:#fff;font-size:12.5px;font-weight:800;padding:9px 10px}
+        .ppb-best .ppb-cta{background:#15803d;box-shadow:0 6px 14px -6px rgba(22,163,74,.6)}
+        .ppb-card:hover,.ppb-card:focus-visible{transform:translateY(-2px);box-shadow:0 12px 24px -12px rgba(15,23,42,.35);border-color:#16a34a;outline:none}
+        .ppb-best{border-color:#16a34a;background:linear-gradient(180deg,#f0fdf4 0%,#fff 55%)}
+        .ppb-skel{height:260px;border-radius:18px;background:linear-gradient(90deg,#f1f5f9,#e2e8f0,#f1f5f9);background-size:200% 100%;animation:ppb 1.2s infinite}
+        @keyframes ppb{0%{background-position:200% 0}100%{background-position:-200% 0}}
+      `}</style>
+      {!product ? (
+        <div className="ppb-grid">{[0, 1, 2, 3].map((i) => <div key={i} className="ppb-skel" />)}</div>
+      ) : (
+        <>
+          <div className="ppb-grid">
+            {cards.map((card) => (
+              <button key={card.id} type="button" className={`ppb-card${card.id === bestId ? " ppb-best" : ""}`} onClick={() => pick(card.id)} aria-label={`${card.name}, ${card.qty} ${card.unit}, ${formatProductMoney(card.price, card.currency)}. Choose and go to the order form.`}>
+                {card.id === bestId && (
+                  <span style={{ position: "absolute", top: -10, right: 10, borderRadius: 999, background: green, color: "#fff", fontSize: 10.5, fontWeight: 800, letterSpacing: ".04em", padding: "3px 8px", textTransform: "uppercase" }}>Best value</span>
+                )}
+                {card.image && (
+                  <span className="ppb-pic"><img src={smallPicture(card.image)} alt={card.name} decoding="async"
+                    onError={(event) => { const img = event.currentTarget; if (img.src !== card.image) img.src = card.image; }} /></span>
+                )}
+                <span className="ppb-body">
+                  <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: ink, lineHeight: 1.25 }}>{card.name}</span>
+                    <span style={{ flexShrink: 0, fontSize: 11.5, color: muted, fontWeight: 700 }}>{card.qty} {card.unit}</span>
+                  </span>
+                  <span style={{ fontSize: 21, fontWeight: 900, color: ink, letterSpacing: "-.02em", lineHeight: 1.1 }}>{formatProductMoney(card.price, card.currency)}</span>
+                  <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                    {card.qty > 1 && <span style={{ fontSize: 11, color: muted }}>{formatProductMoney(Math.round(card.price / card.qty), card.currency)} each</span>}
+                    {card.giftCount > 0 && (
+                      <span style={{ borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 800, padding: "3px 8px" }}>🎁 +{card.giftCount} free gift{card.giftCount === 1 ? "" : "s"}</span>
+                    )}
+                  </span>
+                  <span className="ppb-cta" style={{ marginTop: 8 }}>Choose {card.name.replace(/ package$/i, "")} →</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p style={{ margin: "10px 0 0", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: muted }}>Free delivery · Pay on delivery · Inspect before you pay</p>
+        </>
+      )}
+    </div>
   );
 }

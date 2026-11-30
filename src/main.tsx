@@ -18,6 +18,9 @@ const PublicAgentApplicationPage = lazy(() => import("./PublicAgentApplicationPa
 const PublicAgentStatusPage = lazy(() => import("./PublicAgentStatusPage"));
 const PublicReviewPage = lazy(() => import("./pages/PublicReviewPage"));
 const PublicOrderFormPage = lazy(() => import("./pages/PublicOrderFormPage"));
+const PublicPriceBlockPage = lazy(() => import("./pages/PublicOrderFormPage").then((m) => ({ default: m.PublicPriceBlockPage })));
+/** Customer-facing embeds: no staff session refresh, no service worker, always light. */
+const isPublicEmbedHash = (h: string) => h.startsWith("#/order-form/embed") || h.startsWith("#/price-block/embed");
 
 const STALE_IMPORT_PATTERNS = [
   /Failed to fetch dynamically imported module/i,
@@ -138,7 +141,7 @@ function Root() {
   }, []);
 
   useEffect(() => {
-    if (!loggedIn || hash.startsWith("#/order-form/embed")) return;
+    if (!loggedIn || isPublicEmbedHash(hash)) return;
     let stopped = false;
 
     const refreshIfNeeded = async () => {
@@ -172,12 +175,12 @@ function Root() {
   }, [hash, loggedIn]);
 
   useEffect(() => {
-    if (hash.startsWith("#/order-form/embed")) return;
+    if (isPublicEmbedHash(hash)) return;
     void ensureServiceWorkerRegistration().catch(() => null);
   }, [hash]);
 
   useEffect(() => {
-    if (typeof document === "undefined" || !hash.startsWith("#/order-form/embed")) return;
+    if (typeof document === "undefined" || !isPublicEmbedHash(hash)) return;
 
     const root = document.documentElement;
     const previousTheme = root.dataset.theme;
@@ -235,6 +238,11 @@ function Root() {
   // and avoid booting the full admin dashboard bundle.
   if (hash.startsWith("#/order-form/embed")) {
     return <PublicOrderFormPage />;
+  }
+  // Live package prices for a landing page (Bright, 30 Nov 2026). Same public
+  // product data and package rules as the form; reads only, never tracks.
+  if (hash.startsWith("#/price-block/embed")) {
+    return <PublicPriceBlockPage />;
   }
 
   // Agent self-application. Reached by a shared link with no login, so it must
