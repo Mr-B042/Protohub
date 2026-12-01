@@ -23,6 +23,8 @@ export interface AuthUser {
   name:  string;
   email: string;
   role:  string;
+  /** Read-only account (the Luna bot): sees the Owner's pages, the server refuses its saves. */
+  readOnly?: boolean;
 }
 
 export interface AuthSessionSnapshot {

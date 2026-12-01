@@ -16,8 +16,22 @@ describe("readOnlyBlocks", () => {
     assert.equal(readOnlyBlocks("POST", "/api/auth/invite"), true);
     assert.equal(readOnlyBlocks("POST", "/api/auth/set-password"), true);
   });
-  it("still lets the account sign out", () => {
+  it("lets the account report a bug, but not change a report's status", () => {
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports/BUG-1004/attachments"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports/BUG-1004/messages"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports/BUG-1004/me-too"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports/BUG-1004/verify"), false);
+    assert.equal(readOnlyBlocks("PATCH", "/api/bug-reports/BUG-1004"), true);
+    assert.equal(readOnlyBlocks("DELETE", "/api/bug-reports/BUG-1004"), true);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports-admin"), true);
+    assert.equal(readOnlyBlocks("POST", "/api/bug-reports/BUG-1004/messages/extra"), true);
+  });
+  it("still lets the account sign out and record its own session", () => {
     assert.equal(readOnlyBlocks("POST", "/api/auth/logout"), false);
     assert.equal(readOnlyBlocks("POST", "/api/auth/logout/"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/auth/presence"), false);
+    assert.equal(readOnlyBlocks("POST", "/api/page-visits"), false);
+    assert.equal(readOnlyBlocks("DELETE", "/api/page-visits"), true);
   });
 });
