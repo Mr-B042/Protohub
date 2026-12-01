@@ -10,6 +10,7 @@ import { normalizeWorkingDays } from "../lib/business-schedule.js";
 import { loadAssignedAgentIdsByUser } from "../lib/user-agent-assignments.js";
 import { sanitizeMarketingAttributionTags } from "../lib/marketing-attribution.js";
 import { resolveLoginIdentifier } from "../lib/pda-agent-access.js";
+import { READ_ONLY_READ_ROLE } from "../lib/read-only-access.js";
 import {
   canFallbackToLegacyInventoryRole,
   INVENTORY_OPERATIONS_ROLE,
@@ -335,12 +336,13 @@ router.post("/login", async (req, res) => {
     active: boolean;
     marketing_attribution_tags?: unknown;
     must_change_password?: boolean;
+    read_only?: boolean;
   } | null = null;
   try {
     const profileResult = await withLoginTimeout(
       supabase
         .from("users")
-        .select("id, org_id, name, role, active, marketing_attribution_tags, must_change_password")
+        .select("id, org_id, name, role, active, marketing_attribution_tags, must_change_password, read_only")
         .eq("id", data.user.id)
         .single(),
       "User profile lookup"
@@ -372,7 +374,9 @@ router.post("/login", async (req, res) => {
       id: profile.id,
       orgId: profile.org_id,
       name: profile.name,
-      role: publicUserRole(profile.role),
+      // A read-only account reads as the Owner (see lib/read-only-access.ts).
+      role: profile.read_only ? READ_ONLY_READ_ROLE : publicUserRole(profile.role),
+      ...(profile.read_only ? { readOnly: true } : {}),
       email: data.user.email,
       marketingAttributionTags: sanitizeMarketingAttributionTags(profile.marketing_attribution_tags),
       // Issued a temporary password: the client sends them to set their own

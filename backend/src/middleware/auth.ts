@@ -5,11 +5,13 @@ import { TtlCache } from "../lib/ttl-cache.js";
 import { publicUserRole } from "../lib/user-role.js";
 import { runWithBranchScope } from "../lib/branch-scope.js";
 import { resolveDefaultBranchId } from "../lib/branch-membership.js";
+import { READ_ONLY_MESSAGE, READ_ONLY_READ_ROLE, readOnlyBlocks } from "../lib/read-only-access.js";
 
 type UserProfile = {
   id: string; org_id: string; role: import("../types/index.js").UserRole;
   email: string; name: string;
   active: boolean | null; marketing_attribution_tags: unknown;
+  read_only?: boolean | null;
 };
 
 // The profile was re-read from Supabase on EVERY authenticated request -
@@ -54,7 +56,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   const profile = await userProfileCache.get(user.id, async () => {
     const { data } = await supabase
       .from("users")
-      .select("id, org_id, role, email, name, active, marketing_attribution_tags")
+      .select("id, org_id, role, email, name, active, marketing_attribution_tags, read_only")
       .eq("id", user.id)
       .single();
     return (data as UserProfile | null) ?? null;
@@ -73,10 +75,20 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
 
+  // Read-only account (the Luna bot): refused every write, here, for every
+  // route at once - see lib/read-only-access.ts.
+  const readOnly = profile.read_only === true;
+  if (readOnly && readOnlyBlocks(req.method, req.originalUrl)) {
+    res.status(403).json({ error: READ_ONLY_MESSAGE });
+    return;
+  }
+
   req.user = {
     id: profile.id,
     orgId: profile.org_id,
-    role: publicUserRole(profile.role),
+    // Reads with the Owner's reach; its stored role is untouched.
+    role: readOnly ? READ_ONLY_READ_ROLE : publicUserRole(profile.role),
+    ...(readOnly ? { readOnly: true } : {}),
     email: profile.email,
     name: profile.name,
     marketingAttributionTags: sanitizeMarketingAttributionTags(profile.marketing_attribution_tags)

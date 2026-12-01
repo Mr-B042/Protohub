@@ -23,6 +23,8 @@ export interface AuthUser {
   // Routes use this for data filtering so the Owner sees what the rep sees.
   effectiveUserId?: string;
   effectiveUserRole?: UserRole;
+  /** Read-only account (users.read_only): Owner reach, every write refused. */
+  readOnly?: boolean;
 }
 
 export interface ApiError {
