@@ -17,12 +17,30 @@ export const READ_ONLY_MESSAGE =
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Writes a read-only account may still make: signing itself out. */
-const ALLOWED_WRITES = new Set(["/api/auth/logout"]);
+/**
+ * Writes (POST only) a read-only account may still make. They only record the account's
+ * OWN session (sign-out, "online" heartbeat, which page it opened) - the
+ * website sends them by itself, and refusing them would only throw errors.
+ */
+const ALLOWED_WRITES = new Set([
+  "/api/auth/logout",
+  "/api/auth/presence",
+  "/api/auth/presence/offline",
+  "/api/page-visits"
+]);
+
+/**
+ * Report a Bug (Bright, 1 Dec 2026: "allow Luna to report bug"): send a
+ * report, add its screenshots, reply in its thread, "me too", and confirm a
+ * fix. POST only - changing a report's status (PATCH) stays blocked.
+ */
+const BUG_REPORT_WRITE = /^\/api\/bug-reports(\/[^/]+\/(attachments|me-too|messages|verify))?$/;
 
 /** True when a read-only account must be refused this request. */
 export function readOnlyBlocks(method: string, url: string): boolean {
-  if (READ_METHODS.has(String(method).toUpperCase())) return false;
+  const verb = String(method).toUpperCase();
+  if (READ_METHODS.has(verb)) return false;
   const path = String(url).split("?")[0].replace(/\/+$/, "");
-  return !ALLOWED_WRITES.has(path);
+  if (verb !== "POST") return true;
+  return !(ALLOWED_WRITES.has(path) || BUG_REPORT_WRITE.test(path));
 }

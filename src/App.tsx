@@ -11633,9 +11633,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // uses viewerScopeRepId / currentRole). ─────────────────────────────
   const realManagedUser: ManagedUser | undefined =
     (authUser ? users.find((u) => u.id === authUser.id) : undefined) as ManagedUser | undefined;
-  const realRole: EditableUserRole = normalizeManagedUserRole(
-    realManagedUser?.role ?? authUser?.role ?? "Viewer"
-  );
+  // A read-only account (the Luna bot, Bright 1 Dec 2026) is stored as Viewer
+  // in the team list but reads as the Owner: it gets the Owner's sidebar and
+  // pages, and the SERVER refuses its saves (backend lib/read-only-access.ts).
+  const realRole: EditableUserRole = authUser?.readOnly
+    ? "Owner"
+    : normalizeManagedUserRole(realManagedUser?.role ?? authUser?.role ?? "Viewer");
 
   // Every signed-in user writes one tiny heartbeat while their tab is active.
   // The returned timestamp is also applied locally so the current user does
