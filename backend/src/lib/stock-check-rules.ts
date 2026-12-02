@@ -47,7 +47,9 @@ export type HubDay = {
  */
 export function hubDay(dateKey: string, pastes: Paste[], systemMatchesLast: boolean, nowMs: number, s: StockCheckSettings, required = true): HubDay {
   const deadlineMs = atHourMs(dateKey, s.hour);
-  const counts = isWorkingDay(dateKey, s) && dateKey >= s.from;
+  // A working day before the start is a practice day: statuses as normal, nothing charged.
+  const working = isWorkingDay(dateKey, s);
+  const counts = working && dateKey >= s.from;
   const first = pastes[0];
   const late = !!first && first.atMs > deadlineMs;
   const owesMissed = counts && required && nowMs >= deadlineMs && (!first || late);
@@ -61,11 +63,10 @@ export function hubDay(dateKey: string, pastes: Paste[], systemMatchesLast: bool
   const owesMismatch = counts && fixByMs !== null && nowMs >= fixByMs && !fixedInTime;
 
   let status: HubDayStatus;
-  if (!counts && !last) status = "rest";
-  else if (last && (last.matched || systemMatchesLast)) status = "matched";
+  if (last && (last.matched || systemMatchesLast)) status = "matched";
   else if (last && fixByMs !== null && nowMs < fixByMs) status = "fixing";
-  else if (last) status = counts ? "not_fixed" : "fixing";
-  else if (!counts) status = "rest";
+  else if (last) status = working ? "not_fixed" : "fixing";
+  else if (!working) status = "rest";
   else if (nowMs < deadlineMs) status = "todo";
   else status = required ? "missed" : "not_due";
   return { status, deadlineMs, fixByMs, owesMissed, owesMismatch, late };
