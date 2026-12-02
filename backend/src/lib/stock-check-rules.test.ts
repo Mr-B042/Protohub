@@ -54,6 +54,15 @@ test("Sundays, days off and days before the start owe nothing", () => {
   assert.equal(hubDay("2026-12-05", [], false, t("13:00", "2026-12-05"), S).owesMissed, false);
 });
 
+test("a working day before the start is practice: real statuses, no charges", () => {
+  const before = hubDay("2026-12-02", [], false, t("10:00", "2026-12-02"), S);
+  assert.equal(before.status, "todo");
+  const after = hubDay("2026-12-02", [], false, t("13:00", "2026-12-02"), S);
+  assert.equal(after.status, "missed"); assert.equal(after.owesMissed, false);
+  const bad = hubDay("2026-12-02", [{ atMs: t("10:00", "2026-12-02"), matched: false }], false, t("11:00", "2026-12-02"), S);
+  assert.equal(bad.status, "not_fixed"); assert.equal(bad.owesMismatch, false);
+});
+
 test("a hub that wasn't holding stock at the deadline is not due", () => {
   const day = hubDay(D, [], false, t("14:00"), S, false);
   assert.equal(day.status, "not_due"); assert.equal(day.owesMissed, false);

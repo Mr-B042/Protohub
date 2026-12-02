@@ -5557,7 +5557,8 @@ export type TelegramAutomation = {
   triggerLabel: string; recipientLabel: string; group: string; description: string; updatedAt: string;
 };
 // ── Logistics weekly bonus (Bright, 2 Dec 2026) ─────────────────────────────
-export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null };
+export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null;
+  stockCheckHour: number; stockCheckFixMinutes: number; stockCheckAmount: number; stockCheckFrom: string };
 export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; stockCheckCharges: number; net: number; payout: number; carriedForward: number };
 export type LbToLog = {
   lineId: string; orderId: string; product: string; pieces: number; state: string; agent: string; deliveredAt: string;
@@ -5574,7 +5575,7 @@ export type LbPage = {
 };
 export const logisticsBonusApi = {
   page: (week?: string) => get<LbPage>(`/api/logistics-bonus${week ? `?week=${encodeURIComponent(week)}` : ""}`),
-  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
+  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
   cancelCharge: (id: string, note: string, kind?: "stock_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note })
 };
 
@@ -5583,9 +5584,11 @@ export type ScStatus = "rest" | "todo" | "missed" | "matched" | "fixing" | "not_
 export type ScHubRow = {
   hubId: string; agentName: string; state: string; place: string; phone: string | null; productCount: number;
   status: ScStatus; deadlineMs: number; fixByMs: number | null; late: boolean; pastes: number; lastPastedAt: string | null; wrongLines: number; charged: number;
+  products?: string[];
 };
 export type ScBoard = {
   nowMs: number; today: string; date: string; settings: { hour: number; fixMinutes: number; amount: number; from: string };
+  workingDay: boolean; practice: boolean; isToday: boolean;
   hubs: ScHubRow[];
   summary: { total: number; matched: number; fixing: number; notFixed: number; missed: number; todo: number; chargedToday: number };
 };

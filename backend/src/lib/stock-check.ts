@@ -6,7 +6,7 @@
 import { supabase } from "./supabase.js";
 import { logger } from "./logger.js";
 import { BonusError, bonusPersonFor, bonusSettingsFor } from "./logistics-bonus.js";
-import { addDays, lagosDay, weekStartOf, type BonusSettings } from "./logistics-bonus-rules.js";
+import { addDays, isWorkingDay, lagosDay, weekStartOf, type BonusSettings } from "./logistics-bonus-rules.js";
 import { hubDay, type HubDay, type StockCheckSettings } from "./stock-check-rules.js";
 import { differences, phraseKey, readPaste, type CountLine, type Difference, type ReadLine } from "./stock-paste-match.js";
 
@@ -142,13 +142,17 @@ export async function stockCheckBoard(orgId: string, dateInput: string | null, n
       hubId: hub.id, agentName: hub.agentName, state: hub.state, place: hub.name, phone: hub.phone,
       productCount: hub.held.length, status: day.status, deadlineMs: day.deadlineMs, fixByMs: day.fixByMs, late: day.late,
       pastes: list.length, lastPastedAt: last?.pasted_at ?? null, wrongLines: last ? (last.differences ?? []).length : 0,
+      products: hub.held.map((row) => row.productName),
       charged: charges.reduce((sum, row) => sum + Number(row.amount), 0)
     };
   });
   const count = (status: string) => rows.filter((row) => row.status === status).length;
   return {
     nowMs, today, date: dateKey, settings: { hour: s.hour, fixMinutes: s.fixMinutes, amount: s.amount, from: s.from },
-    workingDay: rows.length > 0 && rows.every((row) => row.status !== "rest") || (rows.length === 0),
+    workingDay: isWorkingDay(dateKey, s),
+    // Before the start day: everything works, nothing is charged.
+    practice: dateKey < s.from,
+    isToday: dateKey === today,
     hubs: rows,
     summary: {
       total: rows.filter((row) => row.status !== "not_due" && row.status !== "rest").length, matched: count("matched"), fixing: count("fixing"), notFixed: count("not_fixed"), missed: count("missed"), todo: count("todo"),
