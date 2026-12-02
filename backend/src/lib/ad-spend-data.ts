@@ -305,7 +305,9 @@ async function saveAdLinks(orgId: string, branchId: string, target: { account: s
   const result = await adLinks(missing, target.token);
   if (!result.ok) { console.warn("[ad-spend] ad links:", result.message); return; }
   const now = new Date().toISOString();
-  const rows = missing.map((adId) => { const link = result.links.get(adId) ?? null; return { org_id: orgId, branch_id: branchId, ad_id: adId, account_id: String(target.account), link: link ? link.slice(0, 1000) : null, page: pageKey(link), fetched_at: now }; });
+  // Only ads Meta answered for: a lookup that failed (network, rate limit) is tried again next run.
+  const rows = missing.filter((adId) => result.links.has(adId)).map((adId) => { const link = result.links.get(adId) ?? null; return { org_id: orgId, branch_id: branchId, ad_id: adId, account_id: String(target.account), link: link ? link.slice(0, 1000) : null, page: pageKey(link), fetched_at: now }; });
+  if (!rows.length) return;
   const { error } = await supabase.from("tracking_meta_ad_links").upsert(rows, { onConflict: "org_id,branch_id,ad_id" });
   if (error) throw error;
 }

@@ -24,6 +24,29 @@ async function graphGet<T>(path: string, token: string, params: Record<string, s
   }
 }
 
+/**
+ * Read several Meta objects by id, one request each (10 at a time). Meta
+ * dropped the `?ids=a,b,c` lookup in Graph v26 ("The ids query parameter is
+ * deprecated"), which had broken ad links and campaign details since 1 Dec 2026.
+ * Fails as a whole only when every lookup failed, so one deleted ad or
+ * campaign never hides the rest.
+ */
+export async function graphEach<T>(ids: string[], token: string, fields: string, concurrency = 10): Promise<{ ok: true; results: Map<string, GraphResult<T>> } | { ok: false; message: string }> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  const results = new Map<string, GraphResult<T>>();
+  let next = 0;
+  const worker = async () => {
+    while (next < unique.length) {
+      const id = unique[next++];
+      results.set(id, await graphGet<T>(id, token, { fields }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, worker));
+  const failures = Array.from(results.values()).filter((result): result is Extract<GraphResult<T>, { ok: false }> => !result.ok);
+  if (unique.length && failures.length === unique.length) return { ok: false, message: failures[0].message };
+  return { ok: true, results };
+}
+
 /** Is the token able to see this dataset? Also returns when it last received an event. */
 export async function checkDataset(pixelId: string, token: string) {
   const result = await graphGet<{ id: string; name?: string; last_fired_time?: string; is_unavailable?: boolean }>(pixelId, token, { fields: "id,name,last_fired_time,is_unavailable" });
@@ -207,17 +230,12 @@ async function deliveringCampaignsPaged(adAccountId: string, token: string, page
   return { ok: true, ids, adIds };
 }
 
-/** Details for just these campaigns (50 per request), instead of every campaign the account ever had. */
+/** Details for just these campaigns, instead of every campaign the account ever had. */
 export async function campaignsByIds(ids: string[], token: string) {
   const rows: Array<{ id: string; name?: string; objective?: string; effective_status?: string; start_time?: string; stop_time?: string }> = [];
-  const unique = Array.from(new Set(ids.filter(Boolean)));
-  const chunks: string[][] = [];
-  for (let i = 0; i < unique.length; i += 50) chunks.push(unique.slice(i, i + 50));
-  const results = await Promise.all(chunks.map((chunk) => graphGet<Record<string, any>>("", token, { ids: chunk.join(","), fields: "id,name,objective,effective_status,start_time,stop_time" })));
-  for (const result of results) {
-    if (!result.ok) return { ok: false as const, message: result.message };
-    rows.push(...Object.values(result.data));
-  }
+  const looked = await graphEach<{ id: string; name?: string; objective?: string; effective_status?: string; start_time?: string; stop_time?: string }>(ids, token, "id,name,objective,effective_status,start_time,stop_time");
+  if (!looked.ok) return { ok: false as const, message: looked.message };
+  for (const result of looked.results.values()) if (result.ok) rows.push(result.data);
   return { ok: true as const, rows };
 }
 
@@ -508,7 +526,7 @@ export async function lastFundingEvent(adAccountId: string, token: string, since
 
 /**
  * Each ad's destination link (Bright, 15 Nov 2026: tell an ad's product from
- * its landing page). 50 ads per call; an ad Meta shows no link for gets null.
+ * its landing page). One call per ad; an ad Meta shows no link for gets null.
  */
 export async function adLinks(adIds: string[], token: string): Promise<{ ok: true; links: Map<string, string | null> } | { ok: false; message: string }> {
   const links = new Map<string, string | null>();
@@ -518,16 +536,16 @@ export async function adLinks(adIds: string[], token: string): Promise<{ ok: tru
     if (Array.isArray(value)) { for (const v of value) pick(v, out); return; }
     if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) if (/link|url|website/i.test(k) || typeof v === "object") pick(v, out);
   };
-  for (let i = 0; i < adIds.length; i += 50) {
-    const batch = adIds.slice(i, i + 50);
-    const result = await graphGet<Record<string, { creative?: unknown }>>("", token, { ids: batch.join(","), fields });
-    if (!result.ok) return { ok: false, message: result.message };
-    for (const id of batch) {
-      const found: string[] = [];
-      pick(result.data[id]?.creative, found);
-      // The first link that isn't Facebook's own (image/video files live on fbcdn).
-      links.set(id, found.find((url) => !/fbcdn|facebook\.com|fb\.me|instagram\.com/i.test(url)) ?? null);
-    }
+  const looked = await graphEach<{ creative?: unknown }>(adIds, token, fields);
+  if (!looked.ok) return { ok: false, message: looked.message };
+  for (const [id, result] of looked.results) {
+    // Meta says the ad isn't there (deleted / no access): no link, so it isn't asked again for 14 days.
+    // Any other failure (network, rate limit): left out, so the next run tries it again.
+    if (!result.ok) { if (result.status === 400 || result.status === 404) links.set(id, null); continue; }
+    const found: string[] = [];
+    pick(result.data.creative, found);
+    // The first link that isn't Facebook's own (image/video files live on fbcdn).
+    links.set(id, found.find((url) => !/fbcdn|facebook\.com|fb\.me|instagram\.com/i.test(url)) ?? null);
   }
   return { ok: true, links };
 }
