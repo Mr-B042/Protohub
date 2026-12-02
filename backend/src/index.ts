@@ -82,6 +82,8 @@ import pageVisitRoutes from "./routes/page-visits.js";
 import storeActivityRoutes from "./routes/store-activity.js";
 import telegramRoutes, { telegramWebhookRouter } from "./routes/telegram.js";
 import waybillFollowUpRoutes from "./routes/waybill-follow-ups.js";
+import logisticsBonusRoutes from "./routes/logistics-bonus.js";
+import { runLogisticsBonusJob } from "./lib/logistics-bonus.js";
 import customerReviewRoutes from "./routes/customer-reviews.js";
 import { runWaybillFollowUpJob } from "./lib/waybill-follow-up.js";
 import emailMarketingRoutes from "./routes/email-marketing.js";
@@ -435,6 +437,7 @@ app.use("/api/store-activity", storeActivityRoutes);
 app.use("/api/telegram/webhook", telegramWebhookRouter);
 app.use("/api/telegram", telegramRoutes);
 app.use("/api/waybill-follow-ups", waybillFollowUpRoutes);
+app.use("/api/logistics-bonus", logisticsBonusRoutes);
 app.use("/api/social-leads", socialLeadRoutes);
 app.use("/api/email-marketing", emailMarketingRoutes);
 app.use("/api/customer-reviews", customerReviewRoutes);
@@ -929,6 +932,15 @@ cron.schedule("*/15 * * * *", async () => {
     logger.error("cron: telegram health crashed", { error: (e as Error).message });
   }
 });
+// Logistics weekly bonus (Bright, 2 Dec 2026): each hour, write the ₦50-a-piece
+// charges for deliveries not logged by 8 AM. Insert-only and worked out from
+// the times, so an hour's delay never changes what is owed.
+cron.schedule("2 * * * *", async () => {
+  try { await runLogisticsBonusJob(); } catch (e) {
+    logger.error("cron: logistics bonus crashed", { error: (e as Error).message });
+  }
+});
+
 // Waybill Follow-Up Center (Bright, 7 Nov 2026): reminders ten minutes
 // before each session, and the ₦500 charges as each session closes.
 cron.schedule("*/5 * * * *", async () => {

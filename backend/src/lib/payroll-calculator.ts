@@ -4,6 +4,7 @@ import { calculateSalesBonusPayroll } from "./sales-bonus-engine.js";
 import { reviewBonusByRepForMonth } from "./customer-reviews.js";
 import { approvedPayoutChanges } from "./weekly-payout-changes.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
+import { WAYBILL_PENALTY_TYPE, bonusPayrollFor } from "./logistics-bonus.js";
 
 type BonusRule = { quantity: number; amount: number };
 type UpgradeBonusRule = { fromQty: number; toQty: number; amount: number };
@@ -44,6 +45,7 @@ type PayrollPenalty = {
   amount?: number | null;
   period?: string | null;
   created_at?: string | null;
+  type?: string | null;
 };
 
 export type PayrollOrder = {
@@ -427,7 +429,7 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
       .neq("status", "Delivered")
       .gte("created_at", bounds.periodStartTs)
       .lt("created_at", bounds.periodEndTs),
-    supabase.from("rep_penalties").select("rep_id, amount, period, created_at").eq("org_id", orgId),
+    supabase.from("rep_penalties").select("rep_id, amount, period, created_at, type").eq("org_id", orgId),
     supabase.from("products").select("id, bonus_config").eq("org_id", orgId)
   ]);
 
@@ -454,6 +456,15 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
   }
   const payrollMonthDelivered = Array.from(deliveredOrders.values());
   const productMap = buildProductBonusConfigMap((productsResult.data ?? []) as ProductRecord[]);
+
+  // Logistics weekly bonus (Bright, 2 Dec 2026): its finished weeks pay into
+  // this month, and waybill fines from its start day are already taken off
+  // that bonus, so they must not come off the salary too.
+  const logisticsBonus = await bonusPayrollFor(orgId, selectedPeriodKey);
+  const insideLogisticsBonus = (penalty: PayrollPenalty) => !!logisticsBonus
+    && penalty.rep_id === logisticsBonus.userId
+    && penalty.type === WAYBILL_PENALTY_TYPE
+    && String(penalty.created_at ?? "").slice(0, 10) >= logisticsBonus.waybillFinesInsideBonusFrom;
 
   const deliveredCohortWeekStarts = payrollMonthDelivered
     .map((order) => sundayWeekStartForDateKey(orderCreatedKey(order)))
@@ -537,9 +548,10 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
       // Never below nothing: a change cannot take more than the bonus there is.
       const approvedPayoutChange = Math.max(-systemBonus, approvedChangeByRep.get(user.id) ?? 0);
       const customerReviewBonus = reviewBonusByRep.get(user.id) ?? 0;
-      const autoBonus = systemBonus + approvedPayoutChange + customerReviewBonus;
+      const logisticsWeeklyBonus = logisticsBonus?.userId === user.id ? logisticsBonus.payout : 0;
+      const autoBonus = systemBonus + approvedPayoutChange + customerReviewBonus + logisticsWeeklyBonus;
       const deductions = penalties
-        .filter((penalty) => penalty.rep_id === user.id)
+        .filter((penalty) => penalty.rep_id === user.id && !insideLogisticsBonus(penalty))
         .reduce((sum, penalty) => sum + Number(penalty.amount ?? 0), 0);
       const total = Math.max(0, fixedSalary + commission + autoBonus - deductions);
       return {
@@ -559,6 +571,8 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
           approvedPayoutChange,
           // Approved customer reviews, already inside autoBonus.
           customerReviewBonus,
+          // Logistics weekly bonus after its charges, already inside autoBonus.
+          logisticsWeeklyBonus,
           bonusBeforeApprovedPayoutChange: systemBonus,
           legacyPerformanceTierBeforeCompliance: Number(tierBonus ?? 0),
           legacyPerformanceTierAfterCompliance: adjustedTierBonus,
