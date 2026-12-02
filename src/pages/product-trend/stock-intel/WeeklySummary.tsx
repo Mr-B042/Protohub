@@ -3,7 +3,7 @@ import { CalendarRange, ChevronDown, ChevronRight, Loader2, TrendingDown, Trendi
 import { stockIntelApi, type StockSoldData } from "../../../lib/api";
 import { nf } from "../parts";
 import { one, place, type IntelCtx } from "./shared";
-import { forecast, productNeeds, shift, weekStarts, weeklyRows } from "./weekly-model";
+import { forecast, productNeeds, shift, weekGrid, weekStarts, weeklyRows } from "./weekly-model";
 
 /**
  * Pieces Sold › Week by week (Bright, 2 Dec 2026): every week's delivered
@@ -24,6 +24,9 @@ export function WeeklySummary({ ctx, todayKey, pickProducts, pickStates, pickAge
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [showNeeds, setShowNeeds] = useState(true);
+  // Rows of the grid: agents when a state is picked, else states (Bright picked "by agent").
+  const [dim, setDim] = useState<"agent" | "state" | "product" | "auto">("auto");
+  const rowsBy: "agent" | "state" | "product" = dim !== "auto" ? dim : pickStates.length ? "agent" : "state";
   const weeks = useMemo(() => weekStarts(todayKey, count), [todayKey, count]);
 
   useEffect(() => {
@@ -47,11 +50,19 @@ export function WeeklySummary({ ctx, todayKey, pickProducts, pickStates, pickAge
     const stock = (data.stock ?? []).filter((s) => mains.has(s.productId) && fits(s));
     const cells = (data.orderCells ?? []).filter((c) => (!st.size || st.has(c.state)) && (!a.size || a.has(c.agentId)));
     const rows = weeklyRows({ today: todayKey, weeks, lines, cells, restock, ordersFromLines: p.size > 0 || Boolean(ctx.productId) });
-    return { rows, f: forecast(rows), needs: productNeeds({ rows, lines, stock }), stock, hasStock: Boolean(data.stock) };
-  }, [data, pickProducts, pickStates, pickAgents, todayKey, weeks, ctx.productId]);
+    const keyOf = rowsBy === "agent" ? (l: { agentId: string }) => l.agentId : rowsBy === "state" ? (l: { state: string }) => l.state : (l: { productId: string }) => l.productId;
+    const grid = weekGrid({ today: todayKey, weeks, lines, keyOf: keyOf as (l: (typeof lines)[number]) => string });
+    const stockOf = new Map<string, { left: number; onTheWay: number }>();
+    for (const row of stock) {
+      const key = rowsBy === "agent" ? row.agentId : rowsBy === "state" ? row.state : row.productId;
+      const cur = stockOf.get(key) ?? { left: 0, onTheWay: 0 };
+      cur.left += Math.max(0, row.left); cur.onTheWay += Math.max(0, row.onTheWay); stockOf.set(key, cur);
+    }
+    return { rows, f: forecast(rows), needs: productNeeds({ rows, lines, stock }), stock, hasStock: Boolean(data.stock), grid, stockOf };
+  }, [data, pickProducts, pickStates, pickAgents, todayKey, weeks, ctx.productId, rowsBy]);
+  const agentName = useMemo(() => new Map((data?.agents ?? []).map((a) => [a.id, a.name])), [data]);
+  const rowLabel = (key: string) => rowsBy === "agent" ? (key ? agentName.get(key) ?? "Delivery agent" : "No agent") : rowsBy === "state" ? place(key) : ctx.productName(key);
 
-  const maxPieces = Math.max(1, ...(view?.rows ?? []).map((r) => r.pieces));
-  const full = (view?.rows ?? []).filter((r) => !r.partial);
   const left = (view?.stock ?? []).reduce((s, r) => s + Math.max(0, r.left), 0);
   const onTheWay = (view?.stock ?? []).reduce((s, r) => s + Math.max(0, r.onTheWay), 0);
   const f = view?.f ?? null;
@@ -63,7 +74,7 @@ export function WeeklySummary({ ctx, todayKey, pickProducts, pickStates, pickAge
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[15px] font-bold text-gray-900 dark:text-slate-50"><CalendarRange className="h-4 w-4 text-[#2F6BFF]" />Week by week{loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />}</div>
-          <div className="text-[12px] text-gray-500">Pieces and orders delivered each week (Sunday – Saturday){filterNote ? ` · ${filterNote}` : ""}. Click a week to open it above.</div>
+          <div className="text-[12px] text-gray-500">Every week side by side (Sunday – Saturday){filterNote ? ` · ${filterNote}` : ""}.</div>
         </div>
         <label className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-[12.5px] font-semibold text-gray-600 dark:border-slate-700 dark:bg-slate-900">
           Show
@@ -87,50 +98,79 @@ export function WeeklySummary({ ctx, todayKey, pickProducts, pickStates, pickAge
               sub={view.hasStock ? `${onTheWay ? `+${nf(onTheWay)} on the way · ` : ""}${f && f.perWeek > 0 ? `lasts about ${one((left + onTheWay) / f.perWeek)} week${(left + onTheWay) / f.perWeek === 1 ? "" : "s"}` : "not selling lately"}` : "Not loaded"} />
           </div>
 
-          {/* The weeks */}
-          <div className="overflow-x-auto">
-            <table className="w-full !min-w-[760px] text-left text-[13px]">
-              <thead className="bg-gray-50 text-[12px] font-semibold text-gray-600 dark:bg-slate-800/60 dark:text-slate-300">
-                <tr><th className="px-4 py-2.5">Week</th><th className="px-3 py-2.5">Pieces delivered</th><th className="px-3 py-2.5 text-right">Orders</th><th className="px-3 py-2.5 text-right">Pcs / order</th><th className="px-3 py-2.5 text-right">vs week before</th><th className="px-3 py-2.5 text-right">Restocked</th><th className="px-3 py-2.5 text-right">Sold − sent</th><th className="w-6" /></tr>
+          {/* The week grid: a row per agent / state / product, a column per week */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 dark:border-slate-800">
+            <span className="text-[14px] font-bold text-gray-900 dark:text-slate-50">Pieces delivered each week, by {rowsBy}</span>
+            <div className="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-slate-800">
+              {(["agent", "state", "product"] as const).map((d) => (
+                <button key={d} type="button" onClick={() => setDim(d)}
+                  className={`!min-h-0 rounded-lg px-3 py-1.5 text-[13px] font-semibold capitalize ${rowsBy === d ? "bg-white text-gray-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-gray-500 hover:text-gray-800"}`}>By {d}</button>
+              ))}
+            </div>
+          </div>
+          <div className="overflow-x-auto" data-smart-sticky="off">
+            <table className="w-full !min-w-[880px] border-separate border-spacing-0 text-[14px] [&_td]:align-middle">
+              <thead>
+                <tr className="text-[12px] font-semibold text-gray-600 dark:text-slate-300">
+                  <th className="sticky left-0 z-[2] min-w-[190px] border-b border-gray-200 bg-gray-50 px-4 py-2.5 text-left capitalize dark:border-slate-700 dark:bg-slate-800">{rowsBy}</th>
+                  {[...weeks].reverse().map((w) => {
+                    const partial = shift(w, 6) >= todayKey;
+                    return (
+                      <th key={w} onClick={() => onPickWeek(w)} title="Open this week above" className={`cursor-pointer whitespace-nowrap border-b border-gray-200 px-2 py-2.5 text-center hover:text-[#2F6BFF] dark:border-slate-700 ${partial ? "bg-blue-50 text-[#2F6BFF] dark:bg-blue-500/10" : "bg-gray-50 dark:bg-slate-800"}`}>
+                        <div>{shortDay(w)}</div><div className="text-[10.5px] font-medium text-gray-400">{partial ? "so far" : `– ${shortDay(shift(w, 6))}`}</div>
+                      </th>
+                    );
+                  })}
+                  <th className="border-b border-l border-gray-200 bg-gray-50 px-3 py-2.5 text-right dark:border-slate-700 dark:bg-slate-800">Total</th>
+                  <th className="border-b border-gray-200 bg-gray-50 px-3 py-2.5 text-right dark:border-slate-700 dark:bg-slate-800">A week</th>
+                  <th className="border-b border-gray-200 bg-gray-50 px-3 py-2.5 text-right dark:border-slate-700 dark:bg-slate-800">Trend</th>
+                  {view.hasStock && <th className="border-b border-gray-200 bg-gray-50 px-3 py-2.5 text-right dark:border-slate-700 dark:bg-slate-800">Left now</th>}
+                </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-slate-800 [&_td]:align-middle">
-                {[...view.rows].reverse().map((r) => {
-                  const gap = r.pieces - r.restocked;
+              <tbody>
+                {view.grid.length === 0 && <tr><td colSpan={weeks.length + 5} className="py-10 text-center text-gray-500">Nothing delivered in these weeks for these filters.</td></tr>}
+                {view.grid.map((row) => {
+                  const max = Math.max(1, ...row.cells);
+                  const st = view.stockOf.get(row.key);
                   return (
-                    <tr key={r.weekStart} onClick={() => onPickWeek(r.weekStart)} className={`cursor-pointer hover:bg-blue-50/50 dark:hover:bg-slate-800/40 ${r.partial ? "bg-blue-50/40 dark:bg-blue-500/5" : ""}`}>
-                      <td className="whitespace-nowrap px-4 py-2.5">
-                        <div className="font-semibold text-gray-900 dark:text-slate-100">{shortDay(r.weekStart)} – {shortDay(r.weekEnd)}</div>
-                        {r.partial && <div className="text-[11.5px] font-semibold text-[#2F6BFF]">This week · {r.days} of 7 days</div>}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="w-10 text-right font-bold tabular-nums text-gray-900 dark:text-white">{nf(r.pieces)}</span>
-                          <span className="h-2 w-32 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><span className={`block h-full rounded-full ${r.partial ? "bg-blue-300" : "bg-[#2F6BFF]"}`} style={{ width: `${(r.pieces / maxPieces) * 100}%` }} /></span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{nf(r.orders)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-gray-600">{r.orders ? one(r.pieces / r.orders) : "–"}</td>
-                      <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${r.change == null ? "text-gray-300" : r.change >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{r.change == null ? "–" : `${r.change >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(r.change * 100))}%`}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{r.restocked ? nf(r.restocked) : <span className="text-gray-300">–</span>}</td>
-                      <td className={`px-3 py-2.5 text-right font-semibold tabular-nums ${gap > 0 ? "text-rose-600" : gap < 0 ? "text-emerald-600" : "text-gray-400"}`} title={gap > 0 ? "Sold more than was sent: stock is going down" : gap < 0 ? "Sent more than was sold: stock is going up" : "Balanced"}>{gap > 0 ? `+${nf(gap)}` : gap < 0 ? `−${nf(-gap)}` : "0"}</td>
-                      <td className="px-2 py-2.5"><ChevronRight className="h-4 w-4 text-gray-300" /></td>
+                    <tr key={row.key} className="group">
+                      <td className="sticky left-0 z-[1] border-b border-gray-100 bg-white px-4 py-2.5 font-semibold text-gray-900 group-hover:bg-gray-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">{rowLabel(row.key)}</td>
+                      {[...row.cells].reverse().map((n, i) => (
+                        <td key={i} className="border-b border-gray-100 px-1 py-1.5 text-center dark:border-slate-800">
+                          <span className={`inline-flex h-9 min-w-[2.6rem] items-center justify-center rounded-lg px-1.5 font-bold tabular-nums ${n ? "text-gray-900 dark:text-white" : "text-gray-300"}`}
+                            style={n ? { background: `rgba(37,99,235,${0.1 + 0.8 * (n / max)})`, color: n / max > 0.55 ? "#fff" : "#0f172a" } : undefined}>{n || "·"}</span>
+                        </td>
+                      ))}
+                      <td className="border-b border-l border-gray-100 px-3 py-2.5 text-right font-black tabular-nums dark:border-slate-800">{nf(row.total)}</td>
+                      <td className="border-b border-gray-100 px-3 py-2.5 text-right tabular-nums text-gray-700 dark:border-slate-800 dark:text-slate-300">{row.perWeek ? one(row.perWeek) : "–"}</td>
+                      <td className={`border-b border-gray-100 px-3 py-2.5 text-right font-semibold tabular-nums dark:border-slate-800 ${row.trend == null ? "text-gray-300" : row.trend >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{row.trend == null ? "–" : `${row.trend >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(row.trend * 100))}%`}</td>
+                      {view.hasStock && <td className={`border-b border-gray-100 px-3 py-2.5 text-right font-semibold tabular-nums dark:border-slate-800 ${st && row.perWeek > 0 && (st.left + st.onTheWay) / row.perWeek < 1 ? "text-rose-600" : "text-gray-800 dark:text-slate-200"}`}>{st ? nf(st.left) : "0"}{st?.onTheWay ? <span className="block text-[11px] font-medium text-gray-500">+{nf(st.onTheWay)} coming</span> : null}</td>}
                     </tr>
                   );
                 })}
               </tbody>
-              <tfoot className="border-t border-gray-200 bg-gray-50 text-[12.5px] font-semibold text-gray-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
-                <tr>
-                  <td className="px-4 py-2.5">Average full week</td>
-                  <td className="px-3 py-2.5"><span className="inline-block w-10 text-right tabular-nums">{full.length ? nf(Math.round(full.reduce((s, r) => s + r.pieces, 0) / full.length)) : "–"}</span></td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{full.length ? nf(Math.round(full.reduce((s, r) => s + r.orders, 0) / full.length)) : "–"}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{(() => { const o = full.reduce((s, r) => s + r.orders, 0); return o ? one(full.reduce((s, r) => s + r.pieces, 0) / o) : "–"; })()}</td>
-                  <td />
-                  <td className="px-3 py-2.5 text-right tabular-nums">{full.length ? nf(Math.round(full.reduce((s, r) => s + r.restocked, 0) / full.length)) : "–"}</td>
-                  <td colSpan={2} />
-                </tr>
+              <tfoot className="text-[13.5px]">
+                {[
+                  { label: "All pieces", cells: view.rows.map((r) => r.pieces), bold: true },
+                  { label: "Orders", cells: view.rows.map((r) => r.orders) },
+                  { label: "Restocked", cells: view.rows.map((r) => r.restocked) },
+                  { label: "Sold − sent", cells: view.rows.map((r) => r.pieces - r.restocked), signed: true }
+                ].map((line) => (
+                  <tr key={line.label} className={line.bold ? "bg-gray-50 dark:bg-slate-800/60" : ""}>
+                    <td className={`sticky left-0 z-[1] border-b border-gray-100 px-4 py-2 dark:border-slate-800 ${line.bold ? "bg-gray-50 font-black text-gray-900 dark:bg-slate-800 dark:text-white" : "bg-white font-semibold text-gray-600 dark:bg-slate-900 dark:text-slate-300"}`}>{line.label}</td>
+                    {[...line.cells].reverse().map((n, i) => (
+                      <td key={i} className={`border-b border-gray-100 px-2 py-2 text-center tabular-nums dark:border-slate-800 ${line.bold ? "font-black text-gray-900 dark:text-white" : line.signed ? (n > 0 ? "font-semibold text-rose-600" : n < 0 ? "font-semibold text-emerald-600" : "text-gray-400") : "text-gray-700 dark:text-slate-300"}`}>
+                        {line.signed ? (n > 0 ? `+${nf(n)}` : n < 0 ? `−${nf(-n)}` : "0") : nf(n)}
+                      </td>
+                    ))}
+                    <td className={`border-b border-l border-gray-100 px-3 py-2 text-right tabular-nums dark:border-slate-800 ${line.bold ? "font-black" : "font-semibold text-gray-700 dark:text-slate-300"}`}>{line.signed ? "" : nf(line.cells.reduce((s, n) => s + n, 0))}</td>
+                    <td className="border-b border-gray-100 dark:border-slate-800" colSpan={view.hasStock ? 3 : 2} />
+                  </tr>
+                ))}
               </tfoot>
             </table>
           </div>
+          <p className="border-t border-gray-100 px-4 py-2 text-[11.5px] text-gray-500 dark:border-slate-800">Darker blue = more pieces in that week for that row. "A week" = average of the last 4 full weeks. Sold − sent: red when more was sold than sent (stock going down). Click a week heading to open it in the Overview tab.</p>
 
           {/* What to have */}
           {view.hasStock && view.needs.length > 0 && (

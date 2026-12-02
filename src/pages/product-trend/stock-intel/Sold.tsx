@@ -41,7 +41,36 @@ const KIND_TONE: Record<WithIt["kind"], string> = {
   extra: "bg-amber-50 text-amber-800 ring-amber-200", package: "bg-slate-50 text-slate-700 ring-slate-200"
 };
 
+/** Bottom edge of the app's fixed top bar (it grows with banners): measured, like Order Streaks. */
+function useTopBarOffset() {
+  const [offset, setOffset] = useState(64);
+  useEffect(() => {
+    const measure = () => {
+      let el = document.elementFromPoint(window.innerWidth / 2, 2) as HTMLElement | null;
+      while (el && el !== document.body) {
+        const position = getComputedStyle(el).position;
+        if (position === "fixed" || position === "sticky") { setOffset(Math.round(el.getBoundingClientRect().bottom)); return; }
+        el = el.parentElement;
+      }
+      setOffset(0);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const timer = window.setTimeout(measure, 600);
+    return () => { window.removeEventListener("resize", measure); window.clearTimeout(timer); };
+  }, []);
+  return offset;
+}
+
+// Pieces Sold in small tabs (Bright, 2 Dec 2026: "too long, too much to scroll").
+type SoldTab = "overview" | "weeks" | "places" | "table";
+const SOLD_TABS: Array<{ key: SoldTab; label: string }> = [
+  { key: "overview", label: "Overview" }, { key: "weeks", label: "Week by week" }, { key: "places", label: "States & agents" }, { key: "table", label: "Full table" }
+];
+
 export function SoldSection({ ctx }: { ctx: IntelCtx }) {
+  const [tab, setTab] = useState<SoldTab>("overview");
+  const topOffset = useTopBarOffset();
   const todayKey = ctx.data.today || lagosToday();
   const [range, setRange] = useState<DateWindow>(() => presetRange("today", todayKey));
   const [sold, setSold] = useState<StockSoldData | null>(null);
@@ -305,14 +334,25 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
   const select = "!min-h-0 h-9 rounded-xl border border-slate-200/80 bg-white px-3 text-sm font-bold text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-clip">
       <div className="p-4 pb-3">
         <CardHead Icon={Package} title="Pieces Sold" info="Pieces of the main product delivered, counted on the day they were delivered. Free gifts, cross-sells and extra items are not counted as products: open a row to see what came with it."
           sub={`Main products delivered, by product, state and agent${ctx.productId ? ` · ${ctx.productName(ctx.productId)}` : ""}`}
           action={<button type="button" onClick={exportCsv} disabled={groups.length === 0} className="!min-h-0 inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-[12.5px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200"><Download className="h-4 w-4" />CSV</button>} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-y border-slate-200/80 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+      {/* Pinned under the app's top bar while scrolling: tabs, dates and filters. */}
+      <div data-smart-sticky="off" style={{ top: topOffset }} className="sticky z-30 border-y border-slate-200/80 bg-white/95 shadow-[0_8px_20px_-16px_rgba(15,23,42,0.45)] backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="flex gap-1 overflow-x-auto border-b border-slate-200/80 px-3 [scrollbar-width:none] dark:border-slate-800">
+        {SOLD_TABS.map((t) => (
+          <button key={t.key} type="button" onClick={() => setTab(t.key)}
+            className={`!min-h-0 relative shrink-0 whitespace-nowrap px-4 py-3 text-[14px] font-bold transition ${tab === t.key ? "text-[#1F6FE0]" : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"}`}>
+            {t.label}{tab === t.key && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-[#1F6FE0]" />}
+          </button>
+        ))}
+      </div>
+      {tab !== "weeks" && (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
         <div className="inline-flex flex-wrap items-center gap-1">
           {CHIPS.map((preset) => {
             const r = presetRange(preset, todayKey);
@@ -326,7 +366,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
             );
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {tab === "table" && <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search product, state or agent…"
@@ -336,12 +376,15 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
           <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={select}>
             <option value="most">Most Sold First</option><option value="fewest">Fewest Sold First</option><option value="name">A – Z</option>
           </select>
-        </div>
+        </div>}
       </div>
+      )}
+      {tab !== "weeks" && (
       <div className="border-b border-slate-200/80 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
         <DateWindowNav value={range} onChange={setRange} todayKey={todayKey} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+      )}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 px-4 py-3 dark:bg-slate-800/30">
         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500"><Filter className="h-4 w-4" />Filter:</span>
         {!ctx.productId && <MultiPick label="Products" all="All products" options={options.products} value={pickProducts} onChange={setPickProducts} />}
         <MultiPick label="States" all="All states" options={options.states} value={pickStates} onChange={setPickStates} />
@@ -360,6 +403,8 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
             <button type="button" onClick={() => { setPickProducts([]); setPickStates([]); setPickAgents([]); }} className="!min-h-0 text-[12.5px] font-semibold text-[#1F8FE0] hover:underline">Clear filters</button>
           </>
         )}
+        {tab === "weeks" && <span className="ml-auto text-[12px] text-slate-500">Weeks have their own picker below; the filters apply.</span>}
+      </div>
       </div>
 
       {error ? (
@@ -369,7 +414,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
         </div>
       ) : (
         <div className={`space-y-4 p-4 transition-opacity ${loading ? "opacity-50" : ""}`}>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {tab === "overview" && <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {([
               ["Pieces sold", nf(totals.pieces), `${windowSize(range)} day${windowSize(range) === 1 ? "" : "s"}`],
               ...(restocked.loaded ? [(() => {
@@ -385,19 +430,19 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
               ["Best day", totals.best ? nf(totals.best[1]) : "—", totals.best ? dayName(totals.best[0]) : "No sales yet"],
               ["Best seller", totals.top ? ctx.productName(totals.top[0]) : "—", totals.top ? `${nf(totals.top[1])} pieces` : "No sales yet"]
             ] as Array<[string, string, string, string?, string?]>).map(([label, value, foot, footTone, tip]) => (
-              <div key={label} title={tip} className="min-w-0 rounded-xl border border-gray-200 px-3 py-2.5 dark:border-slate-700">
-                <div className="text-[11.5px] font-semibold text-gray-500">{label}</div>
-                <div className="truncate text-[19px] font-black tracking-tight text-gray-900 dark:text-slate-50">{value}</div>
-                <div className={`text-[11px] leading-4 ${footTone ?? "truncate text-gray-500"}`}>{foot}</div>
+              <div key={label} title={tip} className="min-w-0 rounded-xl border border-gray-200 px-3.5 py-3 dark:border-slate-700">
+                <div className="text-[12.5px] font-semibold text-gray-500">{label}</div>
+                <div className="truncate text-[24px] font-black tracking-tight text-gray-900 dark:text-slate-50">{value}</div>
+                <div className={`text-[12px] leading-4 ${footTone ?? "truncate text-gray-500"}`}>{foot}</div>
               </div>
             ))}
-          </div>
+          </div>}
 
-          {/* Week by week (Bright, 2 Dec 2026): every week at a glance + a forecast. */}
-          <WeeklySummary ctx={ctx} todayKey={todayKey} pickProducts={pickProducts} pickStates={pickStates} pickAgents={pickAgents}
-            onPickWeek={(weekStart) => setRange({ start: weekStart, end: shiftDay(weekStart, 6) })} />
+          {/* Week by week (Bright, 2 Dec 2026): every week side by side + a forecast. */}
+          {tab === "weeks" && <WeeklySummary ctx={ctx} todayKey={todayKey} pickProducts={pickProducts} pickStates={pickStates} pickAgents={pickAgents}
+            onPickWeek={(weekStart) => { setRange({ start: weekStart, end: shiftDay(weekStart, 6) }); setTab("overview"); }} />}
 
-          {days.length > 1 && (
+          {tab === "overview" && days.length > 1 && (
             <div className="min-w-0">
               <div className="h-[220px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -418,7 +463,8 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
             </div>
           )}
 
-          {stateSummary.length > 0 && (
+          {tab === "places" && stateSummary.length === 0 && !loading && <div className="py-10 text-center text-[13px] text-gray-500">No pieces delivered on these dates for these filters.</div>}
+          {tab === "places" && stateSummary.length > 0 && (
             <div className="grid gap-3 lg:grid-cols-2">
               <Ranking title="States" sub="highest to lowest" hint="Click to filter · left = in stock now"
                 rows={stateSummary.map((st) => ({ key: st.state, label: place(st.state), pieces: st.pieces, orders: st.orders, note: (() => { const n = stateAgents.get(st.state)?.length ?? st.agents.size; return `${n} agent${n === 1 ? "" : "s"}`; })(), on: pickStates.includes(st.state), stock: stockBy.loaded ? stockBy.byState.get(st.state) ?? { left: 0, onTheWay: 0 } : undefined,
@@ -430,7 +476,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
             </div>
           )}
 
-          <div>
+          {tab === "table" && <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12.5px] font-semibold text-gray-600 dark:text-slate-300">{groups.length} row{groups.length === 1 ? "" : "s"} · {GROUPS.find((g) => g.value === groupBy)!.label.toLowerCase()}{loading && <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin" />}</span>
               <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-gray-700 dark:text-slate-200">
@@ -535,7 +581,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
                 )}
               </table>
             </div>
-          </div>
+          </div>}
         </div>
       )}
     </Card>
