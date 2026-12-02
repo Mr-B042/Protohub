@@ -82,6 +82,8 @@ import pageVisitRoutes from "./routes/page-visits.js";
 import storeActivityRoutes from "./routes/store-activity.js";
 import telegramRoutes, { telegramWebhookRouter } from "./routes/telegram.js";
 import waybillFollowUpRoutes from "./routes/waybill-follow-ups.js";
+import stockCheckRoutes from "./routes/stock-checks.js";
+import { runStockCheckJob } from "./lib/stock-check.js";
 import logisticsBonusRoutes from "./routes/logistics-bonus.js";
 import { runLogisticsBonusJob } from "./lib/logistics-bonus.js";
 import customerReviewRoutes from "./routes/customer-reviews.js";
@@ -438,6 +440,7 @@ app.use("/api/telegram/webhook", telegramWebhookRouter);
 app.use("/api/telegram", telegramRoutes);
 app.use("/api/waybill-follow-ups", waybillFollowUpRoutes);
 app.use("/api/logistics-bonus", logisticsBonusRoutes);
+app.use("/api/stock-checks", stockCheckRoutes);
 app.use("/api/social-leads", socialLeadRoutes);
 app.use("/api/email-marketing", emailMarketingRoutes);
 app.use("/api/customer-reviews", customerReviewRoutes);
@@ -938,6 +941,14 @@ cron.schedule("*/15 * * * *", async () => {
 cron.schedule("2 * * * *", async () => {
   try { await runLogisticsBonusJob(); } catch (e) {
     logger.error("cron: logistics bonus crashed", { error: (e as Error).message });
+  }
+});
+
+// Daily Stock Check (Bright, 2 Dec 2026): at the deadline, save which hubs
+// were due and charge the missed ones; charge counts not fixed in 30 minutes.
+cron.schedule("*/5 * * * *", async () => {
+  try { await runStockCheckJob(); } catch (e) {
+    logger.error("cron: stock check crashed", { error: (e as Error).message });
   }
 });
 

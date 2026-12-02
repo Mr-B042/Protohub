@@ -49,6 +49,8 @@ export type InventoryOperationsAction =
   | "waybill-follow-up"
   // Weekly Bonus (Bright, 2 Dec 2026): rendered by App in place of this page.
   | "weekly-bonus"
+  // Daily Stock Check (Bright, 2 Dec 2026): rendered by App in place of this page.
+  | "stock-check"
   | "shipments"
   | "receiving"
   | "carriers"

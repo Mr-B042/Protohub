@@ -59,7 +59,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
   const w = data.week;
   const thisWeek = addDays(data.today, -new Date(`${data.today}T12:00:00Z`).getUTCDay());
   const isThisWeek = w.weekStart === thisWeek;
-  const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines;
+  const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines + (w.stockCheckCharges ?? 0);
   const left = Math.max(0, w.net);
   const share = w.bonus > 0 ? Math.max(0, Math.min(1, left / w.bonus)) : 0;
   const s = data.settings;
@@ -113,6 +113,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
           <div className="mt-2 space-y-1 text-[13px] text-gray-600 dark:text-slate-300">
             <Row label="Late delivery logs" value={w.lateLogCharges} />
             <Row label="Waybill follow-up fines" value={w.waybillFines} />
+            <Row label="Daily stock checks" value={w.stockCheckCharges ?? 0} />
             <Row label="Owed from last week" value={w.broughtForward} />
           </div>
         </Card>
@@ -152,7 +153,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
           <h2 className="text-[17px] font-semibold text-gray-900 dark:text-white">What came off this week</h2>
           <p className="text-[13px] text-gray-500 dark:text-slate-400">{naira(s.perPiece)} per piece of the main product, each working morning a delivery is still not logged.</p>
         </div>
-        <ChargesTable charges={data.charges} fines={data.waybillFines} canManage={data.canManage} onToast={onToast} onChanged={() => load()} />
+        <ChargesTable charges={data.charges} fines={data.waybillFines} stockChecks={data.stockCheckCharges ?? []} canManage={data.canManage} onToast={onToast} onChanged={() => load()} />
       </Card>
 
       {data.flagged.length > 0 && (
@@ -185,7 +186,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
                       <td className="px-4 py-2.5 font-medium text-gray-900 dark:text-white">{dayLabel(row.weekStart)} – {dayLabel(row.weekEnd)}{row.weekStart === thisWeek ? <Pill tone="purple" className="ml-2">This week</Pill> : null}</td>
                       <td className="px-4 py-2.5 text-right">{naira(row.bonus)}</td>
                       <td className="px-4 py-2.5 text-right text-rose-600">{row.broughtForward ? `−${naira(row.broughtForward)}` : "–"}</td>
-                      <td className="px-4 py-2.5 text-right text-rose-600">{row.lateLogCharges + row.waybillFines ? `−${naira(row.lateLogCharges + row.waybillFines)}` : "–"}</td>
+                      <td className="px-4 py-2.5 text-right text-rose-600">{row.lateLogCharges + row.waybillFines + (row.stockCheckCharges ?? 0) ? `−${naira(row.lateLogCharges + row.waybillFines + (row.stockCheckCharges ?? 0))}` : "–"}</td>
                       <td className="px-4 py-2.5 text-right font-semibold text-emerald-700 dark:text-emerald-300">{naira(row.payout)}</td>
                       <td className="px-4 py-2.5 text-right font-semibold text-rose-600">{row.carriedForward ? naira(row.carriedForward) : "–"}</td>
                     </tr>
@@ -201,7 +202,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
         <h2 className="mb-2 text-[15px] font-semibold text-gray-900 dark:text-white">How it works</h2>
         <ol className="grid gap-2 text-[13.5px] text-gray-600 sm:grid-cols-3 dark:text-slate-300">
           <li><b className="text-[#5B3FD9]">A.</b> You start each week (Sunday to Saturday) with {naira(s.weeklyAmount)}.</li>
-          <li><b className="text-rose-600">B.</b> A delivered order not logged by {s.deadlineHour % 12 || 12} AM the next working day costs {naira(s.perPiece)} a piece, again every working morning until it's logged. Waybill follow-up fines come off too.</li>
+          <li><b className="text-rose-600">B.</b> A delivered order not logged by {s.deadlineHour % 12 || 12} AM the next working day costs {naira(s.perPiece)} a piece, again every working morning until it's logged. Waybill follow-up fines and Daily Stock Check charges come off too.</li>
           <li><b className="text-emerald-600">C.</b> What's left is paid. If it goes below zero, you owe it and it comes off next week. Sundays and days off never count.</li>
         </ol>
       </Card>
@@ -264,14 +265,19 @@ function ToLogTable({ rows, nowMs }: { rows: LbToLog[]; nowMs: number }) {
   );
 }
 
-function ChargesTable({ charges, fines, canManage, onToast, onChanged }: { charges: LbCharge[]; fines: LbWaybillFine[]; canManage: boolean; onToast: (m: string) => void; onChanged: () => void }) {
+function ChargesTable({ charges, fines, stockChecks, canManage, onToast, onChanged }: { charges: LbCharge[]; fines: LbWaybillFine[]; stockChecks: LbPage["stockCheckCharges"]; canManage: boolean; onToast: (m: string) => void; onChanged: () => void }) {
   const [cancelling, setCancelling] = useState<LbCharge | null>(null);
-  if (charges.length === 0 && fines.length === 0) {
+  if (charges.length === 0 && fines.length === 0 && stockChecks.length === 0) {
     return <div className="flex items-center gap-2 p-6 text-[14px] text-emerald-700 dark:text-emerald-300"><Wallet className="h-5 w-5" /> Nothing has come off this week.</div>;
   }
   const rows = [
     ...charges.map((row) => ({ key: `c-${row.id}`, date: row.date, what: "Late delivery log", detail: `#${row.orderId} · ${row.product} × ${row.pieces}`, amount: row.amount, charge: row })),
-    ...fines.map((row) => ({ key: `w-${row.id}`, date: row.date, what: "Waybill follow-up", detail: `Waybill ${row.waybillId}`, amount: row.amount, charge: null as LbCharge | null }))
+    ...fines.map((row) => ({ key: `w-${row.id}`, date: row.date, what: "Waybill follow-up", detail: `Waybill ${row.waybillId}`, amount: row.amount, charge: null as LbCharge | null })),
+    // Daily Stock Check charges: shown as charges so the Owner can cancel them too.
+    ...stockChecks.map((row) => ({
+      key: `s-${row.id}`, date: row.date, what: row.kind === "missed" ? "Stock check missed" : "Stock count not fixed", detail: row.hub, amount: row.amount,
+      charge: { id: row.id, orderId: "", product: row.hub, pieces: 0, date: row.date, deliveredAt: "", amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note, kind: "stock_check" } as LbCharge & { kind?: "stock_check" }
+    }))
   ].sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
@@ -307,7 +313,7 @@ function CancelModal({ charge, onClose, onDone }: { charge: LbCharge; onClose: (
   const [error, setError] = useState("");
   const submit = async () => {
     setSaving(true);
-    try { await logisticsBonusApi.cancelCharge(charge.id, note.trim()); onDone(); }
+    try { await logisticsBonusApi.cancelCharge(charge.id, note.trim(), (charge as LbCharge & { kind?: "stock_check" }).kind); onDone(); }
     catch (saveError: any) { setError(String(saveError?.message ?? "Could not cancel the charge. Try again.")); }
     finally { setSaving(false); }
   };
@@ -315,7 +321,7 @@ function CancelModal({ charge, onClose, onDone }: { charge: LbCharge; onClose: (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between"><h3 className="text-[17px] font-semibold text-gray-900 dark:text-white">Cancel this charge?</h3><button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-gray-400" /></button></div>
-        <p className="mb-3 text-[13.5px] text-gray-600 dark:text-slate-300">#{charge.orderId} · {charge.product} × {charge.pieces} · {dayLabel(charge.date)} · {naira(charge.amount)}</p>
+        <p className="mb-3 text-[13.5px] text-gray-600 dark:text-slate-300">{charge.orderId ? `#${charge.orderId} · ${charge.product} × ${charge.pieces}` : charge.product} · {dayLabel(charge.date)} · {naira(charge.amount)}</p>
         {error && <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-[13px] text-rose-700">{error}</div>}
         <label className="mb-1 block text-[13px] font-semibold text-gray-700 dark:text-slate-200">Why?</label>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="w-full rounded-xl border border-gray-200 p-2.5 text-[14px] dark:border-slate-700 dark:bg-slate-800" placeholder="e.g. The order was marked Delivered by mistake" />

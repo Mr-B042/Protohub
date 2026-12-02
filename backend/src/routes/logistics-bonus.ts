@@ -59,7 +59,8 @@ const cancelSchema = z.object({ note: z.string().trim().min(3).max(500) });
 router.post("/charges/:id/cancel", requireRole("Owner"), async (req, res) => {
   const parsed = cancelSchema.safeParse(req.body ?? {});
   if (!parsed.success) { res.status(400).json({ error: "Write why this charge is cancelled (at least 3 letters)." }); return; }
-  try { res.json(await cancelCharge(req.user!.orgId, String(req.params.id).slice(0, 40), { name: req.user!.name ?? null }, parsed.data.note)); }
+  const table = req.query.kind === "stock_check" ? "stock_check_charges" : "logistics_log_charges";
+  try { res.json(await cancelCharge(req.user!.orgId, String(req.params.id).slice(0, 40), { name: req.user!.name ?? null }, parsed.data.note, table)); }
   catch (error) { fail(res, error, "Could not cancel the charge."); }
 });
 
