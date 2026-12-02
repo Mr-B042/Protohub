@@ -7,6 +7,7 @@ import { PRESET_LABEL, presetRange, shiftDay, windowSize, type DateWindow, type 
 import { stockIntelApi, type StockSoldData } from "../../../lib/api";
 import { SERIES_COLORS, downloadCsv, nf } from "../parts";
 import { Card, CardHead, one, place, type IntelCtx } from "./shared";
+import { WeeklySummary } from "./WeeklySummary";
 
 // ── Overview › Pieces Sold (Bright, 24 Nov 2026) ────────────────────────────
 // Pieces DELIVERED per product, per day, per state, per agent, for any dates
@@ -391,6 +392,10 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
               </div>
             ))}
           </div>
+
+          {/* Week by week (Bright, 2 Dec 2026): every week at a glance + a forecast. */}
+          <WeeklySummary ctx={ctx} todayKey={todayKey} pickProducts={pickProducts} pickStates={pickStates} pickAgents={pickAgents}
+            onPickWeek={(weekStart) => setRange({ start: weekStart, end: shiftDay(weekStart, 6) })} />
 
           {days.length > 1 && (
             <div className="min-w-0">

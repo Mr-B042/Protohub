@@ -25,7 +25,8 @@
     "test:performance": "node --test tests/bootstrap-resource.test.mjs tests/workspace-loading.test.mjs",
     "test:public-form:smoke": "playwright test tests/public-form.smoke.spec.ts",
     "release:public-form": "npm run lint:hooks && npm run build && npm --prefix backend run build && npm run test:public-form:smoke",
-    "guard:realtime-env": "node scripts/check-realtime-env.mjs"
+    "guard:realtime-env": "node scripts/check-realtime-env.mjs",
+    "test:stock-weekly": "node --test tests/stock-weekly-model.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
