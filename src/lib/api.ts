@@ -5556,6 +5556,27 @@ export type TelegramAutomation = {
   id: string; trigger: string; name: string; enabled: boolean; builtIn: boolean; recipients: TelegramRecipients; settings: TelegramAutomationSettings;
   triggerLabel: string; recipientLabel: string; group: string; description: string; updatedAt: string;
 };
+// ── Logistics weekly bonus (Bright, 2 Dec 2026) ─────────────────────────────
+export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null };
+export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; net: number; payout: number; carriedForward: number };
+export type LbToLog = {
+  lineId: string; orderId: string; product: string; pieces: number; state: string; agent: string; deliveredAt: string;
+  deadlineMs: number; late: boolean; daysCharged: number; chargedSoFar: number; nextChargeMs: number; nextChargeAmount: number;
+};
+export type LbCharge = { id: string; orderId: string; product: string; pieces: number; date: string; deliveredAt: string; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null };
+export type LbWaybillFine = { id: string; waybillId: string; date: string; session: string; amount: number; weekStart: string };
+export type LbPage = {
+  nowMs: number; today: string; settings: LbSettings; person: { id: string; name: string } | null; started: boolean; startsOn: string;
+  week: LbWeek; weeks: LbWeek[]; owedNow: number; toLog: LbToLog[];
+  flagged: Array<{ lineId: string; orderId: string; product: string; pieces: number; note: string; flaggedAt: string | null }>;
+  charges: LbCharge[]; waybillFines: LbWaybillFine[]; canManage: boolean;
+};
+export const logisticsBonusApi = {
+  page: (week?: string) => get<LbPage>(`/api/logistics-bonus${week ? `?week=${encodeURIComponent(week)}` : ""}`),
+  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
+  cancelCharge: (id: string, note: string) => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel`, { note })
+};
+
 // ── Waybill Follow-Up Center (Bright, 7 Nov 2026) ─────────────────────────
 export type WfSessionKey = "m1" | "m2" | "a1" | "a2" | "ev";
 export type WfSessionStatus = "off" | "upcoming" | "open" | "completed" | "missed" | "nothing_due";

@@ -47,6 +47,8 @@ export type InventoryOperationsAction =
   | "waybills"
   // Waybill Follow-Up Center (Bright, 7 Nov 2026): rendered by App in place of this page.
   | "waybill-follow-up"
+  // Weekly Bonus (Bright, 2 Dec 2026): rendered by App in place of this page.
+  | "weekly-bonus"
   | "shipments"
   | "receiving"
   | "carriers"

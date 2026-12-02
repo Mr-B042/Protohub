@@ -276,6 +276,7 @@ import type { ProductsStockPage as ProductsStockPageType } from "./components/pr
 const ManagerProductChallenges = lazyPage(() => import("./components/ManagerProductChallenges").then((m) => ({ default: m.ManagerProductChallenges })));
 const InventoryLogisticsOperationsPage = lazyPage(() => import("./pages/InventoryLogisticsOperationsPage").then((m) => ({ default: m.InventoryLogisticsOperationsPage })));
 const WaybillFollowUpCenter = lazyPage(() => import("./pages/waybill-follow-up/WaybillFollowUpCenter"));
+const LogisticsBonusPage = lazyPage(() => import("./pages/logistics-bonus/LogisticsBonusPage"));
 const EmailMarketingPage = lazyPage(() => import("./pages/email-marketing/EmailMarketingPage"));
 const SalesCloserWorkspacePage = lazyPage(() => import("./pages/SalesCloserWorkspacePage").then((m) => ({ default: m.SalesCloserWorkspacePage })));
 // Generic component: keep its own type (the wrapper would lose the <P>).
@@ -566,6 +567,8 @@ const INVENTORY_OPERATIONS_NAV: InventoryOperationsNavGroup[] = [
   ] },
   { label: "Control & Reconciliation", items: [
     { action: "delivered-reconciliation", label: "Delivered Stock Reconciliation", icon: PackageCheck },
+    // ₦7,500 a week, less ₦50 a piece for each late delivery log (Bright, 2 Dec 2026).
+    { action: "weekly-bonus", label: "Weekly Bonus", icon: WalletCards, tag: "New" },
     { action: "movements", label: "Stock Movements", icon: History },
     { action: "counts", label: "Stock Counts & Reconciliation", icon: ClipboardCheck },
     { action: "discrepancies", label: "Discrepancies / Incidents", icon: AlertTriangle },
@@ -29518,6 +29521,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (section === "inventory-logistics-operations" && parts[3] === "waybill-follow-up") {
         setInventoryOperationsSection("waybill-follow-up");
       }
+      if (section === "inventory-logistics-operations" && parts[3] === "weekly-bonus") {
+        setInventoryOperationsSection("weekly-bonus");
+      }
       // Email Marketing's pages (Bright, 8 Nov 2026): /email-marketing/<page>.
       if (section === "email-marketing") {
         setEmailMarketingSection(EMAIL_MARKETING_SECTIONS.includes(parts[3] as EmSection) ? parts[3] as EmSection : "overview");
@@ -47999,6 +48005,12 @@ ${waybillLineItems(w).length > 1
         setActivePage("Inventory & Logistics Operations");
         setModal(null);
         syncHashRoute("#/dashboard/admin/inventory-logistics-operations/waybill-follow-up");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      case "weekly-bonus":
+        setActivePage("Inventory & Logistics Operations");
+        setModal(null);
+        syncHashRoute("#/dashboard/admin/inventory-logistics-operations/weekly-bonus");
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       case "movements":
@@ -77190,9 +77202,11 @@ ${waybillLineItems(w).length > 1
                   <div className="ml-4 mt-1 mb-2 pl-3.5 border-l border-white/10 space-y-3">
                     {INVENTORY_OPERATIONS_NAV.map((group) => ({
                       ...group,
-                      items: isInventoryOperationsRole
+                      items: (isInventoryOperationsRole
                         ? group.items.filter((item) => !["carriers", "expenses", "settings"].includes(item.action))
-                        : group.items
+                        : group.items)
+                        // Weekly Bonus: the Logistics person, the Owner and Admin only.
+                        .filter((item) => item.action !== "weekly-bonus" || isInventoryOperationsRole || currentRole === "Owner" || currentRole === "Admin")
                     })).filter((group) => group.items.length > 0).map((group, groupIndex) => (
                       <div key={group.label ?? `inventory-ops-${groupIndex}`} className="space-y-1">
                         {group.label && (
@@ -99554,6 +99568,8 @@ ${waybillLineItems(w).length > 1
               )}
 
             </div>
+          ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "weekly-bonus" ? (
+            <LogisticsBonusPage onToast={showToast} onOpenReconciliation={() => handleInventoryOperationsAction("delivered-reconciliation")} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "waybill-follow-up" ? (
             <WaybillFollowUpCenter currentRole={currentRole} onToast={showToast} onOpenWaybills={() => handleInventoryOperationsAction("waybills")} />
           ) : activePage === "Inventory & Logistics Operations" ? (
