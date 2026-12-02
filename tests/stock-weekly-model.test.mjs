@@ -47,3 +47,16 @@ test("product needs: send enough for the rest of this week plus next week", () =
   assert.equal(need.perWeek, 14); assert.equal(need.toSend, 12);
   assert.equal(Math.round(need.weeksCover * 100) / 100, 0.57);
 });
+
+test("week grid: one row per agent, a cell per week, total, average and trend", () => {
+  const today = "2026-12-02";
+  const weeks = M.weekStarts(today, 3); // 15 Nov, 22 Nov, 29 Nov (this week)
+  const mk = (day, agentId, pieces) => ({ day, productId: "racks", state: "Lagos", agentId, pieces, orders: 1 });
+  const rows = M.weekGrid({ today, weeks, keyOf: (l) => l.agentId, lines: [
+    mk("2026-11-16", "lbn", 4), mk("2026-11-24", "lbn", 10), mk("2026-11-30", "lbn", 5),
+    mk("2026-11-23", "two", 6), mk("2026-12-05", "two", 99) // future: ignored
+  ] });
+  assert.deepEqual(rows.map((r) => [r.key, r.cells, r.total]), [["lbn", [4, 10, 5], 19], ["two", [0, 6, 0], 6]]);
+  assert.equal(rows[0].perWeek, 7); // average of the 2 full weeks
+  assert.equal(rows[0].trend, null); // needs 8 full weeks
+});

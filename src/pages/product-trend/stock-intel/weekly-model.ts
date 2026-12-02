@@ -112,3 +112,33 @@ export function productNeeds(args: { rows: WeekRow[]; lines: SoldLine[]; stock: 
   }
   return out.sort((a, b) => b.toSend - a.toSend || b.perWeek - a.perWeek);
 }
+
+// ── The week grid (Bright, 2 Dec 2026: "a detailed breakdown when we filter") ─
+// One row per agent / state / product, one column per week (same order as
+// `weeks`), pieces in each cell; total, a full-week average and the trend.
+
+export type GridRow = { key: string; cells: number[]; total: number; perWeek: number; trend: number | null };
+
+export function weekGrid(args: { today: string; weeks: string[]; lines: SoldLine[]; keyOf: (line: SoldLine) => string }): GridRow[] {
+  const { today, weeks, lines, keyOf } = args;
+  const at = new Map<string, number>(weeks.map((w, i) => [w, i]));
+  const rows = new Map<string, number[]>();
+  for (const line of lines) {
+    if (line.day > today) continue;
+    const i = at.get(sundayOf(line.day));
+    if (i === undefined) continue;
+    const key = keyOf(line);
+    const cells = rows.get(key) ?? weeks.map(() => 0);
+    cells[i] += line.pieces;
+    rows.set(key, cells);
+  }
+  // Full weeks only (this week is still running).
+  const fullIdx = weeks.map((w, i) => (shift(w, 6) < today ? i : -1)).filter((i) => i >= 0);
+  return [...rows.entries()].map(([key, cells]) => {
+    const full = fullIdx.map((i) => cells[i]);
+    const last4 = full.slice(-4), before4 = full.slice(-8, -4);
+    const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+    const trend = before4.length === 4 && avg(before4) > 0 ? (avg(last4) - avg(before4)) / avg(before4) : null;
+    return { key, cells, total: cells.reduce((s, x) => s + x, 0), perWeek: avg(last4), trend };
+  }).sort((a, b) => b.total - a.total);
+}
