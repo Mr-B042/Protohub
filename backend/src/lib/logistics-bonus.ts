@@ -210,15 +210,35 @@ async function statementsFor(orgId: string, settings: BonusSettings, person: { i
 }
 
 /** Everything the page shows for one week (default: this week). */
-export async function bonusPage(orgId: string, weekStartInput: string | null, nowMs = Date.now()) {
+export async function bonusPage(orgId: string, weekStartInput: string | null, nowMs = Date.now(), rangeInput: { from: string; to: string } | null = null) {
   const settings = await bonusSettingsFor(orgId);
   const person = await bonusPersonFor(orgId, settings);
   const today = lagosDay(nowMs);
   const { charges, fines, stockChecks, statements } = await statementsFor(orgId, settings, person, nowMs);
   const thisWeek = weekStartOf(today);
   const weekStart = weekStartInput && /^\d{4}-\d{2}-\d{2}$/.test(weekStartInput) ? weekStartOf(weekStartInput) : thisWeek;
-  const statement: WeekStatement = statements.find((row) => row.weekStart === weekStart)
-    ?? weekStatements([weekStart], new Map(), settings.weeklyAmount)[0];
+  // A date range (Bright, 2 Dec 2026: Today … This Year): the bonus is weekly,
+  // so the cards add up every week that touches the range; the charge lists
+  // keep only what is dated inside it.
+  const range = rangeInput && /^\d{4}-\d{2}-\d{2}$/.test(rangeInput.from) && /^\d{4}-\d{2}-\d{2}$/.test(rangeInput.to)
+    ? { from: rangeInput.from <= rangeInput.to ? rangeInput.from : rangeInput.to, to: rangeInput.from <= rangeInput.to ? rangeInput.to : rangeInput.from }
+    : { from: weekStart, to: addDays(weekStart, 6) };
+  const inWeeks = statements.filter((row) => row.weekEnd >= range.from && row.weekStart <= range.to);
+  const single: WeekStatement = statements.find((row) => row.weekStart === weekStart) ?? weekStatements([weekStart], new Map(), settings.weeklyAmount)[0];
+  const statement: WeekStatement = !rangeInput ? single : inWeeks.length === 0
+    ? { ...weekStatements([weekStartOf(range.from)], new Map(), settings.weeklyAmount)[0], weekStart: weekStartOf(range.from), weekEnd: addDays(weekStartOf(range.to), 6), bonus: 0, net: 0, payout: 0 }
+    : (() => {
+      const last = inWeeks[inWeeks.length - 1];
+      const payout = inWeeks.reduce((sum, row) => sum + row.payout, 0);
+      return {
+        weekStart: inWeeks[0].weekStart, weekEnd: last.weekEnd,
+        bonus: inWeeks.reduce((sum, row) => sum + row.bonus, 0), broughtForward: inWeeks[0].broughtForward,
+        lateLogCharges: inWeeks.reduce((sum, row) => sum + row.lateLogCharges, 0), waybillFines: inWeeks.reduce((sum, row) => sum + row.waybillFines, 0),
+        stockCheckCharges: inWeeks.reduce((sum, row) => sum + row.stockCheckCharges, 0),
+        net: payout - last.carriedForward, payout, carriedForward: last.carriedForward
+      };
+    })();
+  const inRange = (day: string) => day >= range.from && day <= range.to;
 
   // Deliveries still waiting to be logged (charged or not yet), oldest first.
   const started = today >= settings.chargesFrom;
@@ -240,12 +260,12 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
     note: line.issue_note ?? "", flaggedAt: line.updated_at
   }));
 
-  const weekCharges = charges.filter((row) => String(row.week_start) === weekStart).map((row) => ({
+  const weekCharges = charges.filter((row) => (rangeInput ? inRange(String(row.charge_date)) : String(row.week_start) === weekStart)).map((row) => ({
     id: row.id, orderId: row.order_id, product: row.product_name, pieces: Number(row.pieces), date: String(row.charge_date),
     deliveredAt: row.delivered_at, amount: Number(row.amount), state: row.state, decidedByName: row.decided_by_name, note: row.decision_note
   }));
-  const weekFines = fines.filter((row) => row.weekStart === weekStart);
-  const weekStockChecks = stockChecks.filter((row) => String(row.week_start) === weekStart).map((row) => ({
+  const weekFines = fines.filter((row) => (rangeInput ? inRange(row.date) : row.weekStart === weekStart));
+  const weekStockChecks = stockChecks.filter((row) => (rangeInput ? inRange(String(row.check_date)) : String(row.week_start) === weekStart)).map((row) => ({
     id: row.id, hub: row.hub_label, date: String(row.check_date), kind: row.kind, amount: Number(row.amount), state: row.state,
     decidedByName: row.decided_by_name, note: row.decision_note
   }));
@@ -253,7 +273,8 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
   return {
     nowMs, today, settings, person, started,
     week: statement,
-    weeks: [...statements].reverse(),
+    range, weekCount: rangeInput ? inWeeks.length : 1,
+    weeks: [...(rangeInput ? inWeeks : statements)].reverse(),
     owedNow: statements.length ? statements[statements.length - 1].carriedForward : 0,
     toLog, flagged, charges: weekCharges, waybillFines: weekFines, stockCheckCharges: weekStockChecks,
     // Before the start day: what the first weeks would have looked like is not shown; only the date.

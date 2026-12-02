@@ -259,6 +259,76 @@ export async function hubHistory(orgId: string, hubId: string, dateInput: string
   };
 }
 
+// ── A range of days: one line per agent ─────────────────────────────────────
+
+/**
+ * Every agent's record over a range (Bright, 2 Dec 2026: "This Week, This
+ * Month, This Year"): days they had a paste, days the last paste matched,
+ * pasted late, and the charges. Days before the start are practice: pastes
+ * count, charges don't exist. Read from what was saved (pastes, charges), so
+ * a past day never changes because stock moved since.
+ */
+export async function stockCheckRange(orgId: string, fromInput: string, toInput: string, nowMs = Date.now()) {
+  const today = lagosDay(nowMs);
+  const s = checkSettings(await bonusSettingsFor(orgId));
+  const to = toInput > today ? today : toInput;
+  const from = fromInput > to ? to : fromInput;
+  const pastes: CheckRow[] = [];
+  for (let page = 0; page < 200; page += 1) {
+    const { data, error } = await supabase.from("stock_checks").select("id, agent_location_id, check_date, pasted_at, matched")
+      .eq("org_id", orgId).gte("check_date", from).lte("check_date", to).order("pasted_at").order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw error;
+    pastes.push(...((data ?? []) as CheckRow[]));
+    if ((data ?? []).length < PAGE) break;
+  }
+  const charges: any[] = [];
+  for (let page = 0; page < 200; page += 1) {
+    const { data, error } = await supabase.from("stock_check_charges").select("agent_location_id, check_date, kind, amount, state")
+      .eq("org_id", orgId).gte("check_date", from).lte("check_date", to).order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw error;
+    charges.push(...(data ?? []));
+    if ((data ?? []).length < PAGE) break;
+  }
+  const hubs = await hubsWithStock(orgId, [...new Set([...pastes.map((row) => row.agent_location_id), ...charges.map((row) => String(row.agent_location_id))])]);
+  let workingDays = 0;
+  for (let day = from; day <= to; day = addDays(day, 1)) if (isWorkingDay(day, s)) workingDays += 1;
+
+  const rows = hubs.map((hub) => {
+    const mine = pastes.filter((row) => row.agent_location_id === hub.id);
+    const byDay = new Map<string, CheckRow[]>();
+    for (const row of mine) { const list = byDay.get(row.check_date) ?? []; list.push(row); byDay.set(row.check_date, list); }
+    const myCharges = charges.filter((row) => String(row.agent_location_id) === hub.id);
+    const deadline = (day: string) => Date.parse(`${day}T${String(s.hour).padStart(2, "0")}:00:00+01:00`);
+    const days = [...new Set([...byDay.keys(), ...myCharges.map((row) => String(row.check_date))])].sort().reverse().map((day) => {
+      const list = byDay.get(day) ?? [];
+      const cs = myCharges.filter((row) => String(row.check_date) === day && row.state === "charged");
+      return {
+        date: day, pastes: list.length, matched: list.length > 0 && list[list.length - 1].matched,
+        late: list.length > 0 && Date.parse(list[0].pasted_at) > deadline(day),
+        missed: cs.some((row) => row.kind === "missed"), notFixed: cs.some((row) => row.kind === "mismatch"),
+        charged: cs.reduce((sum, row) => sum + Number(row.amount), 0)
+      };
+    });
+    return {
+      hubId: hub.id, agentName: hub.agentName, state: hub.state, place: hub.name, productCount: hub.held.length,
+      daysPasted: days.filter((day) => day.pastes > 0).length,
+      daysMatched: days.filter((day) => day.matched).length,
+      daysLate: days.filter((day) => day.late).length,
+      missed: days.filter((day) => day.missed).length,
+      notFixed: days.filter((day) => day.notFixed).length,
+      charged: days.reduce((sum, day) => sum + day.charged, 0),
+      days
+    };
+  });
+  const total = (key: "daysPasted" | "daysMatched" | "missed" | "notFixed" | "charged" | "daysLate") => rows.reduce((sum, row) => sum + row[key], 0);
+  return {
+    nowMs, today, from, to, workingDays, practiceUntil: s.from,
+    settings: { hour: s.hour, fixMinutes: s.fixMinutes, amount: s.amount, from: s.from },
+    hubs: rows,
+    summary: { agents: rows.length, pastes: total("daysPasted"), matched: total("daysMatched"), late: total("daysLate"), missed: total("missed"), notFixed: total("notFixed"), charged: total("charged") }
+  };
+}
+
 // ── The job: charges ────────────────────────────────────────────────────────
 
 async function chargeDayFor(orgId: string, dateKey: string, nowMs: number) {

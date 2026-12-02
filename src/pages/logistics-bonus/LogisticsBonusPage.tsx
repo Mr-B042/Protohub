@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, Clock, Coins, Info, ListChecks, Loader2, PackageCheck, PiggyBank, Receipt, RefreshCw, SearchX, Settings, TrendingDown, Wallet, X } from "lucide-react";
 import { logisticsBonusApi, type LbCharge, type LbPage, type LbToLog } from "../../lib/api";
 import { useLiveNow } from "../waybill-follow-up/Timers";
-import { Banner, Chips, DateStepper, Empty, ErrorCard, Kpi, PageHeader, SearchBox, Select, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt } from "../stock-check/dash-ui";
+import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, SearchBox, Select, addDays, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt, type DateWindow } from "../stock-check/dash-ui";
 
 /**
  * Logistics Weekly Bonus (Bright, 2 Dec 2026), as a clean dashboard:
@@ -19,7 +19,12 @@ const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery 
 const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500" };
 
 export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { onToast: (message: string) => void; onOpenReconciliation: () => void }) {
-  const [week, setWeek] = useState<string>(sundayOf(lagosToday()));
+  const todayKey = lagosToday();
+  // This Week by default; any range from the date bar (Bright, 2 Dec 2026).
+  const [win, setWin] = useState<DateWindow>({ start: sundayOf(todayKey), end: addDays(sundayOf(todayKey), 6) });
+  const isOneWeek = sundayOf(win.start) === win.start && win.end === addDays(win.start, 6);
+  const week = isOneWeek ? win.start : "";
+  const setWeek = (start: string) => setWin({ start, end: addDays(start, 6) });
   const [data, setData] = useState<LbPage | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,10 +33,10 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
 
   const load = useCallback(async (target = week) => {
     setLoading(true);
-    try { setData(await logisticsBonusApi.page(target)); setError(""); }
+    try { setData(await logisticsBonusApi.page(target || undefined, target ? undefined : { from: win.start, to: win.end })); setError(""); }
     catch (loadError: any) { setError(String(loadError?.message ?? "Could not load the bonus. Check your connection and try again.")); }
     finally { setLoading(false); }
-  }, [week]);
+  }, [week, win.start, win.end]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const t = window.setInterval(() => { void load(); }, 5 * 60_000); return () => window.clearInterval(t); }, [load]);
 
@@ -50,7 +55,9 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
 
   const w = data.week;
   const thisWeek = sundayOf(data.today);
-  const isThisWeek = w.weekStart === thisWeek;
+  const weekCount = data.weekCount ?? 1;
+  const multi = !isOneWeek;
+  const isThisWeek = !multi && w.weekStart === thisWeek;
   const stockCheck = w.stockCheckCharges ?? 0;
   const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines + stockCheck;
   const kept = w.bonus > 0 ? Math.max(0, Math.min(1, Math.max(0, w.net) / w.bonus)) : 0;
@@ -71,14 +78,14 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
     <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
       <PageHeader
         title="Weekly Bonus"
-        subtitle={<>{data.person ? <b className="font-semibold text-gray-700 dark:text-slate-200">{data.person.name}</b> : "Nobody on the bonus yet"} · {naira(w.bonus)} a week, less what comes off</>}
+        subtitle={<>{data.person ? <b className="font-semibold text-gray-700 dark:text-slate-200">{data.person.name}</b> : "Nobody on the bonus yet"} · {naira(data.settings.weeklyAmount)} a week, less what comes off</>}
         right={<>
-          <DateStepper value={w.weekStart} max={thisWeek} step={7} label={`${dayLabel(w.weekStart)} – ${dayLabel(w.weekEnd)}`} onChange={(d) => setWeek(sundayOf(d))} />
-          {!isThisWeek && <button type="button" onClick={() => setWeek(thisWeek)} className="h-10 rounded-xl px-3 text-[13px] font-semibold text-[#5B3FD9] hover:bg-[#EEEBFC]">This week</button>}
           <button type="button" onClick={() => load()} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" aria-label="Refresh">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button>
         </>}
       />
 
+      <RangeBar value={win} onChange={setWin} todayKey={todayKey} />
+      {multi && <Banner tone="blue" icon={Info}>The bonus is paid by the week, so the cards add up the <b>{weekCount} week{weekCount === 1 ? "" : "s"}</b> that touch these dates ({dayLabel(w.weekStart)} – {dayLabel(w.weekEnd)}). The Charges tab shows only what is dated {dayLabel(win.start)} – {dayLabel(win.end)}.</Banner>}
       {error && <ErrorCard message={error} onRetry={() => load()} />}
       {!data.person && <Banner tone="amber" icon={AlertTriangle}>Nobody is on this bonus: there must be exactly one active Inventory &amp; Logistics user. Late logs are recorded but not charged.</Banner>}
       {!data.started && <Banner tone="blue" icon={Info}><b>Starts {dayLabel(s.chargesFrom, true)}.</b> Until then nothing is charged. Deliveries before that day never count.</Banner>}
@@ -93,7 +100,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
 
       {/* A · B · C · owed */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi icon={Wallet} tone="purple" label="A · Bonus this week" value={naira(w.bonus)} sub="If every delivery is logged on time" />
+        <Kpi icon={Wallet} tone="purple" label={multi ? `A · Bonus (${weekCount} week${weekCount === 1 ? "" : "s"})` : "A · Bonus this week"} value={naira(w.bonus)} sub={multi ? `${naira(s.weeklyAmount)} a week` : "If every delivery is logged on time"} />
         <Kpi icon={TrendingDown} tone={takenOff ? "red" : "slate"} label="B · Taken off" value={takenOff ? `−${naira(takenOff)}` : naira(0)}>
           <div className="mt-2 space-y-1 text-[12px]">
             {[["Late logs", w.lateLogCharges, "bg-rose-500"], ["Stock checks", stockCheck, "bg-violet-500"], ["Waybill fines", w.waybillFines, "bg-sky-500"], ["Owed from before", w.broughtForward, "bg-slate-400"]].map(([label, value, dot]) => (
@@ -104,7 +111,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
             ))}
           </div>
         </Kpi>
-        <Kpi icon={PiggyBank} tone={w.net < 0 ? "red" : "green"} label={w.net < 0 ? "C · You owe" : isThisWeek ? "C · You get (so far)" : "C · Paid"} value={naira(w.net)}
+        <Kpi icon={PiggyBank} tone={w.net < 0 ? "red" : "green"} label={w.net < 0 ? "C · You owe" : isThisWeek ? "C · You get (so far)" : multi ? "C · Paid in these weeks" : "C · Paid"} value={naira(w.net)}
           sub={w.net < 0 ? "Comes off next week" : `${Math.round(kept * 100)}% of the bonus kept`}>
           {w.net >= 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${kept * 100}%` }} /></div>}
         </Kpi>
@@ -210,7 +217,9 @@ function Charges({ rows, weekStart, canManage, beforeStart, onToast, onChanged }
   const [showCancelled, setShowCancelled] = useState(false);
   const [search, setSearch] = useState("");
   const [cancelling, setCancelling] = useState<ChargeRow | null>(null);
-  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(Date.parse(`${weekStart}T12:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10); return { value: d, label: dayLabel(d) }; });
+  // Days that have a charge (works for a week, a month or a year).
+  void weekStart;
+  const days = [...new Set(rows.map((row) => row.date))].sort().reverse().map((d) => ({ value: d, label: dayLabel(d) }));
   const live = rows.filter((row) => showCancelled || row.state === "charged");
   const shown = live.filter((row) => (kind === "all" || row.kind === kind) && (!day || row.date === day)
     && (!search.trim() || `${row.what} ${row.detail}`.toLowerCase().includes(search.trim().toLowerCase())));
@@ -228,7 +237,7 @@ function Charges({ rows, weekStart, canManage, beforeStart, onToast, onChanged }
         ]} />
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={search} onChange={setSearch} placeholder="Search order, product, agent or waybill" />
-          <Select label="Day" value={day} onChange={setDay} options={[{ value: "", label: "Whole week" }, ...days]} />
+          <Select label="Day" value={day} onChange={setDay} options={[{ value: "", label: "All days" }, ...days]} />
           <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 text-[13px] font-medium text-gray-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} className="h-4 w-4 accent-[#5B3FD9]" /> Show cancelled
           </label>
