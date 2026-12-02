@@ -16,6 +16,7 @@ type Kind = "all" | "late" | "stock" | "waybill";
 type ChargeRow = { key: string; kind: Exclude<Kind, "all">; date: string; what: string; detail: string; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName?: string | null; note?: string | null; charge: (LbCharge & { kind?: "stock_check" }) | null };
 
 const TAB_ICON: Record<Tab, typeof Info> = { log: ListTodo, charges: Layers, weeks: TrendingUp, how: Info, settings: Settings };
+const hourText = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
 const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery log", stock: "Daily stock check", waybill: "Waybill follow-up" };
 const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500" };
 
@@ -63,7 +64,8 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
   const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines + stockCheck;
   const kept = w.bonus > 0 ? Math.max(0, Math.min(1, Math.max(0, w.net) / w.bonus)) : 0;
   const s = data.settings;
-  const lateNow = data.toLog.filter((row) => row.late || nowMs >= row.deadlineMs);
+  const lateNow = data.toLog.filter((row) => row.late || nowMs >= row.nextChargeMs);
+  const overdueNow = data.toLog.filter((row) => !row.late && nowMs >= row.deadlineMs && nowMs < row.nextChargeMs);
   const beforeStart = w.weekEnd < s.chargesFrom;
 
   const tabs: Array<{ key: Tab; label: string; count?: number; show: boolean }> = [
@@ -90,6 +92,14 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
       {error && <ErrorCard message={error} onRetry={() => load()} />}
       {!data.person && <Banner tone="amber" icon={AlertTriangle}>Nobody is on this bonus: there must be exactly one active Inventory &amp; Logistics user. Late logs are recorded but not charged.</Banner>}
       {!data.started && <Banner tone="purple" icon={Info}><b>Starts {dayLabel(s.chargesFrom, true)}.</b> Until then nothing is charged. Deliveries before that day never count.</Banner>}
+      {isThisWeek && overdueNow.length > 0 && (
+        <Banner tone="amber" icon={Clock}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span><b>{overdueNow.length} delivered order{overdueNow.length === 1 ? " was" : "s were"} due at {hourText(s.deadlineHour)}.</b> Log {overdueNow.length === 1 ? "it" : "them"} before {hourText(s.chargeHour)} ({countdown(Math.min(...overdueNow.map((row) => row.nextChargeMs)) - nowMs)} left) or the charge starts.</span>
+            <button type="button" onClick={onOpenReconciliation} className="rounded-lg bg-amber-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-amber-700">Log them now</button>
+          </div>
+        </Banner>
+      )}
       {isThisWeek && lateNow.length > 0 && (
         <Banner tone="red" icon={AlertTriangle}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -137,8 +147,10 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
 function LogNow({ rows, nowMs, perPiece, onOpenReconciliation, flagged }: { rows: LbToLog[]; nowMs: number; perPiece: number; onOpenReconciliation: () => void; flagged: LbPage["flagged"] }) {
   const [filter, setFilter] = useState<"all" | "late" | "soon">("all");
   const [search, setSearch] = useState("");
-  const late = (row: LbToLog) => row.late || nowMs >= row.deadlineMs;
-  const soon = (row: LbToLog) => !late(row) && row.deadlineMs - nowMs < 3 * 3600_000;
+  // Due at 9 AM, charged at 10 AM: "late" = the charge has started.
+  const late = (row: LbToLog) => row.late || nowMs >= row.nextChargeMs;
+  const overdue = (row: LbToLog) => !late(row) && nowMs >= row.deadlineMs;
+  const soon = (row: LbToLog) => !late(row) && (overdue(row) || row.deadlineMs - nowMs < 3 * 3600_000);
   const shown = rows.filter((row) => (filter === "all" || (filter === "late" ? late(row) : soon(row)))
     && (!search.trim() || `${row.orderId} ${row.product} ${row.agent} ${row.state}`.toLowerCase().includes(search.trim().toLowerCase())));
   const tomorrow = shown.filter(late).reduce((sum, row) => sum + row.nextChargeAmount, 0);
@@ -148,7 +160,7 @@ function LogNow({ rows, nowMs, perPiece, onOpenReconciliation, flagged }: { rows
         <Chips value={filter} onChange={setFilter} items={[
           { key: "all", label: "All", count: rows.length },
           { key: "late", label: "Late", count: rows.filter(late).length, dot: "bg-rose-500" },
-          { key: "soon", label: "Due in 3 hours", count: rows.filter(soon).length, dot: "bg-amber-500" }
+          { key: "soon", label: "Due soon", count: rows.filter(soon).length, dot: "bg-amber-500" }
         ]} />
         <SearchBox value={search} onChange={setSearch} placeholder="Search order, product or agent" />
         <button type="button" onClick={onOpenReconciliation} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#5B3FD9] px-4 text-[13.5px] font-semibold text-white hover:bg-[#4a31c4]"><PackageCheck className="h-4 w-4" /> Open Delivered Stock Reconciliation</button>
@@ -176,6 +188,8 @@ function LogNow({ rows, nowMs, perPiece, onOpenReconciliation, flagged }: { rows
                           <td className="px-4 py-3">
                             {isLate
                               ? <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-50 px-2.5 py-1 text-[12px] font-semibold text-rose-600 dark:bg-rose-500/10">Late · next −{naira(row.nextChargeAmount)} {timeAt(row.nextChargeMs)}</span>
+                              : overdue(row)
+                              ? <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-orange-50 px-2.5 py-1 text-[12px] font-semibold text-orange-700 dark:bg-orange-500/10"><Clock className="h-3 w-3" />Overdue · −{naira(row.nextChargeAmount)} at {timeAt(row.nextChargeMs)} · {countdown(row.nextChargeMs - nowMs)}</span>
                               : <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${leftMs < 3 * 3600_000 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}><Clock className="h-3 w-3" />{timeAt(row.deadlineMs)} · {countdown(leftMs)} left</span>}
                           </td>
                           <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.chargedSoFar ? <span className="text-rose-600">−{naira(row.chargedSoFar)}</span> : <span className="text-gray-300">₦0</span>}</td>
@@ -365,7 +379,7 @@ function How({ data }: { data: LbPage }) {
   const s = data.settings;
   const steps = [
     { letter: "A", tone: "bg-[#EEEBFC] text-[#5B3FD9]", title: `${naira(s.weeklyAmount)} every week`, text: "Each week runs Sunday to Saturday and starts with the full bonus." },
-    { letter: "B", tone: "bg-rose-50 text-rose-600", title: "What comes off", text: `A delivered order not logged by ${s.deadlineHour % 12 || 12} AM the next working day: ${naira(s.perPiece)} a piece, every working morning until it's logged. A Daily Stock Check missed by ${s.stockCheckHour % 12 || 12}:00 or not fixed within ${s.stockCheckFixMinutes} minutes: ${naira(s.stockCheckAmount)} an agent. Waybill follow-up fines too.` },
+    { letter: "B", tone: "bg-rose-50 text-rose-600", title: "What comes off", text: `A delivered order is due by ${hourText(s.deadlineHour)} the next working day. Still not logged at ${hourText(s.chargeHour)}: ${naira(s.perPiece)} a piece, and again at ${hourText(s.chargeHour)} every working morning until it's logged. A Daily Stock Check missed by ${s.stockCheckHour % 12 || 12}:00 or not fixed within ${s.stockCheckFixMinutes} minutes: ${naira(s.stockCheckAmount)} an agent. Waybill follow-up fines too.` },
     { letter: "C", tone: "bg-emerald-50 text-emerald-700", title: "What's left is paid", text: "Below zero, the difference is owed and comes off next week, until it's paid back. Sundays and days off never count." }
   ];
   return (
@@ -386,7 +400,7 @@ function How({ data }: { data: LbPage }) {
 
 function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) {
   const s = data.settings;
-  const [form, setForm] = useState({ weekly: String(s.weeklyAmount), perPiece: String(s.perPiece), stockAmount: String(s.stockCheckAmount), stockHour: String(s.stockCheckHour), fix: String(s.stockCheckFixMinutes), daysOff: s.daysOff.join(", ") });
+  const [form, setForm] = useState({ due: String(s.deadlineHour), charge: String(s.chargeHour), weekly: String(s.weeklyAmount), perPiece: String(s.perPiece), stockAmount: String(s.stockCheckAmount), stockHour: String(s.stockCheckHour), fix: String(s.stockCheckFixMinutes), daysOff: s.daysOff.join(", ") });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const num = (v: string) => Number(v.replace(/[,\s₦]/g, ""));
@@ -396,11 +410,13 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
     if (bad) { setError(`"${bad}" is not a date. Write days off like 2026-12-25.`); return; }
     const values = [num(form.weekly), num(form.perPiece), num(form.stockAmount), num(form.stockHour), num(form.fix)];
     if (values.some((v) => !Number.isFinite(v) || v < 0)) { setError("Amounts and hours must be numbers."); return; }
+    if (num(form.due) > 23 || num(form.charge) > 23 || !Number.isFinite(num(form.due)) || !Number.isFinite(num(form.charge))) { setError("Hours must be 0 to 23 (9 = 9 AM)."); return; }
+    if (num(form.charge) < num(form.due)) { setError("The charge hour can't be before the due hour."); return; }
     if (num(form.stockHour) > 23) { setError("The stock check hour must be 0 to 23 (12 = noon)."); return; }
     if (num(form.fix) < 5 || num(form.fix) > 240) { setError("Minutes to fix must be between 5 and 240."); return; }
     setSaving(true); setError("");
     try {
-      await logisticsBonusApi.saveSettings({ weeklyAmount: Math.round(values[0]), perPiece: Math.round(values[1]), stockCheckAmount: Math.round(values[2]), stockCheckHour: Math.round(values[3]), stockCheckFixMinutes: Math.round(values[4]), daysOff: off });
+      await logisticsBonusApi.saveSettings({ deadlineHour: Math.round(num(form.due)), chargeHour: Math.round(num(form.charge)), weeklyAmount: Math.round(values[0]), perPiece: Math.round(values[1]), stockCheckAmount: Math.round(values[2]), stockCheckHour: Math.round(values[3]), stockCheckFixMinutes: Math.round(values[4]), daysOff: off });
       onSaved();
     } catch (saveError: any) { setError(String(saveError?.message ?? "Could not save. Try again.")); }
     finally { setSaving(false); }
@@ -412,6 +428,8 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
       {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[13px] text-rose-700">{error}</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className={label}>Bonus a week (₦)<input className={field} inputMode="numeric" value={form.weekly} onChange={(e) => setForm({ ...form, weekly: e.target.value })} /></label>
+        <label className={label}>Delivery log due at (hour, 9 = 9 AM)<input className={field} inputMode="numeric" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} /></label>
+        <label className={label}>Charged at (hour, 10 = 10 AM)<input className={field} inputMode="numeric" value={form.charge} onChange={(e) => setForm({ ...form, charge: e.target.value })} /></label>
         <label className={label}>Late log: ₦ a piece, each morning<input className={field} inputMode="numeric" value={form.perPiece} onChange={(e) => setForm({ ...form, perPiece: e.target.value })} /></label>
         <label className={label}>Stock check: ₦ an agent<input className={field} inputMode="numeric" value={form.stockAmount} onChange={(e) => setForm({ ...form, stockAmount: e.target.value })} /></label>
         <label className={label}>Stock check due at (hour, 12 = noon)<input className={field} inputMode="numeric" value={form.stockHour} onChange={(e) => setForm({ ...form, stockHour: e.target.value })} /></label>

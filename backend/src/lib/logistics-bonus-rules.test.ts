@@ -16,23 +16,30 @@ test("a delivery is due 8 AM the next working day", () => {
   assert.equal(deadlineFor(at("2026-12-08T23:30:00Z"), S).dateKey, "2026-12-10");
 });
 
-test("logged before 8 AM: nothing owed", () => {
-  assert.deepEqual(chargeDays(at("2026-12-08T15:00:00+01:00"), at("2026-12-09T07:59:00+01:00"), S), []);
+test("logged before 10 AM: nothing owed (due 9 AM, charged 10 AM)", () => {
+  assert.deepEqual(chargeDays(at("2026-12-08T15:00:00+01:00"), at("2026-12-09T08:59:00+01:00"), S), []);
+  assert.deepEqual(chargeDays(at("2026-12-08T15:00:00+01:00"), at("2026-12-09T09:59:00+01:00"), S), []);
+  assert.deepEqual(chargeDays(at("2026-12-08T15:00:00+01:00"), at("2026-12-09T10:00:00+01:00"), S), ["2026-12-09"]);
+  const d = deadlineFor(at("2026-12-08T15:00:00+01:00"), S);
+  assert.equal(d.ms, at("2026-12-09T09:00:00+01:00")); assert.equal(d.chargeMs, at("2026-12-09T10:00:00+01:00"));
 });
 
-test("charged at the deadline and again each working morning until logged", () => {
+test("charged at 10 AM on the due day and again each working morning until logged", () => {
   const delivered = at("2026-12-10T15:00:00+01:00"); // Thu
-  // Logged Fri 9 AM: one charge (Fri).
-  assert.deepEqual(chargeDays(delivered, at("2026-12-11T09:00:00+01:00"), S), ["2026-12-11"]);
-  // Logged Mon 7:30 AM: Fri + Sat (Sunday skipped, Monday not reached).
-  assert.deepEqual(chargeDays(delivered, at("2026-12-14T07:30:00+01:00"), S), ["2026-12-11", "2026-12-12"]);
-  // Logged Mon 8:00 AM exactly: Monday counts too.
-  assert.deepEqual(chargeDays(delivered, at("2026-12-14T08:00:00+01:00"), S), ["2026-12-11", "2026-12-12", "2026-12-14"]);
+  // Logged Fri 9 AM: due then, not charged yet.
+  assert.deepEqual(chargeDays(delivered, at("2026-12-11T09:00:00+01:00"), S), []);
+  // Logged Fri 11 AM: one charge (Fri 10 AM).
+  assert.deepEqual(chargeDays(delivered, at("2026-12-11T11:00:00+01:00"), S), ["2026-12-11"]);
+  // Logged Mon 9:30 AM: Fri + Sat (Sunday skipped, Monday's 10 AM not reached).
+  assert.deepEqual(chargeDays(delivered, at("2026-12-14T09:30:00+01:00"), S), ["2026-12-11", "2026-12-12"]);
+  // Logged Mon 10:00 AM exactly: Monday counts too.
+  assert.deepEqual(chargeDays(delivered, at("2026-12-14T10:00:00+01:00"), S), ["2026-12-11", "2026-12-12", "2026-12-14"]);
 });
 
 test("nothing delivered before the start day is charged", () => {
   assert.deepEqual(chargeDays(at("2026-12-05T10:00:00+01:00"), at("2026-12-20T10:00:00+01:00"), S), []);
   assert.equal(chargeDays(at("2026-12-07T10:00:00+01:00"), at("2026-12-08T10:00:00+01:00"), S).length, 1);
+  assert.equal(chargeDays(at("2026-12-07T10:00:00+01:00"), at("2026-12-08T09:30:00+01:00"), S).length, 0);
 });
 
 test("a week below zero is owed and comes off the next weeks until paid", () => {
@@ -64,7 +71,9 @@ test("settings clean up bad values", () => {
   const s = cleanBonusSettings({ weekly_amount: -5, per_piece: "70", deadline_hour: 30, days_off: ["2026-12-25", "junk"], charges_from: "soon" });
   assert.equal(s.weeklyAmount, 7500);
   assert.equal(s.perPiece, 70);
-  assert.equal(s.deadlineHour, 8);
+  assert.equal(s.deadlineHour, 9);
+  assert.equal(s.chargeHour, 10);
+  assert.equal(cleanBonusSettings({ deadline_hour: 11, charge_hour: 10 }).chargeHour, 11, "never charged before it is due");
   assert.deepEqual(s.daysOff, ["2026-12-25"]);
   assert.equal(s.chargesFrom, "2026-12-07");
 });

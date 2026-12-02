@@ -17,8 +17,10 @@
 export type BonusSettings = {
   weeklyAmount: number;
   perPiece: number;
-  /** Hour of the day (Lagos) the log is due, e.g. 8 = 8 AM. */
+  /** Hour of the day (Lagos) the log is due, e.g. 9 = 9 AM (a warning hour). */
   deadlineHour: number;
+  /** Hour the charge is made if it is still not logged (Bright, 2 Dec 2026: due 9 AM, charged 10 AM). */
+  chargeHour: number;
   /** 0 = Sunday ... 6 = Saturday. */
   workingDays: number[];
   /** Extra days off (YYYY-MM-DD) that never count as a working day. */
@@ -34,7 +36,7 @@ export type BonusSettings = {
 };
 
 export const DEFAULT_BONUS_SETTINGS: BonusSettings = {
-  weeklyAmount: 7500, perPiece: 50, deadlineHour: 8, workingDays: [1, 2, 3, 4, 5, 6],
+  weeklyAmount: 7500, perPiece: 50, deadlineHour: 9, chargeHour: 10, workingDays: [1, 2, 3, 4, 5, 6],
   daysOff: ["2026-12-25", "2026-12-26", "2027-01-01"], chargesFrom: "2026-12-07", responsibleUserId: null,
   stockCheckHour: 12, stockCheckFixMinutes: 30, stockCheckAmount: 100, stockCheckFrom: "2026-12-07"
 };
@@ -58,6 +60,8 @@ export function cleanBonusSettings(raw: Record<string, unknown> | null | undefin
     weeklyAmount: money(pick("weekly_amount", "weeklyAmount"), DEFAULT_BONUS_SETTINGS.weeklyAmount),
     perPiece: money(pick("per_piece", "perPiece"), DEFAULT_BONUS_SETTINGS.perPiece),
     deadlineHour: Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_BONUS_SETTINGS.deadlineHour,
+    // Never before the due hour.
+    chargeHour: Math.max(Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_BONUS_SETTINGS.deadlineHour, intIn(pick("charge_hour", "chargeHour"), 0, 23, DEFAULT_BONUS_SETTINGS.chargeHour)),
     workingDays: [...new Set(days.map((day) => Math.round(Number(day))).filter((day) => day >= 0 && day <= 6))].sort(),
     daysOff: [...new Set(off.map(String).filter((day) => DATE_RE.test(day)))].sort(),
     chargesFrom: DATE_RE.test(from) ? from : DEFAULT_BONUS_SETTINGS.chargesFrom,
@@ -90,22 +94,23 @@ export function nextWorkingDay(dateKey: string, settings: Pick<BonusSettings, "w
   return day;
 }
 
-/** When a delivery must be logged by: deadlineHour on the next working day after the delivery day. */
+/** When a delivery must be logged by (deadlineHour, next working day) and when it is first charged (chargeHour, same day). */
 export function deadlineFor(deliveredAtMs: number, settings: BonusSettings) {
   const day = nextWorkingDay(lagosDay(deliveredAtMs), settings);
-  return { dateKey: day, ms: atHourMs(day, settings.deadlineHour) };
+  return { dateKey: day, ms: atHourMs(day, settings.deadlineHour), chargeMs: atHourMs(day, settings.chargeHour) };
 }
 
 /**
  * Every charge a delivery owes up to `untilMs` (when it was logged, or now):
- * one at the deadline, then one at deadlineHour each working day after,
- * for as long as it stays unlogged. A log at 7:59 AM stops that day's charge.
+ * one at chargeHour on the due day, then one at chargeHour each working day
+ * after, for as long as it stays unlogged. Due at 9 AM, but a log made by
+ * 9:59 AM still stops that day's charge.
  */
 export function chargeDays(deliveredAtMs: number, untilMs: number, settings: BonusSettings): string[] {
   if (lagosDay(deliveredAtMs) < settings.chargesFrom) return [];
   const days: string[] = [];
   let day = deadlineFor(deliveredAtMs, settings).dateKey;
-  for (let i = 0; i < 400 && atHourMs(day, settings.deadlineHour) <= untilMs; i += 1) {
+  for (let i = 0; i < 400 && atHourMs(day, settings.chargeHour) <= untilMs; i += 1) {
     days.push(day);
     day = nextWorkingDay(day, settings);
   }

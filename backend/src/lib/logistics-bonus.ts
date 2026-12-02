@@ -48,7 +48,7 @@ export async function saveBonusSettings(orgId: string, byName: string | null, in
   const current = await bonusSettingsFor(orgId);
   const next = cleanBonusSettings({ ...current, ...input });
   const { error } = await supabase.from("logistics_bonus_settings").upsert({
-    org_id: orgId, weekly_amount: next.weeklyAmount, per_piece: next.perPiece, deadline_hour: next.deadlineHour,
+    org_id: orgId, weekly_amount: next.weeklyAmount, per_piece: next.perPiece, deadline_hour: next.deadlineHour, charge_hour: next.chargeHour,
     working_days: next.workingDays, days_off: next.daysOff, charges_from: next.chargesFrom, responsible_user_id: next.responsibleUserId,
     stock_check_hour: next.stockCheckHour, stock_check_fix_minutes: next.stockCheckFixMinutes, stock_check_amount: next.stockCheckAmount, stock_check_from: next.stockCheckFrom,
     updated_by_name: byName, updated_at: new Date().toISOString()
@@ -252,7 +252,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
     return {
       lineId: line.id, orderId: line.order_id, product: line.product_name_snapshot, pieces, state: line.state_snapshot ?? "", agent: line.agent_name_snapshot ?? "",
       deliveredAt: line.delivered_at, deadlineMs: deadline.ms, late: days.length > 0, daysCharged: days.length,
-      chargedSoFar: days.length * pieces * settings.perPiece, nextChargeMs: atHourMs(nextDay, settings.deadlineHour), nextChargeAmount: pieces * settings.perPiece
+      chargedSoFar: days.length * pieces * settings.perPiece, nextChargeMs: atHourMs(nextDay, settings.chargeHour), nextChargeAmount: pieces * settings.perPiece
     };
   }).sort((a, b) => a.deadlineMs - b.deadlineMs);
   const flagged = lines.filter((line) => line.status === "exception").map((line) => ({
