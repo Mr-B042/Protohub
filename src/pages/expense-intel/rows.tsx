@@ -9,7 +9,7 @@ import { Drawer, Field, Pill, btn, input, type Icon } from "./ui";
 
 /** Pills, dates and the details drawer shared by Overview and All Expenses. */
 
-const CATEGORY_STYLE: Record<string, { tone: "purple" | "green" | "blue" | "amber" | "red" | "orange" | "grey"; icon: Icon }> = {
+export const CATEGORY_STYLE: Record<string, { tone: "purple" | "green" | "blue" | "amber" | "red" | "orange" | "grey"; icon: Icon }> = {
   Waybill: { tone: "purple", icon: Truck }, Delivery: { tone: "green", icon: Truck }, "Failed Delivery": { tone: "red", icon: Truck },
   "Ad Spend": { tone: "blue", icon: Megaphone }, "Bonuses & Incentives": { tone: "purple", icon: Users }, Salary: { tone: "purple", icon: Users },
   "Clearing & Shipping": { tone: "amber", icon: Package }, "Stock Loss": { tone: "orange", icon: Package }, "Airtime & Data": { tone: "grey", icon: Zap }
