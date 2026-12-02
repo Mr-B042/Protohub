@@ -57,7 +57,7 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
   }, [hubs, filter, stateFilter, search, sort]);
 
   if (!board) {
-    return <div className="mx-auto max-w-7xl p-4 sm:p-6">{error ? <ErrorCard message={error} onRetry={() => load()} /> : <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading the agents…</div>}</div>;
+    return <div className="w-full p-4 sm:p-6">{error ? <ErrorCard message={error} onRetry={() => load()} /> : <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading the agents…</div>}</div>;
   }
 
   const s = board.summary;
@@ -71,7 +71,7 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
   const filtersOn = filter !== "all" || !!stateFilter || !!search;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="w-full space-y-4 p-4 sm:p-6">
       <PageHeader
         title="Daily Stock Check"
         subtitle={<>{dayLabel(board.date, true)} · paste every agent's count by {timeAt(deadlineMs)}</>}
@@ -253,7 +253,7 @@ function RangeBoard({ from, to, bar, onOpenDay }: { from: string; to: string; ba
   const sumOf = (key: "daysPasted" | "daysMatched" | "daysLate" | "missed" | "notFixed" | "charged") => shown.reduce((sum, row) => sum + row[key], 0);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="w-full space-y-4 p-4 sm:p-6">
       <PageHeader title="Daily Stock Check" subtitle={<>{dayLabel(from)} – {dayLabel(to)} · {data ? `${data.workingDays} working day${data.workingDays === 1 ? "" : "s"}` : "…"} · every agent's record</>}
         right={<button type="button" onClick={() => load()} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" aria-label="Refresh">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button>} />
       {bar}

@@ -52,7 +52,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
   ].sort((a, b) => b.date.localeCompare(a.date)), [data]);
 
   if (!data) {
-    return <div className="mx-auto max-w-7xl p-4 sm:p-6">{error ? <ErrorCard message={error} onRetry={() => load()} /> : <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading the bonus…</div>}</div>;
+    return <div className="w-full p-4 sm:p-6">{error ? <ErrorCard message={error} onRetry={() => load()} /> : <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading the bonus…</div>}</div>;
   }
 
   const w = data.week;
@@ -78,7 +78,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
   const activeTab = tabs.find((t) => t.key === tab && t.show) ? tab : "charges";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+    <div className="w-full space-y-4 p-4 sm:p-6">
       <PageHeader
         title="Weekly Bonus"
         subtitle={<>{data.person ? <b className="font-semibold text-gray-700 dark:text-slate-200">{data.person.name}</b> : "Nobody on the bonus yet"} · {naira(data.settings.weeklyAmount)} a week, less what comes off</>}
