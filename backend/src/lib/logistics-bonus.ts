@@ -50,6 +50,7 @@ export async function saveBonusSettings(orgId: string, byName: string | null, in
   const { error } = await supabase.from("logistics_bonus_settings").upsert({
     org_id: orgId, weekly_amount: next.weeklyAmount, per_piece: next.perPiece, deadline_hour: next.deadlineHour,
     working_days: next.workingDays, days_off: next.daysOff, charges_from: next.chargesFrom, responsible_user_id: next.responsibleUserId,
+    stock_check_hour: next.stockCheckHour, stock_check_fix_minutes: next.stockCheckFixMinutes, stock_check_amount: next.stockCheckAmount, stock_check_from: next.stockCheckFrom,
     updated_by_name: byName, updated_at: new Date().toISOString()
   }, { onConflict: "org_id" });
   if (error) throw error;
@@ -169,12 +170,33 @@ async function waybillFinesFor(orgId: string, userId: string, fromDay: string) {
   }));
 }
 
-function totalsByWeek(charges: ChargeRow[], fines: Array<{ weekStart: string; amount: number }>) {
-  const map = new Map<string, { lateLog: number; waybill: number }>();
-  const slot = (week: string) => { if (!map.has(week)) map.set(week, { lateLog: 0, waybill: 0 }); return map.get(week)!; };
+function totalsByWeek(charges: ChargeRow[], fines: Array<{ weekStart: string; amount: number }>, stockChecks: StockCheckChargeRow[]) {
+  const map = new Map<string, { lateLog: number; waybill: number; stockCheck: number }>();
+  const slot = (week: string) => { if (!map.has(week)) map.set(week, { lateLog: 0, waybill: 0, stockCheck: 0 }); return map.get(week)!; };
   for (const charge of charges) if (charge.state === "charged") slot(String(charge.week_start)).lateLog += Number(charge.amount);
   for (const fine of fines) slot(fine.weekStart).waybill += fine.amount;
+  for (const row of stockChecks) if (row.state === "charged") slot(String(row.week_start)).stockCheck += Number(row.amount);
   return map;
+}
+
+type StockCheckChargeRow = {
+  id: string; hub_label: string; check_date: string; week_start: string; kind: "missed" | "mismatch"; amount: number; state: string;
+  decided_by_name: string | null; decision_note: string | null;
+};
+
+async function stockCheckChargesFor(orgId: string, userId: string | null, fromWeek: string) {
+  const out: StockCheckChargeRow[] = [];
+  for (let page = 0; page < 100; page += 1) {
+    let query = supabase.from("stock_check_charges")
+      .select("id, hub_label, check_date, week_start, kind, amount, state, decided_by_name, decision_note")
+      .eq("org_id", orgId).gte("week_start", fromWeek).order("check_date", { ascending: false }).order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+    if (userId) query = query.eq("user_id", userId);
+    const { data, error } = await query;
+    if (error) throw error;
+    out.push(...((data ?? []) as StockCheckChargeRow[]));
+    if ((data ?? []).length < PAGE) break;
+  }
+  return out;
 }
 
 /** Statements for every week so far, for the bonus person. */
@@ -182,8 +204,9 @@ async function statementsFor(orgId: string, settings: BonusSettings, person: { i
   const firstWeek = weekStartOf(settings.chargesFrom);
   const charges = await chargesFor(orgId, person?.id ?? null, firstWeek);
   const fines = person ? await waybillFinesFor(orgId, person.id, settings.chargesFrom) : [];
+  const stockChecks = await stockCheckChargesFor(orgId, person?.id ?? null, firstWeek);
   const weeks = lagosDay(nowMs) < firstWeek ? [] : weeksUpTo(settings.chargesFrom, lagosDay(nowMs));
-  return { charges, fines, statements: weekStatements(weeks, totalsByWeek(charges, fines), settings.weeklyAmount) };
+  return { charges, fines, stockChecks, statements: weekStatements(weeks, totalsByWeek(charges, fines, stockChecks), settings.weeklyAmount) };
 }
 
 /** Everything the page shows for one week (default: this week). */
@@ -191,7 +214,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
   const settings = await bonusSettingsFor(orgId);
   const person = await bonusPersonFor(orgId, settings);
   const today = lagosDay(nowMs);
-  const { charges, fines, statements } = await statementsFor(orgId, settings, person, nowMs);
+  const { charges, fines, stockChecks, statements } = await statementsFor(orgId, settings, person, nowMs);
   const thisWeek = weekStartOf(today);
   const weekStart = weekStartInput && /^\d{4}-\d{2}-\d{2}$/.test(weekStartInput) ? weekStartOf(weekStartInput) : thisWeek;
   const statement: WeekStatement = statements.find((row) => row.weekStart === weekStart)
@@ -222,24 +245,28 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
     deliveredAt: row.delivered_at, amount: Number(row.amount), state: row.state, decidedByName: row.decided_by_name, note: row.decision_note
   }));
   const weekFines = fines.filter((row) => row.weekStart === weekStart);
+  const weekStockChecks = stockChecks.filter((row) => String(row.week_start) === weekStart).map((row) => ({
+    id: row.id, hub: row.hub_label, date: String(row.check_date), kind: row.kind, amount: Number(row.amount), state: row.state,
+    decidedByName: row.decided_by_name, note: row.decision_note
+  }));
 
   return {
     nowMs, today, settings, person, started,
     week: statement,
     weeks: [...statements].reverse(),
     owedNow: statements.length ? statements[statements.length - 1].carriedForward : 0,
-    toLog, flagged, charges: weekCharges, waybillFines: weekFines,
+    toLog, flagged, charges: weekCharges, waybillFines: weekFines, stockCheckCharges: weekStockChecks,
     // Before the start day: what the first weeks would have looked like is not shown; only the date.
     startsOn: settings.chargesFrom
   };
 }
 
-export async function cancelCharge(orgId: string, chargeId: string, owner: { name: string | null }, note: string) {
-  const { data, error } = await supabase.from("logistics_log_charges").select("id, state").eq("org_id", orgId).eq("id", chargeId).maybeSingle();
+export async function cancelCharge(orgId: string, chargeId: string, owner: { name: string | null }, note: string, table: "logistics_log_charges" | "stock_check_charges" = "logistics_log_charges") {
+  const { data, error } = await supabase.from(table).select("id, state").eq("org_id", orgId).eq("id", chargeId).maybeSingle();
   if (error) throw error;
   if (!data) throw new BonusError(404, "That charge was not found.");
   if ((data as any).state === "cancelled") return { ok: true };
-  const { error: updateError } = await supabase.from("logistics_log_charges").update({
+  const { error: updateError } = await supabase.from(table).update({
     state: "cancelled", decided_by_name: owner.name ?? "Owner", decision_note: note.slice(0, 500), decided_at: new Date().toISOString()
   }).eq("org_id", orgId).eq("id", chargeId);
   if (updateError) throw updateError;

@@ -5558,7 +5558,7 @@ export type TelegramAutomation = {
 };
 // ── Logistics weekly bonus (Bright, 2 Dec 2026) ─────────────────────────────
 export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null };
-export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; net: number; payout: number; carriedForward: number };
+export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; stockCheckCharges: number; net: number; payout: number; carriedForward: number };
 export type LbToLog = {
   lineId: string; orderId: string; product: string; pieces: number; state: string; agent: string; deliveredAt: string;
   deadlineMs: number; late: boolean; daysCharged: number; chargedSoFar: number; nextChargeMs: number; nextChargeAmount: number;
@@ -5570,11 +5570,43 @@ export type LbPage = {
   week: LbWeek; weeks: LbWeek[]; owedNow: number; toLog: LbToLog[];
   flagged: Array<{ lineId: string; orderId: string; product: string; pieces: number; note: string; flaggedAt: string | null }>;
   charges: LbCharge[]; waybillFines: LbWaybillFine[]; canManage: boolean;
+  stockCheckCharges: Array<{ id: string; hub: string; date: string; kind: "missed" | "mismatch"; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null }>;
 };
 export const logisticsBonusApi = {
   page: (week?: string) => get<LbPage>(`/api/logistics-bonus${week ? `?week=${encodeURIComponent(week)}` : ""}`),
   saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
-  cancelCharge: (id: string, note: string) => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel`, { note })
+  cancelCharge: (id: string, note: string, kind?: "stock_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note })
+};
+
+// ── Daily Stock Check (Bright, 2 Dec 2026) ─────────────────────────────────
+export type ScStatus = "rest" | "todo" | "missed" | "matched" | "fixing" | "not_fixed" | "not_due";
+export type ScHubRow = {
+  hubId: string; agentName: string; state: string; place: string; phone: string | null; productCount: number;
+  status: ScStatus; deadlineMs: number; fixByMs: number | null; late: boolean; pastes: number; lastPastedAt: string | null; wrongLines: number; charged: number;
+};
+export type ScBoard = {
+  nowMs: number; today: string; date: string; settings: { hour: number; fixMinutes: number; amount: number; from: string };
+  hubs: ScHubRow[];
+  summary: { total: number; matched: number; fixing: number; notFixed: number; missed: number; todo: number; chargedToday: number };
+};
+export type ScReadLine = {
+  raw: string; quantity: number | null; status: "sure" | "unsure" | "skipped" | "no_number"; productId: string | null; productName: string | null;
+  options: Array<{ productId: string; name: string }>; via: "alias" | "name" | null; phrase: string;
+};
+export type ScRead = { lines: ScReadLine[]; notMentioned: Array<{ productId: string; productName: string }>; catalog: Array<{ productId: string; name: string }> };
+export type ScDifference = { productId: string; productName: string; counted: number; system: number };
+export type ScSubmitResult = { id: string; matched: boolean; differences: ScDifference[]; status: ScStatus; fixByMs: number | null; late: boolean };
+export type ScHistory = {
+  hub: { hubId: string; agentName: string; state: string; place: string; phone: string | null; productCount: number };
+  status: ScStatus; deadlineMs: number; fixByMs: number | null; late: boolean; nowMs: number;
+  pastes: Array<{ id: string; pastedAt: string; matched: boolean; counted: Array<{ productId: string; productName: string; quantity: number }>; differences: ScDifference[]; note: string | null; byName: string; raw: string }>;
+};
+export const stockCheckApi = {
+  board: (date?: string) => get<ScBoard>(`/api/stock-checks${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  hub: (hubId: string, date?: string) => get<ScHistory>(`/api/stock-checks/hubs/${encodeURIComponent(hubId)}${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  read: (hubId: string, text: string) => post<ScRead>("/api/stock-checks/read", { hubId, text }),
+  submit: (body: { hubId: string; text: string; note?: string; lines: Array<{ productId: string; quantity: number; raw?: string; phrase?: string; picked?: boolean }> }) =>
+    post<ScSubmitResult>("/api/stock-checks/submit", body)
 };
 
 // ── Waybill Follow-Up Center (Bright, 7 Nov 2026) ─────────────────────────

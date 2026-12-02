@@ -45,7 +45,7 @@ const BRANCH_TABLES = new Set([
   "inventory_valuation_snapshots", "inventory_valuation_snapshot_lines",
   "state_replenishment_notes",
   // Waybill Follow-Up Center (migration 328): each row carries its waybill's branch.
-  "waybill_follow_up_logs", "waybill_follow_up_misses", "logistics_log_charges",
+  "waybill_follow_up_logs", "waybill_follow_up_misses", "logistics_log_charges", "stock_checks", "stock_check_charges",
   // Social Leads Inbox (migration 351): every row has a branch.
   "social_leads", "social_lead_messages", "social_lead_settings",
   // "I've informed the agent's group" ticks (migration 332): the waybill's branch.

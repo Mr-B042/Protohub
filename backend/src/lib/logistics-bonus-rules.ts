@@ -26,14 +26,24 @@ export type BonusSettings = {
   /** No delivery before this day (Lagos) is ever charged; no week before its Sunday is counted. */
   chargesFrom: string;
   responsibleUserId: string | null;
+  /** Daily Stock Check (2 Dec 2026): paste every hub's count by this hour. */
+  stockCheckHour: number;
+  stockCheckFixMinutes: number;
+  stockCheckAmount: number;
+  stockCheckFrom: string;
 };
 
 export const DEFAULT_BONUS_SETTINGS: BonusSettings = {
   weeklyAmount: 7500, perPiece: 50, deadlineHour: 8, workingDays: [1, 2, 3, 4, 5, 6],
-  daysOff: ["2026-12-25", "2026-12-26", "2027-01-01"], chargesFrom: "2026-12-07", responsibleUserId: null
+  daysOff: ["2026-12-25", "2026-12-26", "2027-01-01"], chargesFrom: "2026-12-07", responsibleUserId: null,
+  stockCheckHour: 12, stockCheckFixMinutes: 30, stockCheckAmount: 100, stockCheckFrom: "2026-12-07"
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const intIn = (value: unknown, min: number, max: number, fallback: number) => {
+  const n = Math.round(Number(value));
+  return value !== undefined && value !== null && value !== "" && Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+};
 
 export function cleanBonusSettings(raw: Record<string, unknown> | null | undefined): BonusSettings {
   const r = raw ?? {};
@@ -51,7 +61,11 @@ export function cleanBonusSettings(raw: Record<string, unknown> | null | undefin
     workingDays: [...new Set(days.map((day) => Math.round(Number(day))).filter((day) => day >= 0 && day <= 6))].sort(),
     daysOff: [...new Set(off.map(String).filter((day) => DATE_RE.test(day)))].sort(),
     chargesFrom: DATE_RE.test(from) ? from : DEFAULT_BONUS_SETTINGS.chargesFrom,
-    responsibleUserId: typeof responsible === "string" && responsible ? responsible : null
+    responsibleUserId: typeof responsible === "string" && responsible ? responsible : null,
+    stockCheckHour: intIn(pick("stock_check_hour", "stockCheckHour"), 0, 23, DEFAULT_BONUS_SETTINGS.stockCheckHour),
+    stockCheckFixMinutes: intIn(pick("stock_check_fix_minutes", "stockCheckFixMinutes"), 5, 240, DEFAULT_BONUS_SETTINGS.stockCheckFixMinutes),
+    stockCheckAmount: money(pick("stock_check_amount", "stockCheckAmount"), DEFAULT_BONUS_SETTINGS.stockCheckAmount),
+    stockCheckFrom: DATE_RE.test(String(pick("stock_check_from", "stockCheckFrom") ?? "")) ? String(pick("stock_check_from", "stockCheckFrom")) : DEFAULT_BONUS_SETTINGS.stockCheckFrom
   };
 }
 
@@ -108,6 +122,8 @@ export type WeekStatement = {
   broughtForward: number;
   lateLogCharges: number;
   waybillFines: number;
+  /** Daily Stock Check: missed or not fixed in time. */
+  stockCheckCharges: number;
   /** bonus − broughtForward − charges; below zero means money owed. */
   net: number;
   /** What is paid for the week (never below zero). */
@@ -120,14 +136,16 @@ export type WeekStatement = {
  * Weeks in order, each one's owed amount carried into the next.
  * `charges` maps weekStart → { lateLog, waybill } in naira.
  */
-export function weekStatements(weekStarts: string[], charges: Map<string, { lateLog: number; waybill: number }>, weeklyAmount: number): WeekStatement[] {
+export type WeekCharges = { lateLog: number; waybill: number; stockCheck?: number };
+export function weekStatements(weekStarts: string[], charges: Map<string, WeekCharges>, weeklyAmount: number): WeekStatement[] {
   let owed = 0;
   return [...weekStarts].sort().map((weekStart) => {
     const c = charges.get(weekStart) ?? { lateLog: 0, waybill: 0 };
-    const net = weeklyAmount - owed - c.lateLog - c.waybill;
+    const stockCheck = c.stockCheck ?? 0;
+    const net = weeklyAmount - owed - c.lateLog - c.waybill - stockCheck;
     const statement: WeekStatement = {
       weekStart, weekEnd: addDays(weekStart, 6), bonus: weeklyAmount, broughtForward: owed,
-      lateLogCharges: c.lateLog, waybillFines: c.waybill, net, payout: Math.max(0, net), carriedForward: Math.max(0, -net)
+      lateLogCharges: c.lateLog, waybillFines: c.waybill, stockCheckCharges: stockCheck, net, payout: Math.max(0, net), carriedForward: Math.max(0, -net)
     };
     owed = statement.carriedForward;
     return statement;

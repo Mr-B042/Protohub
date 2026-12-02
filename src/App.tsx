@@ -277,6 +277,7 @@ const ManagerProductChallenges = lazyPage(() => import("./components/ManagerProd
 const InventoryLogisticsOperationsPage = lazyPage(() => import("./pages/InventoryLogisticsOperationsPage").then((m) => ({ default: m.InventoryLogisticsOperationsPage })));
 const WaybillFollowUpCenter = lazyPage(() => import("./pages/waybill-follow-up/WaybillFollowUpCenter"));
 const LogisticsBonusPage = lazyPage(() => import("./pages/logistics-bonus/LogisticsBonusPage"));
+const StockCheckPage = lazyPage(() => import("./pages/stock-check/StockCheckPage"));
 const EmailMarketingPage = lazyPage(() => import("./pages/email-marketing/EmailMarketingPage"));
 const SalesCloserWorkspacePage = lazyPage(() => import("./pages/SalesCloserWorkspacePage").then((m) => ({ default: m.SalesCloserWorkspacePage })));
 // Generic component: keep its own type (the wrapper would lose the <P>).
@@ -567,6 +568,8 @@ const INVENTORY_OPERATIONS_NAV: InventoryOperationsNavGroup[] = [
   ] },
   { label: "Control & Reconciliation", items: [
     { action: "delivered-reconciliation", label: "Delivered Stock Reconciliation", icon: PackageCheck },
+    // Paste every agent's count by 12:00 each working day (Bright, 2 Dec 2026).
+    { action: "stock-check", label: "Daily Stock Check", icon: ClipboardCheck, tag: "New" },
     // ₦7,500 a week, less ₦50 a piece for each late delivery log (Bright, 2 Dec 2026).
     { action: "weekly-bonus", label: "Weekly Bonus", icon: WalletCards, tag: "New" },
     { action: "movements", label: "Stock Movements", icon: History },
@@ -29524,6 +29527,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (section === "inventory-logistics-operations" && parts[3] === "weekly-bonus") {
         setInventoryOperationsSection("weekly-bonus");
       }
+      if (section === "inventory-logistics-operations" && parts[3] === "stock-check") {
+        setInventoryOperationsSection("stock-check");
+      }
       // Email Marketing's pages (Bright, 8 Nov 2026): /email-marketing/<page>.
       if (section === "email-marketing") {
         setEmailMarketingSection(EMAIL_MARKETING_SECTIONS.includes(parts[3] as EmSection) ? parts[3] as EmSection : "overview");
@@ -48011,6 +48017,12 @@ ${waybillLineItems(w).length > 1
         setActivePage("Inventory & Logistics Operations");
         setModal(null);
         syncHashRoute("#/dashboard/admin/inventory-logistics-operations/weekly-bonus");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      case "stock-check":
+        setActivePage("Inventory & Logistics Operations");
+        setModal(null);
+        syncHashRoute("#/dashboard/admin/inventory-logistics-operations/stock-check");
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       case "movements":
@@ -77207,6 +77219,8 @@ ${waybillLineItems(w).length > 1
                         : group.items)
                         // Weekly Bonus: the Logistics person, the Owner and Admin only.
                         .filter((item) => item.action !== "weekly-bonus" || isInventoryOperationsRole || currentRole === "Owner" || currentRole === "Admin")
+                        // Daily Stock Check: inventory staff, the Owner and Admin.
+                        .filter((item) => item.action !== "stock-check" || isInventoryOperationsRole || currentRole === "Owner" || currentRole === "Admin" || currentRole === "Inventory Manager")
                     })).filter((group) => group.items.length > 0).map((group, groupIndex) => (
                       <div key={group.label ?? `inventory-ops-${groupIndex}`} className="space-y-1">
                         {group.label && (
@@ -99568,6 +99582,8 @@ ${waybillLineItems(w).length > 1
               )}
 
             </div>
+          ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "stock-check" ? (
+            <StockCheckPage onToast={showToast} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "weekly-bonus" ? (
             <LogisticsBonusPage onToast={showToast} onOpenReconciliation={() => handleInventoryOperationsAction("delivered-reconciliation")} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "waybill-follow-up" ? (
