@@ -5557,7 +5557,7 @@ export type TelegramAutomation = {
   triggerLabel: string; recipientLabel: string; group: string; description: string; updatedAt: string;
 };
 // ── Logistics weekly bonus (Bright, 2 Dec 2026) ─────────────────────────────
-export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null;
+export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; chargeHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null;
   stockCheckHour: number; stockCheckFixMinutes: number; stockCheckAmount: number; stockCheckFrom: string };
 export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; stockCheckCharges: number; net: number; payout: number; carriedForward: number };
 export type LbToLog = {
@@ -5576,7 +5576,7 @@ export type LbPage = {
 };
 export const logisticsBonusApi = {
   page: (week?: string, range?: { from: string; to: string }) => get<LbPage>(`/api/logistics-bonus${range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : week ? `?week=${encodeURIComponent(week)}` : ""}`),
-  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
+  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "chargeHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
   cancelCharge: (id: string, note: string, kind?: "stock_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note })
 };
 

@@ -39,6 +39,7 @@ const settingsSchema = z.object({
   weeklyAmount: z.number().int().min(0).max(1_000_000).optional(),
   perPiece: z.number().int().min(0).max(100_000).optional(),
   deadlineHour: z.number().int().min(0).max(23).optional(),
+  chargeHour: z.number().int().min(0).max(23).optional(),
   daysOff: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(100).optional(),
   stockCheckAmount: z.number().int().min(0).max(100_000).optional(),
   stockCheckHour: z.number().int().min(0).max(23).optional(),
