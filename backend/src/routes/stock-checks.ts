@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { BonusError } from "../lib/logistics-bonus.js";
-import { hubHistory, readHubPaste, stockCheckBoard, submitHubCount } from "../lib/stock-check.js";
+import { hubHistory, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCount } from "../lib/stock-check.js";
 
 /**
  * Daily Stock Check (Bright, 2 Dec 2026), under Inventory & Logistics
@@ -22,6 +22,14 @@ const fail = (res: any, error: unknown, fallback: string) => {
 router.get("/", async (req, res) => {
   try { res.json(await stockCheckBoard(req.user!.orgId, typeof req.query.date === "string" ? req.query.date : null)); }
   catch (error) { fail(res, error, "Could not load today's stock check."); }
+});
+
+const dayRe = /^\d{4}-\d{2}-\d{2}$/;
+router.get("/range", async (req, res) => {
+  const from = String(req.query.from ?? ""), to = String(req.query.to ?? "");
+  if (!dayRe.test(from) || !dayRe.test(to)) { res.status(400).json({ error: "Pick a start and an end date." }); return; }
+  try { res.json(await stockCheckRange(req.user!.orgId, from, to)); }
+  catch (error) { fail(res, error, "Could not load the stock checks for those dates."); }
 });
 
 router.get("/hubs/:id", async (req, res) => {

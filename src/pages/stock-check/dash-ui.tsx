@@ -1,4 +1,6 @@
 import { useEffect, type ReactNode } from "react";
+import DateWindowNav from "../../components/DateWindowNav";
+import { PRESET_LABEL, matchPreset, presetRange, type DateWindow, type PresetKey } from "../../lib/date-window";
 import { CalendarDays, ChevronLeft, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 
 /**
@@ -164,3 +166,33 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry: () =
     </div>
   );
 }
+
+/**
+ * The date bar (Bright, 2 Dec 2026, from My Orders): quick ranges as tabs,
+ * then the app's own picker (arrows, calendar, window size), so there is
+ * still one date picker in the app. Never reaches past today.
+ */
+export const RANGE_TABS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", "thisYear"];
+export function RangeBar({ value, onChange, todayKey, tabs = RANGE_TABS, right }: { value: DateWindow; onChange: (next: DateWindow) => void; todayKey: string; tabs?: PresetKey[]; right?: ReactNode }) {
+  const lit = matchPreset(value, todayKey);
+  return (
+    <div className={`${surface} space-y-3 p-3`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="-mx-0.5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-gray-100 p-1 [scrollbar-width:none] dark:bg-slate-800">
+          {tabs.map((preset) => {
+            const on = lit === preset;
+            return (
+              <button key={preset} type="button" onClick={() => onChange(presetRange(preset, todayKey))}
+                className={`!min-h-0 shrink-0 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-[13.5px] font-semibold transition ${on ? "bg-white text-gray-900 shadow-sm dark:bg-slate-900 dark:text-white" : "text-gray-500 hover:text-gray-800 dark:text-slate-400 dark:hover:text-slate-200"}`}>
+                {PRESET_LABEL[preset]}
+              </button>
+            );
+          })}
+        </div>
+        {right && <div className="flex items-center gap-2">{right}</div>}
+      </div>
+      <DateWindowNav value={value} onChange={onChange} todayKey={todayKey} />
+    </div>
+  );
+}
+export type { DateWindow };

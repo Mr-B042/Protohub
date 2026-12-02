@@ -22,7 +22,9 @@ const fail = (res: any, error: unknown, fallback: string) => {
 router.get("/", requireRole(...VIEW), async (req, res) => {
   try {
     const week = typeof req.query.week === "string" ? req.query.week : null;
-    const page = await bonusPage(req.user!.orgId, week);
+    const from = typeof req.query.from === "string" ? req.query.from : "";
+    const to = typeof req.query.to === "string" ? req.query.to : "";
+    const page = await bonusPage(req.user!.orgId, week, Date.now(), from && to ? { from, to } : null);
     const isLeader = req.user!.role === "Owner" || req.user!.role === "Admin";
     // Only the person on the bonus (and leadership) may read it.
     if (!isLeader && page.person?.id !== req.user!.id) {

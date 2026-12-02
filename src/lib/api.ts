@@ -5569,12 +5569,13 @@ export type LbWaybillFine = { id: string; waybillId: string; date: string; sessi
 export type LbPage = {
   nowMs: number; today: string; settings: LbSettings; person: { id: string; name: string } | null; started: boolean; startsOn: string;
   week: LbWeek; weeks: LbWeek[]; owedNow: number; toLog: LbToLog[];
+  range?: { from: string; to: string }; weekCount?: number;
   flagged: Array<{ lineId: string; orderId: string; product: string; pieces: number; note: string; flaggedAt: string | null }>;
   charges: LbCharge[]; waybillFines: LbWaybillFine[]; canManage: boolean;
   stockCheckCharges: Array<{ id: string; hub: string; date: string; kind: "missed" | "mismatch"; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null }>;
 };
 export const logisticsBonusApi = {
-  page: (week?: string) => get<LbPage>(`/api/logistics-bonus${week ? `?week=${encodeURIComponent(week)}` : ""}`),
+  page: (week?: string, range?: { from: string; to: string }) => get<LbPage>(`/api/logistics-bonus${range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : week ? `?week=${encodeURIComponent(week)}` : ""}`),
   saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
   cancelCharge: (id: string, note: string, kind?: "stock_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note })
 };
@@ -5604,8 +5605,20 @@ export type ScHistory = {
   status: ScStatus; deadlineMs: number; fixByMs: number | null; late: boolean; nowMs: number;
   pastes: Array<{ id: string; pastedAt: string; matched: boolean; counted: Array<{ productId: string; productName: string; quantity: number }>; differences: ScDifference[]; note: string | null; byName: string; raw: string }>;
 };
+export type ScRangeDay = { date: string; pastes: number; matched: boolean; late: boolean; missed: boolean; notFixed: boolean; charged: number };
+export type ScRangeHub = {
+  hubId: string; agentName: string; state: string; place: string; productCount: number;
+  daysPasted: number; daysMatched: number; daysLate: number; missed: number; notFixed: number; charged: number; days: ScRangeDay[];
+};
+export type ScRange = {
+  nowMs: number; today: string; from: string; to: string; workingDays: number; practiceUntil: string;
+  settings: { hour: number; fixMinutes: number; amount: number; from: string };
+  hubs: ScRangeHub[];
+  summary: { agents: number; pastes: number; matched: number; late: number; missed: number; notFixed: number; charged: number };
+};
 export const stockCheckApi = {
   board: (date?: string) => get<ScBoard>(`/api/stock-checks${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  range: (from: string, to: string) => get<ScRange>(`/api/stock-checks/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   hub: (hubId: string, date?: string) => get<ScHistory>(`/api/stock-checks/hubs/${encodeURIComponent(hubId)}${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   read: (hubId: string, text: string) => post<ScRead>("/api/stock-checks/read", { hubId, text }),
   submit: (body: { hubId: string; text: string; note?: string; lines: Array<{ productId: string; quantity: number; raw?: string; phrase?: string; picked?: boolean }> }) =>
