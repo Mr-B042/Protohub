@@ -45,16 +45,43 @@ const TONES = {
 } as const;
 export type Tone = keyof typeof TONES;
 
-export function Kpi({ icon: Icon, tone, label, value, sub, children }: { icon: LucideIcon; tone: Tone; label: string; value: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+const WAVE: Record<Tone, string> = { purple: "#8B5CF6", green: "#10B981", amber: "#F59E0B", red: "#F43F5E", slate: "#8B5CF6" };
+
+/** A summary card (Bright's design, 2 Dec 2026): tinted icon tile, big number, faint picture and a soft wave. */
+export function Kpi({ icon: Icon, tone, label, value, sub, children, art }: { icon: LucideIcon; tone: Tone; label: string; value: ReactNode; sub?: ReactNode; children?: ReactNode; art?: LucideIcon }) {
+  const Art = art;
   return (
-    <div className={`${surface} min-w-0 p-4`}>
-      <div className="flex items-center gap-2.5">
-        <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${TONES[tone].icon}`}><Icon className="h-[18px] w-[18px]" /></span>
-        <span className="text-[13px] font-semibold leading-tight text-gray-600 dark:text-slate-300">{label}</span>
+    <div className={`${surface} relative min-w-0 overflow-hidden p-4 sm:p-5`}>
+      <svg className="pointer-events-none absolute bottom-0 right-0 h-16 w-40 opacity-[0.12]" viewBox="0 0 160 64" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 64 C40 52 70 30 110 26 C135 24 150 12 160 4 L160 64 Z" fill={WAVE[tone]} />
+      </svg>
+      {Art && <Art className="pointer-events-none absolute bottom-3 right-4 h-14 w-14 text-gray-900 opacity-[0.05] dark:text-white" aria-hidden="true" />}
+      <div className="relative flex items-center gap-3">
+        <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONES[tone].icon}`}><Icon className="h-5 w-5" /></span>
+        <span className="text-[14px] font-semibold leading-tight text-gray-800 dark:text-slate-200">{label}</span>
       </div>
-      <div className={`mt-3 truncate text-[26px] font-bold leading-none tracking-tight ${TONES[tone].value}`}>{value}</div>
-      {sub && <div className="mt-1.5 text-[12.5px] text-gray-500 dark:text-slate-400">{sub}</div>}
-      {children}
+      <div className={`relative mt-3 truncate text-[30px] font-extrabold leading-none tracking-tight ${TONES[tone].value}`}>{value}</div>
+      {sub && <div className="relative mt-2 text-[13px] text-gray-500 dark:text-slate-400">{sub}</div>}
+      {children && <div className="relative">{children}</div>}
+    </div>
+  );
+}
+
+/** Tabs with an icon and a count (Weekly Bonus). */
+export function TabBar<K extends string>({ value, onChange, items }: { value: K; onChange: (k: K) => void; items: Array<{ key: K; label: string; icon: LucideIcon; count?: number }> }) {
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b border-gray-100 px-3 [scrollbar-width:none] dark:border-slate-800">
+      {items.map(({ key, label, icon: Icon, count }) => {
+        const on = key === value;
+        return (
+          <button key={key} type="button" onClick={() => onChange(key)}
+            className={`relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-4 text-[14px] font-semibold transition ${on ? "text-[#5B3FD9]" : "text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-slate-200"}`}>
+            <Icon className="h-[18px] w-[18px]" />{label}
+            {count !== undefined && <span className={`rounded-full px-1.5 text-[11.5px] font-bold ${on ? "bg-[#EEEBFC] text-[#5B3FD9]" : "bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300"}`}>{count}</span>}
+            {on && <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-t-full bg-[#5B3FD9]" />}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -116,8 +143,9 @@ export function DateStepper({ value, onChange, max, step = 1, label }: { value: 
   );
 }
 
-export function Banner({ tone, icon: Icon, children }: { tone: "blue" | "amber" | "red" | "green"; icon: LucideIcon; children: ReactNode }) {
+export function Banner({ tone, icon: Icon, children }: { tone: "blue" | "amber" | "red" | "green" | "purple"; icon: LucideIcon; children: ReactNode }) {
   const look = {
+    purple: "border-[#DDD6FE] bg-[#F5F3FF] text-gray-700 [&_b]:text-[#4C1D95] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-100 [&>svg]:text-[#6D28D9]",
     blue: "border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100",
     amber: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100",
     red: "border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-100",
@@ -148,12 +176,16 @@ export function Drawer({ open, onClose, children, width = 600 }: { open: boolean
   );
 }
 
-export function Empty({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text?: string }) {
+export function Empty({ icon: Icon, title, text, happy }: { icon: LucideIcon; title: string; text?: string; happy?: boolean }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-      <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-400 dark:bg-slate-800"><Icon className="h-6 w-6" /></span>
-      <div className="text-[15px] font-semibold text-gray-800 dark:text-slate-100">{title}</div>
-      {text && <div className="max-w-sm text-[13.5px] text-gray-500 dark:text-slate-400">{text}</div>}
+      <span className="relative mb-2 inline-flex h-24 w-40 items-center justify-center">
+        <span className="absolute inset-0 rounded-[50%] bg-[#F1EDFF] dark:bg-violet-500/10" />
+        <span className="relative inline-flex h-16 w-14 items-center justify-center rounded-xl border-2 border-[#A78BFA] bg-white text-[#7C3AED] shadow-sm dark:bg-slate-900"><Icon className="h-8 w-8" /></span>
+        {happy && <span className="absolute bottom-3 right-10 inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#7C3AED] text-white shadow-md">✓</span>}
+      </span>
+      <div className="text-[18px] font-bold text-gray-900 dark:text-slate-100">{title}</div>
+      {text && <div className="max-w-sm text-[14px] text-gray-500 dark:text-slate-400">{text}</div>}
     </div>
   );
 }

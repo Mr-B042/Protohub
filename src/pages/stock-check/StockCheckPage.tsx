@@ -88,13 +88,13 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
       {bar}
       {error && <ErrorCard message={error} onRetry={() => load()} />}
       {board.practice && board.workingDay && (
-        <Banner tone="blue" icon={Info}><b>Practice day.</b> Everything works, but nothing is charged until <b>{dayLabel(board.settings.from, true)}</b>. A good time to try a few agents.</Banner>
+        <Banner tone="purple" icon={Info}><b>Practice day.</b> Everything works, but nothing is charged until <b>{dayLabel(board.settings.from, true)}</b>. A good time to try a few agents.</Banner>
       )}
       {!board.workingDay && <Banner tone="amber" icon={Info}>{dayLabel(board.date, true)} is a day off: no count is due.</Banner>}
 
       {/* Summary */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi icon={Users} tone="purple" label="Agents due" value={totalDue} sub={`${states.length} states`} />
+        <Kpi icon={Users} tone="purple" label="Agents due" value={totalDue} sub={`${states.length} states`} art={Users} />
         <Kpi icon={CheckCircle2} tone="green" label="Matching" value={s.matched} sub={`${matchedShare}% done`}>
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${matchedShare}%` }} /></div>
         </Kpi>
@@ -103,8 +103,7 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
       </div>
 
       {/* Filters + list */}
-      <div className={`${surface} overflow-hidden`}>
-        <div className="space-y-3 border-b border-gray-100 p-3 sm:p-4 dark:border-slate-800">
+      <div className="space-y-3">
           <Chips value={filter} onChange={setFilter} items={[
             { key: "all", label: "All", count: totalDue },
             { key: "todo", label: "To do", count: count("todo"), dot: "bg-slate-400" },
@@ -118,7 +117,9 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
             <Select label="Sort" value={sort} onChange={(v) => setSort(v as Sort)} options={[{ value: "urgent", label: "Most urgent" }, { value: "state", label: "State" }, { value: "agent", label: "Agent A–Z" }, { value: "products", label: "Most products" }]} />
             {filtersOn && <button type="button" onClick={() => { setFilter("all"); setStateFilter(""); setSearch(""); }} className="h-10 rounded-xl px-3 text-[13px] font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-slate-800">Clear</button>}
           </div>
-        </div>
+      </div>
+
+      <div className={`${surface} overflow-hidden`}>
 
         {shown.length === 0
           ? (hubs.length ? <Empty icon={SearchX} title="No agent fits these filters" text="Try another status or state, or clear the filters." /> : <Empty icon={ClipboardList} title="No agent is holding stock" />)
@@ -127,14 +128,14 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
               {/* Table (tablet and up) */}
               <div className="hidden md:block">
                 <table className="w-full !min-w-0 text-left text-[13.5px]">
-                  <thead className="bg-gray-50/80 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-slate-800/50 dark:text-slate-400">
+                  <thead className="bg-gray-50 text-[13.5px] font-semibold text-gray-700 dark:bg-slate-800/50 dark:text-slate-300">
                     <tr>
-                      <th className="px-4 py-2.5">Agent</th>
-                      <th className="px-4 py-2.5">State</th>
-                      <th className="px-4 py-2.5 text-right">Products</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Last paste</th>
-                      <th className="px-4 py-2.5 text-right">Charged</th>
+                      <th className="px-5 py-3.5">Agent</th>
+                      <th className="px-4 py-3.5">State</th>
+                      <th className="px-4 py-3.5 text-center">Products</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5">Last Paste</th>
+                      <th className="px-4 py-3.5">Charged</th>
                       <th className="w-8 px-2 py-2.5" />
                     </tr>
                   </thead>
@@ -169,7 +170,7 @@ function StatusPill({ row, nowMs }: { row: ScHubRow; nowMs: number }) {
   const look = STATUS_LOOK[row.status];
   const timer = row.status === "fixing" && row.fixByMs ? ` · ${countdown(row.fixByMs - nowMs)}` : "";
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${look.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[12.5px] font-semibold ${look.cls}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${look.dot} ${row.status === "fixing" ? "animate-pulse" : ""}`} />{look.label}{timer}
     </span>
   );
@@ -178,16 +179,16 @@ function StatusPill({ row, nowMs }: { row: ScHubRow; nowMs: number }) {
 function Row({ row, nowMs, active, onOpen }: { row: ScHubRow; nowMs: number; active: boolean; onOpen: () => void }) {
   return (
     <tr onClick={onOpen} className={`cursor-pointer transition ${active ? "bg-[#F6F4FE] dark:bg-violet-500/10" : "hover:bg-gray-50 dark:hover:bg-slate-800/40"}`}>
-      <td className="px-4 py-3">
+      <td className="px-5 py-2.5">
         <div className="font-semibold text-gray-900 dark:text-white">{row.agentName}</div>
-        {row.place && row.place !== row.state && <div className="text-[12px] text-gray-500 dark:text-slate-400">{row.place}</div>}
+        {row.place && row.place !== row.state && <div className="text-[12.5px] text-gray-500 dark:text-slate-400">{row.place}</div>}
       </td>
-      <td className="px-4 py-3 text-gray-700 dark:text-slate-300">{row.state}</td>
-      <td className="px-4 py-3 text-right font-medium tabular-nums">{row.productCount}</td>
-      <td className="px-4 py-3"><StatusPill row={row} nowMs={nowMs} />{row.late && <span className="ml-1.5 text-[11.5px] font-semibold text-rose-600">late</span>}</td>
-      <td className="px-4 py-3 text-gray-600 dark:text-slate-300">{row.lastPastedAt ? <>{timeAt(Date.parse(row.lastPastedAt))}{row.pastes > 1 && <span className="text-gray-400"> · {row.pastes} pastes</span>}</> : <span className="text-gray-400">–</span>}</td>
-      <td className="px-4 py-3 text-right font-semibold tabular-nums">{row.charged ? <span className="text-rose-600">−{naira(row.charged)}</span> : <span className="text-gray-300">–</span>}</td>
-      <td className="px-2 py-3"><ChevronRight className="h-4 w-4 text-gray-300" /></td>
+      <td className="px-4 py-2.5"><span className="inline-flex rounded-lg bg-gray-100 px-2.5 py-1 text-[12.5px] font-medium text-gray-700 dark:bg-slate-800 dark:text-slate-200">{row.state}</span></td>
+      <td className="px-4 py-2.5 text-center font-medium tabular-nums">{row.productCount}</td>
+      <td className="px-4 py-2.5"><StatusPill row={row} nowMs={nowMs} />{row.late && <span className="ml-1.5 text-[11.5px] font-semibold text-rose-600">late</span>}</td>
+      <td className="px-4 py-2.5 text-gray-600 dark:text-slate-300">{row.lastPastedAt ? <>{timeAt(Date.parse(row.lastPastedAt))}{row.pastes > 1 && <span className="text-gray-400"> · {row.pastes} pastes</span>}</> : <span className="text-gray-400">–</span>}</td>
+      <td className="px-4 py-2.5 font-semibold tabular-nums">{row.charged ? <span className="text-rose-600">−{naira(row.charged)}</span> : <span className="text-gray-400">–</span>}</td>
+      <td className="px-3 py-2.5"><ChevronRight className="h-4 w-4 text-gray-400" /></td>
     </tr>
   );
 }
@@ -257,11 +258,11 @@ function RangeBoard({ from, to, bar, onOpenDay }: { from: string; to: string; ba
         right={<button type="button" onClick={() => load()} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300" aria-label="Refresh">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button>} />
       {bar}
       {error && <ErrorCard message={error} onRetry={() => load()} />}
-      {data && from < data.practiceUntil && <Banner tone="blue" icon={Info}>Days before <b>{dayLabel(data.practiceUntil, true)}</b> are practice: pastes show, nothing was charged.</Banner>}
+      {data && from < data.practiceUntil && <Banner tone="purple" icon={Info}>Days before <b>{dayLabel(data.practiceUntil, true)}</b> are practice: pastes show, nothing was charged.</Banner>}
       {!data ? (!error && <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi icon={Users} tone="purple" label="Agents" value={s!.agents} sub={`${s!.pastes} day-counts pasted`} />
+            <Kpi icon={Users} tone="purple" label="Agents" value={s!.agents} sub={`${s!.pastes} day-counts pasted`} art={Users} />
             <Kpi icon={CheckCircle2} tone="green" label="Matching" value={`${matchRate}%`} sub={`${s!.matched} of ${s!.pastes} pastes matched`}>
               <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${matchRate}%` }} /></div>
             </Kpi>
@@ -269,8 +270,7 @@ function RangeBoard({ from, to, bar, onOpenDay }: { from: string; to: string; ba
             <Kpi icon={Coins} tone={s!.charged ? "red" : "slate"} label="Charged" value={naira(s!.charged)} sub={`${naira(data.settings.amount)} each`} />
           </div>
 
-          <div className={`${surface} overflow-hidden`}>
-            <div className="space-y-3 border-b border-gray-100 p-3 sm:p-4 dark:border-slate-800">
+          <div className="space-y-3">
               <Chips value={filter} onChange={setFilter} items={[
                 { key: "all", label: "All", count: hubs.length },
                 { key: "missed", label: "Had a miss", count: hubs.filter((r) => fits(r, "missed")).length, dot: "bg-rose-500" },
@@ -283,13 +283,14 @@ function RangeBoard({ from, to, bar, onOpenDay }: { from: string; to: string; ba
                 <Select label="State" value={stateFilter} onChange={setStateFilter} options={[{ value: "", label: "All states" }, ...states.map((st) => ({ value: st, label: st }))]} />
                 <Select label="Sort" value={sort} onChange={(v) => setSort(v as RSort)} options={[{ value: "charged", label: "Most charged" }, { value: "pasted", label: "Most days pasted" }, { value: "state", label: "State" }, { value: "agent", label: "Agent A–Z" }]} />
               </div>
-            </div>
+          </div>
+          <div className={`${surface} overflow-hidden`}>
             {shown.length === 0 ? <Empty icon={SearchX} title={hubs.length ? "No agent fits these filters" : "Nothing recorded in these dates"} /> : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full !min-w-[820px] text-left text-[13.5px]">
-                    <thead className="bg-gray-50/80 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-slate-800/50 dark:text-slate-400">
-                      <tr><th className="px-4 py-2.5">Agent</th><th className="px-4 py-2.5">State</th><th className="px-4 py-2.5 text-right">Days pasted</th><th className="px-4 py-2.5">Matching</th><th className="px-4 py-2.5 text-right">Late</th><th className="px-4 py-2.5 text-right">Missed</th><th className="px-4 py-2.5 text-right">Not fixed</th><th className="px-4 py-2.5 text-right">Charged</th><th className="w-8" /></tr>
+                    <thead className="bg-gray-50 text-[13.5px] font-semibold text-gray-700 dark:bg-slate-800/50 dark:text-slate-300">
+                      <tr><th className="px-5 py-3.5">Agent</th><th className="px-4 py-2.5">State</th><th className="px-4 py-2.5 text-right">Days pasted</th><th className="px-4 py-2.5">Matching</th><th className="px-4 py-2.5 text-right">Late</th><th className="px-4 py-2.5 text-right">Missed</th><th className="px-4 py-2.5 text-right">Not fixed</th><th className="px-4 py-2.5 text-right">Charged</th><th className="w-8" /></tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-slate-800 [&_td]:align-middle">
                       {shown.map((row) => {
@@ -297,7 +298,7 @@ function RangeBoard({ from, to, bar, onOpenDay }: { from: string; to: string; ba
                         return (
                           <tr key={row.hubId} onClick={() => setSelected(row.hubId)} className="cursor-pointer hover:bg-gray-50 dark:hover:bg-slate-800/40">
                             <td className="px-4 py-3"><div className="font-semibold text-gray-900 dark:text-white">{row.agentName}</div>{row.place && row.place !== row.state && <div className="text-[12px] text-gray-500">{row.place}</div>}</td>
-                            <td className="px-4 py-3 text-gray-700 dark:text-slate-300">{row.state}</td>
+                            <td className="px-4 py-3"><span className="inline-flex rounded-lg bg-gray-100 px-2.5 py-1 text-[12.5px] font-medium text-gray-700 dark:bg-slate-800 dark:text-slate-200">{row.state}</span></td>
                             <td className="px-4 py-3 text-right font-medium tabular-nums">{row.daysPasted}</td>
                             <td className="px-4 py-3">{row.daysPasted ? <div className="flex items-center gap-2"><div className="h-1.5 w-20 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><div className={`h-full rounded-full ${pct >= 90 ? "bg-emerald-500" : pct >= 60 ? "bg-amber-500" : "bg-rose-500"}`} style={{ width: `${pct}%` }} /></div><span className="text-[12.5px] font-semibold tabular-nums">{row.daysMatched}/{row.daysPasted}</span></div> : <span className="text-gray-300">–</span>}</td>
                             <td className="px-4 py-3 text-right tabular-nums">{row.daysLate || <span className="text-gray-300">–</span>}</td>

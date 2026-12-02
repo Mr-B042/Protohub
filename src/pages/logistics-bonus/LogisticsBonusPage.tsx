@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BookOpen, CheckCircle2, Clock, Coins, Info, ListChecks, Loader2, PackageCheck, PiggyBank, Receipt, RefreshCw, SearchX, Settings, TrendingDown, Wallet, X } from "lucide-react";
+import { AlertTriangle, BookOpen, CheckCircle2, ClipboardCheck, Layers, ListTodo, TrendingUp, Clock, Coins, Info, ListChecks, Loader2, PackageCheck, PiggyBank, Receipt, RefreshCw, SearchX, Settings, TrendingDown, Wallet, X } from "lucide-react";
 import { logisticsBonusApi, type LbCharge, type LbPage, type LbToLog } from "../../lib/api";
 import { useLiveNow } from "../waybill-follow-up/Timers";
-import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, SearchBox, Select, addDays, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt, type DateWindow } from "../stock-check/dash-ui";
+import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, TabBar, SearchBox, Select, addDays, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt, type DateWindow } from "../stock-check/dash-ui";
 
 /**
  * Logistics Weekly Bonus (Bright, 2 Dec 2026), as a clean dashboard:
@@ -15,6 +15,7 @@ type Tab = "log" | "charges" | "weeks" | "how" | "settings";
 type Kind = "all" | "late" | "stock" | "waybill";
 type ChargeRow = { key: string; kind: Exclude<Kind, "all">; date: string; what: string; detail: string; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName?: string | null; note?: string | null; charge: (LbCharge & { kind?: "stock_check" }) | null };
 
+const TAB_ICON: Record<Tab, typeof Info> = { log: ListTodo, charges: Layers, weeks: TrendingUp, how: Info, settings: Settings };
 const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery log", stock: "Daily stock check", waybill: "Waybill follow-up" };
 const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500" };
 
@@ -85,10 +86,10 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
       />
 
       <RangeBar value={win} onChange={setWin} todayKey={todayKey} />
-      {multi && <Banner tone="blue" icon={Info}>The bonus is paid by the week, so the cards add up the <b>{weekCount} week{weekCount === 1 ? "" : "s"}</b> that touch these dates ({dayLabel(w.weekStart)} – {dayLabel(w.weekEnd)}). The Charges tab shows only what is dated {dayLabel(win.start)} – {dayLabel(win.end)}.</Banner>}
+      {multi && <Banner tone="purple" icon={Info}>The bonus is paid by the week, so the cards add up the <b>{weekCount} week{weekCount === 1 ? "" : "s"}</b> that touch these dates ({dayLabel(w.weekStart)} – {dayLabel(w.weekEnd)}). The Charges tab shows only what is dated {dayLabel(win.start)} – {dayLabel(win.end)}.</Banner>}
       {error && <ErrorCard message={error} onRetry={() => load()} />}
       {!data.person && <Banner tone="amber" icon={AlertTriangle}>Nobody is on this bonus: there must be exactly one active Inventory &amp; Logistics user. Late logs are recorded but not charged.</Banner>}
-      {!data.started && <Banner tone="blue" icon={Info}><b>Starts {dayLabel(s.chargesFrom, true)}.</b> Until then nothing is charged. Deliveries before that day never count.</Banner>}
+      {!data.started && <Banner tone="purple" icon={Info}><b>Starts {dayLabel(s.chargesFrom, true)}.</b> Until then nothing is charged. Deliveries before that day never count.</Banner>}
       {isThisWeek && lateNow.length > 0 && (
         <Banner tone="red" icon={AlertTriangle}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -120,14 +121,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
 
       {/* Tabs */}
       <div className={`${surface} overflow-hidden`}>
-        <div className="flex gap-1 overflow-x-auto border-b border-gray-100 px-2 pt-2 [scrollbar-width:none] dark:border-slate-800">
-          {tabs.filter((t) => t.show).map((t) => (
-            <button key={t.key} type="button" onClick={() => setTab(t.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 pb-2.5 pt-1.5 text-[13.5px] font-semibold transition ${activeTab === t.key ? "border-[#5B3FD9] text-[#5B3FD9]" : "border-transparent text-gray-500 hover:text-gray-800 dark:text-slate-400 dark:hover:text-slate-200"}`}>
-              {t.label}{t.count !== undefined && <span className={`rounded-full px-1.5 text-[11.5px] ${activeTab === t.key ? "bg-[#EEEBFC]" : "bg-gray-100 dark:bg-slate-800"}`}>{t.count}</span>}
-            </button>
-          ))}
-        </div>
+        <TabBar value={activeTab} onChange={setTab} items={tabs.filter((t) => t.show).map((t) => ({ key: t.key, label: t.label, icon: TAB_ICON[t.key], count: t.count }))} />
         {activeTab === "log" && <LogNow rows={data.toLog} nowMs={nowMs} perPiece={s.perPiece} onOpenReconciliation={onOpenReconciliation} flagged={data.flagged} />}
         {activeTab === "charges" && <Charges rows={charges} weekStart={w.weekStart} canManage={data.canManage} beforeStart={beforeStart} onToast={onToast} onChanged={() => load()} />}
         {activeTab === "weeks" && <Weeks data={data} thisWeek={thisWeek} onPick={(d) => { setWeek(d); setTab("charges"); }} />}
@@ -160,7 +154,7 @@ function LogNow({ rows, nowMs, perPiece, onOpenReconciliation, flagged }: { rows
         <button type="button" onClick={onOpenReconciliation} className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#5B3FD9] px-4 text-[13.5px] font-semibold text-white hover:bg-[#4a31c4]"><PackageCheck className="h-4 w-4" /> Open Delivered Stock Reconciliation</button>
       </div>
       {rows.length === 0
-        ? <Empty icon={CheckCircle2} title="All delivered orders are logged" text="Nothing is costing money right now." />
+        ? <Empty icon={ClipboardCheck} happy title="All delivered orders are logged" text="Nothing is costing money right now." />
         : shown.length === 0 ? <Empty icon={SearchX} title="Nothing fits these filters" />
           : (
             <>
@@ -225,7 +219,7 @@ function Charges({ rows, weekStart, canManage, beforeStart, onToast, onChanged }
     && (!search.trim() || `${row.what} ${row.detail}`.toLowerCase().includes(search.trim().toLowerCase())));
   const sumOf = (list: ChargeRow[]) => list.filter((row) => row.state === "charged").reduce((sum, row) => sum + row.amount, 0);
   const countKind = (k: Exclude<Kind, "all">) => live.filter((row) => row.kind === k).length;
-  if (rows.length === 0) return <Empty icon={Receipt} title={beforeStart ? "Before the start: nothing is charged" : "Nothing came off this week"} text={beforeStart ? undefined : "Every delivery was logged on time and every stock check matched."} />;
+  if (rows.length === 0) return <Empty icon={Receipt} happy={!beforeStart} title={beforeStart ? "Before the start: nothing is charged" : "Nothing came off this week"} text={beforeStart ? undefined : "Every delivery was logged on time and every stock check matched."} />;
   return (
     <div>
       <div className="space-y-3 border-b border-gray-100 p-3 sm:p-4 dark:border-slate-800">
