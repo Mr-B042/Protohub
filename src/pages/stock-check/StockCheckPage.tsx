@@ -3,6 +3,8 @@ import { AlertTriangle, ArrowDownUp, CalendarDays, CheckCircle2, ChevronRight, C
 import { stockCheckApi, type ScBoard, type ScHubRow, type ScRange, type ScRangeHub, type ScStatus } from "../../lib/api";
 import { useLiveNow } from "../waybill-follow-up/Timers";
 import HubPanel, { STATUS_LOOK } from "./HubPanel";
+import { FineCountdown } from "../../components/FineCountdown";
+import { stockCheckCountdown } from "../../lib/inventory-deadlines";
 import { Banner, Chips, Drawer, Empty, ErrorCard, Kpi, PageHeader, RangeBar, SearchBox, Select, countdown, dayLabel, lagosToday, naira, surface, timeAt, type DateWindow } from "./dash-ui";
 import type React from "react";
 
@@ -91,6 +93,14 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
         <Banner tone="purple" icon={Info}><b>Practice day.</b> Everything works, but nothing is charged until <b>{dayLabel(board.settings.from, true)}</b>. A good time to try a few agents.</Banner>
       )}
       {!board.workingDay && <Banner tone="amber" icon={Info}>{dayLabel(board.date, true)} is a day off: no count is due.</Banner>}
+      {/* The big countdown to the next charge (Bright, 3 Dec 2026). */}
+      {isToday && board.workingDay && (
+        <FineCountdown nowMs={nowMs} c={stockCheckCountdown(board, nowMs, () => {
+          const fixingNow = board.hubs.some((h) => h.status === "fixing");
+          setFilter(nowMs >= deadlineMs || fixingNow && !board.hubs.some((h) => h.status === "todo") ? "fix" : "todo");
+          document.getElementById("stock-check-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        })} />
+      )}
 
       {/* Summary */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -103,7 +113,7 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
       </div>
 
       {/* Filters + list */}
-      <div className="space-y-3">
+      <div id="stock-check-list" className="scroll-mt-28 space-y-3">
           <Chips value={filter} onChange={setFilter} items={[
             { key: "all", label: "All", count: totalDue },
             { key: "todo", label: "To do", count: count("todo"), dot: "bg-slate-400" },

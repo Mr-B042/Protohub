@@ -99585,7 +99585,8 @@ ${waybillLineItems(w).length > 1
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "stock-check" ? (
             <StockCheckPage onToast={showToast} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "weekly-bonus" ? (
-            <LogisticsBonusPage onToast={showToast} onOpenReconciliation={() => handleInventoryOperationsAction("delivered-reconciliation")} />
+            <LogisticsBonusPage onToast={showToast} onOpenReconciliation={() => handleInventoryOperationsAction("delivered-reconciliation")}
+              onOpenStockCheck={() => handleInventoryOperationsAction("stock-check")} onOpenWaybills={() => handleInventoryOperationsAction("waybill-follow-up")} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "waybill-follow-up" ? (
             <WaybillFollowUpCenter currentRole={currentRole} onToast={showToast} onOpenWaybills={() => handleInventoryOperationsAction("waybills")} />
           ) : activePage === "Inventory & Logistics Operations" ? (
