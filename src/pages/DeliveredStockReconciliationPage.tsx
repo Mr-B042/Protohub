@@ -9,6 +9,9 @@ import {
 } from "../lib/api";
 import { PERIODS, periodBounds, periodRangeLabel, type DateRange, type Period } from "../lib/period-bounds";
 import DateWindowNav from "../components/DateWindowNav";
+import { FineCountdown, useTick } from "../components/FineCountdown";
+import { logsCountdown } from "../lib/inventory-deadlines";
+import { logisticsBonusApi, type LbPage } from "../lib/api";
 
 /** "All time" is not a Period - it is the absence of a window. */
 type Scope = Period | "All time";
@@ -55,6 +58,13 @@ function Status({ value }: { value: DeliveredStockReconciliationRow["status"] })
 }
 
 export default function DeliveredStockReconciliationPage() {
+  // The next 10 AM charge for late logs, as a big countdown (Bright, 3 Dec
+  // 2026). Only the Logistics person and leaders can read the bonus; anyone
+  // else simply sees no countdown.
+  const [bonus, setBonus] = useState<LbPage | null>(null);
+  const loadBonus = useCallback(() => { logisticsBonusApi.page().then(setBonus).catch(() => setBonus(null)); }, []);
+  useEffect(() => { loadBonus(); const t = window.setInterval(loadBonus, 5 * 60_000); return () => window.clearInterval(t); }, [loadBonus]);
+  const tickNow = useTick(bonus?.nowMs);
   const [rows, setRows] = useState<DeliveredStockReconciliationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -201,7 +211,7 @@ export default function DeliveredStockReconciliationPage() {
     setWorking(true); setError(""); setResult(null);
     try {
       await deliveredStockReconciliationApi.reconcile(lineIds);
-      setSelected(new Set()); setModalOpen(false); await load();
+      setSelected(new Set()); setModalOpen(false); await load(); loadBonus();
       setResult({
         tone: "success",
         message: `Deducted ${count(units)} unit${units === 1 ? "" : "s"} across ${orderCount} delivered order${orderCount === 1 ? "" : "s"}`
@@ -245,6 +255,7 @@ export default function DeliveredStockReconciliationPage() {
       <div><h1 className="text-2xl font-black tracking-tight">Delivered Stock Reconciliation</h1><p className="mt-1 text-sm text-gray-500">Group by state, agent and product. Verify delivered orders and manually post stock deductions.</p></div>
       <button type="button" onClick={() => setShowHelp((value) => !value)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700"><CircleHelp className="h-4 w-4" />How it works</button>
     </header>
+    {bonus && <FineCountdown nowMs={tickNow} c={logsCountdown(bonus, tickNow)} />}
     {showHelp && <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900"><strong>Delivered → Pending → Verified → Deducted.</strong> Checking orders only previews the result. Stock and its ledger entry change together after you press Deduct Selected.</div>}
 
     <div className="rounded-lg border border-gray-200 bg-white px-3 py-3 shadow-sm">

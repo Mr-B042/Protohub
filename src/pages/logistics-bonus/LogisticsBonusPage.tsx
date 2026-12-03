@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, ClipboardCheck, Layers, ListTodo, TrendingUp, Clock, Coins, Info, ListChecks, Loader2, PackageCheck, PiggyBank, Receipt, RefreshCw, SearchX, Settings, TrendingDown, Wallet, X } from "lucide-react";
-import { logisticsBonusApi, type LbCharge, type LbPage, type LbToLog } from "../../lib/api";
+import { logisticsBonusApi, stockCheckApi, waybillFollowUpApi, type LbCharge, type LbPage, type LbToLog, type ScBoard, type WfDashboard } from "../../lib/api";
+import { CountdownStrip } from "../../components/FineCountdown";
+import { logsCountdown, stockCheckCountdown, waybillNoticeCountdown, waybillSessionCountdown } from "../../lib/inventory-deadlines";
 import { useLiveNow } from "../waybill-follow-up/Timers";
 import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, TabBar, SearchBox, Select, addDays, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt, type DateWindow } from "../stock-check/dash-ui";
 
@@ -20,7 +22,14 @@ const hourText = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
 const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery log", stock: "Daily stock check", waybill: "Waybill follow-up" };
 const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500" };
 
-export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { onToast: (message: string) => void; onOpenReconciliation: () => void }) {
+export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOpenStockCheck, onOpenWaybills }: { onToast: (message: string) => void; onOpenReconciliation: () => void; onOpenStockCheck?: () => void; onOpenWaybills?: () => void }) {
+  // Every live deadline side by side (Bright, 3 Dec 2026: no fine as a surprise).
+  const [board, setBoard] = useState<ScBoard | null>(null);
+  const [wf, setWf] = useState<WfDashboard | null>(null);
+  useEffect(() => {
+    const pull = () => { stockCheckApi.board().then(setBoard).catch(() => setBoard(null)); waybillFollowUpApi.dashboard().then(setWf).catch(() => setWf(null)); };
+    pull(); const t = window.setInterval(pull, 2 * 60_000); return () => window.clearInterval(t);
+  }, []);
   const todayKey = lagosToday();
   // This Week by default; any range from the date bar (Bright, 2 Dec 2026).
   const [win, setWin] = useState<DateWindow>({ start: sundayOf(todayKey), end: addDays(sundayOf(todayKey), 6) });
@@ -107,6 +116,14 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation }: { 
             <button type="button" onClick={onOpenReconciliation} className="rounded-lg bg-rose-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-rose-700">Log them now</button>
           </div>
         </Banner>
+      )}
+
+      {isThisWeek && (
+        <CountdownStrip nowMs={nowMs} items={[
+          logsCountdown(data, nowMs, onOpenReconciliation),
+          ...(board ? [stockCheckCountdown(board, nowMs, onOpenStockCheck)] : []),
+          ...(wf ? [waybillSessionCountdown(wf, onOpenWaybills), ...(() => { const n = waybillNoticeCountdown(wf, onOpenWaybills); return n ? [n] : []; })()] : [])
+        ]} />
       )}
 
       {/* A · B · C · owed */}

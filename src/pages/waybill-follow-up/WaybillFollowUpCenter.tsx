@@ -10,6 +10,8 @@ import WaybillTable from "./WaybillTable";
 import WaybillLogsModal from "./WaybillLogsModal";
 import { SessionTimer, useLiveNow } from "./Timers";
 import { Card, IconTile, btn, longDate, type WfTab } from "./wf-ui";
+import { FineCountdown } from "../../components/FineCountdown";
+import { waybillNoticeCountdown, waybillSessionCountdown } from "../../lib/inventory-deadlines";
 
 const lagosToday = () => new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
 
@@ -113,6 +115,13 @@ export default function WaybillFollowUpCenter({ currentRole, onToast, onOpenWayb
         ))}
       </nav>
 
+      {/* Big countdowns to the next charges (Bright, 3 Dec 2026): never a surprise fine. */}
+      {data && data.date === data.today && (
+        <div className="space-y-3">
+          {(() => { const notice = waybillNoticeCountdown(data, () => setTab("waybills")); return notice ? <FineCountdown nowMs={nowMs} c={notice} /> : null; })()}
+          <FineCountdown nowMs={nowMs} c={waybillSessionCountdown(data, () => setLogFor([]))} />
+        </div>
+      )}
       {error && <p className="m-0 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">{error}</p>}
       {!data && !error && <p className="m-0 flex items-center gap-2 text-[13px] text-gray-500"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>}
 
