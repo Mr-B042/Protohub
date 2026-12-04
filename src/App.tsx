@@ -74097,6 +74097,91 @@ ${waybillLineItems(w).length > 1
                     </article>
                   </div>
 
+                  {/* ── Upsells & cross-sells done ─────────────────────────────
+                      Bright (4 Dec 2026): reps could see their bonus money but
+                      not how many upsells and cross-sells they had actually
+                      done. Counted on the rep's orders PLACED in this pay-week,
+                      split by where each order now stands. Cross-sells count
+                      only the items the rep added; the customer's own form
+                      picks are shown beside them, not mixed in. */}
+                  {(() => {
+                    const repId = selectedRepUser?.id ?? currentManagedUser?.id ?? authUser?.id ?? "";
+                    const weekOrders = trackedOrders.filter((order) => {
+                      if (order.assignedRepId !== repId) return false;
+                      const key = orderCreatedKey(order);
+                      return Boolean(key) && key >= repBonusWeekStart && key <= repBonusWeekEnd;
+                    });
+                    const stageOf = (order: TrackedOrder) => {
+                      const status = order.status ?? "New";
+                      return status === "Delivered" ? "delivered" : CLOSED_ORDER_STATUSES.has(status as Exclude<OrderStatus, "All Orders">) ? "lost" : "open";
+                    };
+                    const upsellOrders = weekOrders.filter(orderHasVerifiedUpsell);
+                    const upsellPieces = upsellOrders.reduce((sum, order) => sum + Math.max(0, (order.upsellToQty ?? 0) - (order.upsellFromQty ?? 0)), 0);
+                    const upsellStages = { delivered: 0, open: 0, lost: 0 };
+                    upsellOrders.forEach((order) => { upsellStages[stageOf(order)] += 1; });
+                    const crossStages = { delivered: 0, open: 0, lost: 0 };
+                    let crossItems = 0, crossValue = 0, customerPicks = 0;
+                    const crossOrderIds = new Set<string>();
+                    weekOrders.forEach((order) => {
+                      const split = splitCrossSellLinesBySource(order.crossSellLines);
+                      customerPicks += split.customerSelected.length;
+                      if (split.repDriven.length === 0) return;
+                      crossOrderIds.add(order.id);
+                      crossItems += split.repDriven.length;
+                      crossValue += split.repDriven.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+                      crossStages[stageOf(order)] += split.repDriven.length;
+                    });
+                    const placed = weekOrders.length;
+                    const upsellRate = placed > 0 ? Math.round((upsellOrders.length / placed) * 100) : 0;
+                    const crossRate = placed > 0 ? Math.round((crossOrderIds.size / placed) * 100) : 0;
+                    const stageChips = (stages: { delivered: number; open: number; lost: number }) => (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />{stages.delivered} delivered</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800 dark:bg-blue-500/15 dark:text-blue-300"><Clock className="h-3 w-3" />{stages.open} still open</span>
+                        {stages.lost > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300"><CircleX className="h-3 w-3" />{stages.lost} cancelled or failed</span>}
+                      </div>
+                    );
+                    return (
+                      <section className="rounded-xl border border-gray-200 bg-white dark:border-slate-700/80 dark:bg-[#0f1822]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 dark:border-slate-800">
+                          <div>
+                            <h3 className="m-0 text-sm font-bold text-gray-900 dark:text-slate-100">Your upsells &amp; cross-sells</h3>
+                            <p className="m-0 mt-0.5 text-[11px] text-gray-500 dark:text-slate-400">On the {placed} order{placed === 1 ? "" : "s"} you got this week. Only delivered ones pay a bonus.</p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
+                          <article className="rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50 to-white p-4 dark:border-sky-400/25 dark:from-sky-500/10 dark:to-transparent">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">Upsells done</span>
+                                <strong className="mt-1 block text-3xl font-bold leading-none text-sky-950 dark:text-sky-100">{upsellOrders.length}</strong>
+                              </div>
+                              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"><TrendingUp className="h-5 w-5" /></span>
+                            </div>
+                            <p className="m-0 mt-2 text-xs text-sky-900/80 dark:text-sky-200/80">
+                              {upsellOrders.length > 0 ? `+${upsellPieces} extra piece${upsellPieces === 1 ? "" : "s"} · ${upsellRate}% of your orders` : "No upsells logged on this week's orders yet."}
+                            </p>
+                            {stageChips(upsellStages)}
+                          </article>
+                          <article className="rounded-xl border border-fuchsia-100 bg-gradient-to-br from-fuchsia-50 to-white p-4 dark:border-fuchsia-400/25 dark:from-fuchsia-500/10 dark:to-transparent">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-fuchsia-700 dark:text-fuchsia-300">Cross-sells done</span>
+                                <strong className="mt-1 block text-3xl font-bold leading-none text-fuchsia-950 dark:text-fuchsia-100">{crossItems}</strong>
+                              </div>
+                              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-500/20 dark:text-fuchsia-300"><PackagePlus className="h-5 w-5" /></span>
+                            </div>
+                            <p className="m-0 mt-2 text-xs text-fuchsia-900/80 dark:text-fuchsia-200/80">
+                              {crossItems > 0 ? `${formatProductMoney(crossValue, "NGN")} added · on ${crossOrderIds.size} order${crossOrderIds.size === 1 ? "" : "s"} (${crossRate}%)` : "No cross-sells added on this week's orders yet."}
+                              {customerPicks > 0 ? ` · ${customerPicks} more picked by customers on the form` : ""}
+                            </p>
+                            {stageChips(crossStages)}
+                          </article>
+                        </div>
+                      </section>
+                    );
+                  })()}
+
                   {/* ── Live tier progress bar ─────────────────────────────── */}
                   {(() => {
                     const snap = repBonusCoach.snapshot;
