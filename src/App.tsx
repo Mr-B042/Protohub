@@ -20838,6 +20838,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (orderLocationChoice === UNPLACED_ORDER_STATE) return !state;
     return state === orderLocationChoice;
   };
+  // An order number typed in the search (with or without "#") is the order the
+  // person wants: it goes to the top, above newer orders whose phone or name
+  // merely contains the same digits (Bright, 4 Dec 2026).
+  const orderSearchExactId = orderSearch.trim().replace(/^#\s*/, "").toLowerCase();
   const filteredOrderRows = periodOrders.filter((order) => {
     const status = order.status ?? "New";
     const source = order.source ?? orderSourceFromUtm(order.utmSource);
@@ -20863,6 +20867,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     ].join(" ");
     const matchesSearch =
       !search ||
+      (orderSearchExactId !== "" && order.id.toLowerCase() === orderSearchExactId) ||
       (isMarketerOrderView
         ? marketerSearchText
         : [
@@ -20965,6 +20970,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         }
         return (orderCreatedTimestamp(right) ?? 0) - (orderCreatedTimestamp(left) ?? 0);
       });
+  if (orderSearchExactId) {
+    const exactIndex = prioritizedOrderRows.findIndex((order) => order.id.toLowerCase() === orderSearchExactId);
+    if (exactIndex > 0) prioritizedOrderRows.unshift(...prioritizedOrderRows.splice(exactIndex, 1));
+  }
   const ORDERS_PAGE_SIZE = 25;
   const ordersTotalPages = Math.max(1, Math.ceil(prioritizedOrderRows.length / ORDERS_PAGE_SIZE));
   const ordersPageClamped = Math.min(ordersPage, ordersTotalPages);
