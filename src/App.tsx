@@ -21070,6 +21070,59 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       return acc;
     }, {})
   );
+  // Upsell & cross-sell metrics for Order Management (Bright, 4 Dec 2026). Same
+  // orders as the summary cards above them (pfOrders: period, assignment scope,
+  // location, source and product filters, held duplicates left out). An upsell
+  // is orderHasVerifiedUpsell - the one definition the bonus uses; cross-sells
+  // count only the items a rep added, with customers' own form picks apart.
+  const orderUpsellStageOf = (order: TrackedOrder): "delivered" | "open" | "lost" => {
+    const status = order.status ?? "New";
+    if (status === "Delivered") return "delivered";
+    return CLOSED_ORDER_STATUSES.has(status as Exclude<OrderStatus, "All Orders">) ? "lost" : "open";
+  };
+  const orderUpsellMetrics = (() => {
+    const byRep = new Map<string, { repId: string; orders: number; upsells: number; upsellDelivered: number; crossItems: number; crossDelivered: number; crossValue: number }>();
+    const upsell = { count: 0, pieces: 0, delivered: 0, open: 0, lost: 0 };
+    const cross = { items: 0, orders: 0, value: 0, deliveredValue: 0, delivered: 0, open: 0, lost: 0, customerPicks: 0 };
+    for (const order of pfOrders) {
+      const repId = order.assignedRepId ?? "";
+      const row = byRep.get(repId) ?? { repId, orders: 0, upsells: 0, upsellDelivered: 0, crossItems: 0, crossDelivered: 0, crossValue: 0 };
+      row.orders += 1;
+      const stage = orderUpsellStageOf(order);
+      if (orderHasVerifiedUpsell(order)) {
+        upsell.count += 1;
+        upsell.pieces += Math.max(0, (order.upsellToQty ?? 0) - (order.upsellFromQty ?? 0));
+        upsell[stage] += 1;
+        row.upsells += 1;
+        if (stage === "delivered") row.upsellDelivered += 1;
+      }
+      const split = splitCrossSellLinesBySource(order.crossSellLines);
+      cross.customerPicks += split.customerSelected.length;
+      if (split.repDriven.length > 0) {
+        const value = split.repDriven.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+        cross.items += split.repDriven.length;
+        cross.orders += 1;
+        cross.value += value;
+        cross[stage] += split.repDriven.length;
+        if (stage === "delivered") cross.deliveredValue += value;
+        row.crossItems += split.repDriven.length;
+        row.crossValue += value;
+        if (stage === "delivered") row.crossDelivered += split.repDriven.length;
+      }
+      byRep.set(repId, row);
+    }
+    const placed = pfOrders.length;
+    return {
+      placed,
+      upsell,
+      cross,
+      upsellRate: placed > 0 ? Math.round((upsell.count / placed) * 100) : 0,
+      crossRate: placed > 0 ? Math.round((cross.orders / placed) * 100) : 0,
+      reps: Array.from(byRep.values())
+        .filter((row) => row.repId)
+        .sort((a, b) => (b.upsells + b.crossItems) - (a.upsells + a.crossItems) || b.orders - a.orders)
+    };
+  })();
   const orderWorkspaceMetricCards = orderWorkspacePage === "Follow-up Queue"
     ? [
         { label: "Queue Total", value: pfOrders.length, sub: "orders needing follow-up", icon: Headphones, color: "bg-orange-50 text-orange-500 dark:bg-orange-500/12 dark:text-orange-300" },
@@ -79618,6 +79671,97 @@ ${waybillLineItems(w).length > 1
                   </article>
                 ))}
               </section>
+
+              {orderWorkspacePage === "Orders" && (() => {
+                const m = orderUpsellMetrics;
+                const repName = (id: string) => users.find((user) => user.id === id)?.name ?? "Unassigned";
+                const showReps = m.reps.length > 1;
+                const stagePills = (stages: { delivered: number; open: number; lost: number }) => (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />{stages.delivered} delivered</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800 dark:bg-blue-500/15 dark:text-blue-300"><Clock className="h-3 w-3" />{stages.open} still open</span>
+                    {stages.lost > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300"><CircleX className="h-3 w-3" />{stages.lost} cancelled or failed</span>}
+                  </div>
+                );
+                const tile = (label: string, value: string, sub: string, tone: string) => (
+                  <div className={`rounded-xl border p-4 ${tone}`}>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider opacity-80">{label}</span>
+                    <strong className="mt-1 block text-2xl font-bold leading-tight">{value}</strong>
+                    <p className="m-0 mt-1 text-[11px] opacity-75">{sub}</p>
+                  </div>
+                );
+                return (
+                  <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#0c1722]" aria-label="Upsells and cross-sells">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4 dark:border-slate-800">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-100 to-fuchsia-100 text-fuchsia-700 dark:from-sky-500/20 dark:to-fuchsia-500/20 dark:text-fuchsia-300"><TrendingUp className="h-5 w-5" /></span>
+                        <div>
+                          <h2 className="m-0 text-base font-bold text-gray-900 dark:text-slate-100">Upsells &amp; cross-sells</h2>
+                          <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">On the {m.placed.toLocaleString()} order{m.placed === 1 ? "" : "s"} above · same period and filters · only delivered ones pay a bonus</p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-2">
+                      <article className="rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50/70 to-white p-4 dark:border-sky-400/25 dark:from-sky-500/10 dark:to-transparent">
+                        <div className="flex items-center gap-2 text-sm font-bold text-sky-900 dark:text-sky-200"><TrendingUp className="h-4 w-4" /> Upsells</div>
+                        <div className="mt-3 grid grid-cols-3 gap-2">
+                          {tile("Done", m.upsell.count.toLocaleString(), "orders upsold", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
+                          {tile("Upsell rate", `${m.upsellRate}%`, "of all orders", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
+                          {tile("Extra pieces", `+${m.upsell.pieces.toLocaleString()}`, "added by upsells", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
+                        </div>
+                        {stagePills(m.upsell)}
+                      </article>
+                      <article className="rounded-xl border border-fuchsia-100 bg-gradient-to-br from-fuchsia-50/70 to-white p-4 dark:border-fuchsia-400/25 dark:from-fuchsia-500/10 dark:to-transparent">
+                        <div className="flex items-center gap-2 text-sm font-bold text-fuchsia-900 dark:text-fuchsia-200"><PackagePlus className="h-4 w-4" /> Cross-sells</div>
+                        <div className="mt-3 grid grid-cols-3 gap-2">
+                          {tile("Done", m.cross.items.toLocaleString(), `items on ${m.cross.orders} order${m.cross.orders === 1 ? "" : "s"}`, "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
+                          {tile("Cross-sell rate", `${m.crossRate}%`, "of all orders", "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
+                          {tile("Value added", formatMoney(m.cross.value), `${formatMoney(m.cross.deliveredValue)} delivered`, "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
+                        </div>
+                        {stagePills(m.cross)}
+                        {m.cross.customerPicks > 0 && <p className="m-0 mt-2 text-[11px] text-fuchsia-900/70 dark:text-fuchsia-200/70">+{m.cross.customerPicks} more picked by customers on the form (not counted as a rep's).</p>}
+                      </article>
+                    </div>
+                    {showReps && (
+                      <div className="border-t border-gray-100 px-5 pb-5 pt-4 dark:border-slate-800">
+                        <h3 className="m-0 mb-2 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">By rep</h3>
+                        <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-slate-700">
+                          <table className="w-full min-w-[620px] text-sm">
+                            <thead>
+                              <tr className="bg-gray-50 text-left text-[11px] uppercase tracking-wider text-gray-500 dark:bg-slate-800/60 dark:text-slate-400">
+                                <th className="px-3 py-2 font-semibold">Rep</th>
+                                <th className="px-3 py-2 text-right font-semibold">Orders</th>
+                                <th className="px-3 py-2 text-right font-semibold">Upsells</th>
+                                <th className="px-3 py-2 text-right font-semibold">Upsell rate</th>
+                                <th className="px-3 py-2 text-right font-semibold">Cross-sell items</th>
+                                <th className="px-3 py-2 text-right font-semibold">Cross-sell value</th>
+                                <th className="px-3 py-2 text-right font-semibold">Delivered (up · cross)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                              {m.reps.map((row) => {
+                                const rate = row.orders > 0 ? Math.round((row.upsells / row.orders) * 100) : 0;
+                                const none = row.upsells === 0 && row.crossItems === 0;
+                                return (
+                                  <tr key={row.repId} className={none ? "bg-rose-50/40 dark:bg-rose-500/5" : ""}>
+                                    <td className="px-3 py-2 font-semibold text-gray-900 dark:text-slate-100">{repName(row.repId)}{none && <span className="ml-2 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">none yet</span>}</td>
+                                    <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-slate-300">{row.orders}</td>
+                                    <td className="px-3 py-2 text-right font-bold tabular-nums text-sky-700 dark:text-sky-300">{row.upsells}</td>
+                                    <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-slate-300">{rate}%</td>
+                                    <td className="px-3 py-2 text-right font-bold tabular-nums text-fuchsia-700 dark:text-fuchsia-300">{row.crossItems}</td>
+                                    <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-slate-300">{formatMoney(row.crossValue)}</td>
+                                    <td className="px-3 py-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300">{row.upsellDelivered} · {row.crossDelivered}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Two-column insight row */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
