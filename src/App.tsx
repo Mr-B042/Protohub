@@ -21123,6 +21123,49 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         .sort((a, b) => (b.upsells + b.crossItems) - (a.upsells + a.crossItems) || b.orders - a.orders)
     };
   })();
+  // A sales rep sees the BONUS they earned from upsells and cross-sells instead
+  // of the ₦ value added (Bright, 4 Dec 2026). Per delivered order the same
+  // pick as the Manager Dashboard: the larger of the product bonus (legacy) and
+  // the Sales Bonus Engine's upgrade / cross-sell rules for that order, so the
+  // two systems are never added together. The engine split comes from the
+  // rep-scoped attribution map, fetched for the delivered dates in view.
+  const showRepExpansionBonus = currentRole === "Sales Rep";
+  const orderExpansionBonusRange = (() => {
+    if (!showRepExpansionBonus) return null;
+    const keys = pfOrders
+      .filter((order) => (order.status ?? "New") === "Delivered")
+      .map((order) => orderDeliveredKey(order))
+      .filter((key): key is string => Boolean(key))
+      .sort();
+    return keys.length > 0 ? { start: keys[0], end: keys[keys.length - 1] } : null;
+  })();
+  const [orderExpansionBonusMap, setOrderExpansionBonusMap] = useState<Record<string, SalesBonusOrderAttribution[]> | null>(null);
+  const [orderExpansionBonusState, setOrderExpansionBonusState] = useState<"idle" | "loading" | "error">("idle");
+  useEffect(() => {
+    if (!showRepExpansionBonus || !isOrderWorkspacePage(activePage) || !orderExpansionBonusRange) return;
+    let cancelled = false;
+    setOrderExpansionBonusState("loading");
+    salesBonusesApi.orderExpansionAttributionMap(orderExpansionBonusRange.end, orderExpansionBonusRange.start)
+      .then((result) => { if (!cancelled) { setOrderExpansionBonusMap(result ?? {}); setOrderExpansionBonusState("idle"); } })
+      .catch(() => { if (!cancelled) setOrderExpansionBonusState("error"); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showRepExpansionBonus, activePage, orderExpansionBonusRange?.start, orderExpansionBonusRange?.end]);
+  const orderExpansionBonus = (() => {
+    let upsell = 0, cross = 0;
+    if (!showRepExpansionBonus) return { upsell, cross };
+    for (const order of pfOrders) {
+      if ((order.status ?? "New") !== "Delivered") continue;
+      const stats = repWeeklyBonusContextForOrder(order);
+      const legacy = computeOrderBonus(order, stats.rate, 0, stats.count);
+      const items = orderExpansionBonusMap?.[order.id] ?? [];
+      const engineUpsell = items.filter((item) => item.ruleType === "upgrade_count").reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0);
+      const engineCross = items.filter((item) => item.ruleType === "cross_sell_count" || item.ruleType === "cross_sell_offer").reduce((sum, item) => sum + Math.max(0, Number(item.amount) || 0), 0);
+      upsell += Math.max(legacy.upgrade ?? 0, engineUpsell);
+      cross += Math.max(legacy.crossSell ?? 0, engineCross);
+    }
+    return { upsell, cross };
+  })();
   const orderWorkspaceMetricCards = orderWorkspacePage === "Follow-up Queue"
     ? [
         { label: "Queue Total", value: pfOrders.length, sub: "orders needing follow-up", icon: Headphones, color: "bg-orange-50 text-orange-500 dark:bg-orange-500/12 dark:text-orange-300" },
@@ -79676,6 +79719,8 @@ ${waybillLineItems(w).length > 1
                 const m = orderUpsellMetrics;
                 const repName = (id: string) => users.find((user) => user.id === id)?.name ?? "Unassigned";
                 const showReps = m.reps.length > 1;
+                const bonusValue = (amount: number) => orderExpansionBonusState === "loading" && !orderExpansionBonusMap ? "…" : payMoney(amount);
+                const bonusSub = orderExpansionBonusState === "error" ? "rule bonus could not load - refresh" : "on delivered orders";
                 const stagePills = (stages: { delivered: number; open: number; lost: number }) => (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"><CheckCircle2 className="h-3 w-3" />{stages.delivered} delivered</span>
@@ -79705,9 +79750,11 @@ ${waybillLineItems(w).length > 1
                       <article className="rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50/70 to-white p-4 dark:border-sky-400/25 dark:from-sky-500/10 dark:to-transparent">
                         <div className="flex items-center gap-2 text-sm font-bold text-sky-900 dark:text-sky-200"><TrendingUp className="h-4 w-4" /> Upsells</div>
                         <div className="mt-3 grid grid-cols-3 gap-2">
-                          {tile("Done", m.upsell.count.toLocaleString(), "orders upsold", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
+                          {tile("Done", m.upsell.count.toLocaleString(), showRepExpansionBonus ? `orders upsold · +${m.upsell.pieces.toLocaleString()} pcs` : "orders upsold", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
                           {tile("Upsell rate", `${m.upsellRate}%`, "of all orders", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
-                          {tile("Extra pieces", `+${m.upsell.pieces.toLocaleString()}`, "added by upsells", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
+                          {showRepExpansionBonus
+                            ? tile("Bonus earned", bonusValue(orderExpansionBonus.upsell), bonusSub, "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-100")
+                            : tile("Extra pieces", `+${m.upsell.pieces.toLocaleString()}`, "added by upsells", "border-sky-100 bg-white text-sky-950 dark:border-sky-400/20 dark:bg-transparent dark:text-sky-100")}
                         </div>
                         {stagePills(m.upsell)}
                       </article>
@@ -79716,7 +79763,9 @@ ${waybillLineItems(w).length > 1
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           {tile("Done", m.cross.items.toLocaleString(), `items on ${m.cross.orders} order${m.cross.orders === 1 ? "" : "s"}`, "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
                           {tile("Cross-sell rate", `${m.crossRate}%`, "of all orders", "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
-                          {tile("Value added", formatMoney(m.cross.value), `${formatMoney(m.cross.deliveredValue)} delivered`, "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
+                          {showRepExpansionBonus
+                            ? tile("Bonus earned", bonusValue(orderExpansionBonus.cross), bonusSub, "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-100")
+                            : tile("Value added", formatMoney(m.cross.value), `${formatMoney(m.cross.deliveredValue)} delivered`, "border-fuchsia-100 bg-white text-fuchsia-950 dark:border-fuchsia-400/20 dark:bg-transparent dark:text-fuchsia-100")}
                         </div>
                         {stagePills(m.cross)}
                         {m.cross.customerPicks > 0 && <p className="m-0 mt-2 text-[11px] text-fuchsia-900/70 dark:text-fuchsia-200/70">+{m.cross.customerPicks} more picked by customers on the form (not counted as a rep's).</p>}
