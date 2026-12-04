@@ -23672,6 +23672,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const remittanceBatchOrders = (remittanceBatchTargetRow?.orders ?? [])
     .filter((order) => orderRemittanceOutstanding(order) > 0 || orderRemittanceStatus(order) !== "Paid")
     .sort((a, b) => remittanceOrderSortValue(a) - remittanceOrderSortValue(b));
+  // "One order" also lists settled orders the Owner opened for correction. They
+  // owe nothing, so the batch list above leaves them out - and before this, once
+  // opened they could not be found in this modal at all (Bright, 4 Dec 2026).
+  // They stay OUT of the whole-batch split so new cash is never spread onto them.
+  const remittanceOpenForCorrectionOrders = (remittanceBatchTargetRow?.orders ?? [])
+    .filter((order) => order.remittanceEditOpen && !remittanceBatchOrders.includes(order))
+    .sort((a, b) => remittanceOrderSortValue(a) - remittanceOrderSortValue(b));
+  const remittanceSinglePickOrders = [...remittanceOpenForCorrectionOrders, ...remittanceBatchOrders];
   const remittanceBatchOutstandingTotal = remittanceBatchOrders.reduce((sum, order) => sum + orderRemittanceOutstanding(order), 0);
   const remittanceBatchAmountValue = Math.max(0, Number(remittanceBatchAmount) || 0);
   const remittanceBatchAllocationPreview = (() => {
@@ -75843,7 +75851,7 @@ ${waybillLineItems(w).length > 1
     // whole batch instead of throwing the partner and their other orders away.
     // Every close route funnels through here - the X, Escape, the backdrop and
     // the Cancel button - so one guard covers all of them. A second close exits.
-    if (modal === "recordBatchRemittance" && remittanceBatchOrders.some((order) => order.id === remittanceSingleSelectedId)) {
+    if (modal === "recordBatchRemittance" && remittanceSinglePickOrders.some((order) => order.id === remittanceSingleSelectedId)) {
       setRemittanceSingleSelectedId(null);
       setRemittanceModalMode("batch");
       return;
@@ -111920,7 +111928,7 @@ ${waybillLineItems(w).length > 1
               // aside - the order form brings its own, and two of each would only
               // leave you guessing which number the green button banks.
               const inlineRecording = remittanceModalMode === "single"
-                && remittanceBatchOrders.some((order) => order.id === remittanceSingleSelectedId);
+                && remittanceSinglePickOrders.some((order) => order.id === remittanceSingleSelectedId);
               const newest = remittanceBatchOrders[remittanceBatchOrders.length - 1];
               const stepBadge = (n: number) => (
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">{n}</span>
@@ -111979,7 +111987,7 @@ ${waybillLineItems(w).length > 1
                   <div className="flex items-center gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-slate-700/80 dark:bg-slate-800/40">
                     {([
                       { key: "batch" as const, label: "Whole batch", hint: `${remittanceBatchOrders.length} order${remittanceBatchOrders.length === 1 ? "" : "s"} at once` },
-                      { key: "single" as const, label: "One order", hint: "Pick a single order" }
+                      { key: "single" as const, label: "One order", hint: remittanceOpenForCorrectionOrders.length > 0 ? `Pick one · ${remittanceOpenForCorrectionOrders.length} open to fix` : "Pick a single order" }
                     ]).map((tab) => (
                       <button
                         key={tab.key}
@@ -111996,7 +112004,7 @@ ${waybillLineItems(w).length > 1
 
                   {remittanceModalMode === "single" && (() => {
                     const selected = remittanceSingleSelectedId
-                      ? remittanceBatchOrders.find((order) => order.id === remittanceSingleSelectedId)
+                      ? remittanceSinglePickOrders.find((order) => order.id === remittanceSingleSelectedId)
                       : undefined;
                     // An order picked from the list is recorded right here. The
                     // form is the same one the Delivered Orders table opens, so
@@ -112012,7 +112020,7 @@ ${waybillLineItems(w).length > 1
                             onClick={() => setRemittanceSingleSelectedId(null)}
                           >
                             <ChevronLeft className="h-3.5 w-3.5" />
-                            Back to {remittanceBatchOrders.length} order{remittanceBatchOrders.length === 1 ? "" : "s"}
+                            Back to {remittanceSinglePickOrders.length} order{remittanceSinglePickOrders.length === 1 ? "" : "s"}
                           </button>
                           <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 dark:bg-slate-800/40">
                             <span className="text-[13px] font-bold text-gray-900 dark:text-slate-100">{selected.customer}</span>
@@ -112034,7 +112042,7 @@ ${waybillLineItems(w).length > 1
                       );
                     }
                     const query = remittanceSingleSearch.trim().toLowerCase();
-                    const matches = remittanceBatchOrders.filter((order) => !query
+                    const matches = remittanceSinglePickOrders.filter((order) => !query
                       || `${order.id} ${order.customer} ${order.phone ?? ""} ${order.productName ?? ""}`.toLowerCase().includes(query));
                     return (
                       <section className="space-y-3">
@@ -112050,7 +112058,7 @@ ${waybillLineItems(w).length > 1
                         </label>
                         {matches.length === 0 ? (
                           <p className="m-0 py-8 text-center text-sm italic text-gray-400">
-                            {remittanceBatchOrders.length === 0 ? "This partner has nothing outstanding." : "No order here matches that search."}
+                            {remittanceSinglePickOrders.length === 0 ? "This partner has nothing outstanding." : "No order here matches that search."}
                           </p>
                         ) : (
                           <div className="max-h-80 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-slate-800 dark:border-slate-700/80">
@@ -112061,6 +112069,9 @@ ${waybillLineItems(w).length > 1
                                   <div className="text-[11px] text-gray-400">
                                     {order.id} · {order.deliveredDate ?? orderCreatedKey(order) ?? "no delivered date"}
                                   </div>
+                                  {order.remittanceEditOpen && (
+                                    <span className="mt-1 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">Open for correction · {formatProductMoney(orderAmountRemitted(order), order.currency)} recorded</span>
+                                  )}
                                 </div>
                                 <div className="text-right">
                                   <span className="block text-[10px] uppercase tracking-wider text-gray-400">Outstanding</span>
@@ -112072,7 +112083,7 @@ ${waybillLineItems(w).length > 1
                                   className="!min-h-0 shrink-0 rounded-md bg-[#1F8FE0] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1560a8]"
                                   onClick={() => selectRemittanceOrderInline(order)}
                                 >
-                                  Record cash
+                                  {order.remittanceEditOpen && orderRemittanceOutstanding(order) <= 0 ? "Correct" : "Record cash"}
                                 </button>
                               </div>
                             ))}
@@ -112086,6 +112097,17 @@ ${waybillLineItems(w).length > 1
                   })()}
 
                   {remittanceModalMode === "batch" && (<>
+                  {remittanceOpenForCorrectionOrders.length > 0 && (
+                    <p className="m-0 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+                      <span className="flex-1"><strong>{remittanceOpenForCorrectionOrders.length} paid order{remittanceOpenForCorrectionOrders.length === 1 ? " is" : "s are"} open for correction</strong> ({remittanceOpenForCorrectionOrders.map((order) => order.id).join(", ")}). New cash below is not split onto {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "them"} - fix {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "each"} on its own.</span>
+                      <button
+                        className="!min-h-0 shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-transparent dark:text-amber-200"
+                        onClick={() => { setRemittanceSingleSearch(""); setRemittanceSingleSelectedId(null); setRemittanceModalMode("single"); }}
+                      >
+                        Fix {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "them"}
+                      </button>
+                    </p>
+                  )}
                   {/* These totals come from the server, not from the order we
                       just saved locally, so for one round-trip they still read
                       pre-save. Saying so - and holding the save - is the whole
