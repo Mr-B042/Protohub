@@ -20842,6 +20842,16 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // person wants: it goes to the top, above newer orders whose phone or name
   // merely contains the same digits (Bright, 4 Dec 2026).
   const orderSearchExactId = orderSearch.trim().replace(/^#\s*/, "").toLowerCase();
+  // A typed phone number finds the order by its phone OR WhatsApp number, however
+  // either was saved: "0803 123 4567", "+2348031234567" and "8031234567" are one
+  // number (Bright, 4 Dec 2026).
+  const orderPhoneSearchKey = (value?: string | null) => {
+    const digits = (value ?? "").replace(/\D/g, "");
+    return digits.replace(/^234(?=\d{10}$)/, "").replace(/^0(?=\d{10}$)/, "");
+  };
+  const orderSearchPhoneKey = /^[\d\s+()-]+$/.test(orderSearch.trim())
+    ? orderPhoneSearchKey(orderSearch).replace(/^(?:234|0)(?=\d{3})/, "")
+    : "";
   const filteredOrderRows = periodOrders.filter((order) => {
     const status = order.status ?? "New";
     const source = order.source ?? orderSourceFromUtm(order.utmSource);
@@ -20868,12 +20878,15 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const matchesSearch =
       !search ||
       (orderSearchExactId !== "" && order.id.toLowerCase() === orderSearchExactId) ||
+      (!isMarketerOrderView && orderSearchPhoneKey.length >= 3 &&
+        (orderPhoneSearchKey(order.phone).includes(orderSearchPhoneKey) || orderPhoneSearchKey(order.whatsapp).includes(orderSearchPhoneKey))) ||
       (isMarketerOrderView
         ? marketerSearchText
         : [
             order.id,
             order.customer,
             order.phone,
+            order.whatsapp,
             order.productName,
             order.packageName,
             ...(order.crossSellLines ?? []).flatMap((line) => [
@@ -79660,7 +79673,7 @@ ${waybillLineItems(w).length > 1
                       className="w-full pl-9 pr-4 h-9 border border-gray-200 rounded-lg text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-[#1F8FE0] focus:bg-white transition-colors"
                       value={orderSearch}
                       onCommit={(value) => setOrderSearch(value)}
-                      placeholder={isMarketerOrderView ? "Order #, product, campaign, city…" : "Order #, name, phone, product, add-on…"}
+                      placeholder={isMarketerOrderView ? "Order #, product, campaign, city…" : "Order #, name, phone, WhatsApp, product…"}
                     />
                   </label>
                   <select className="!min-h-0 w-full sm:w-auto h-9 px-3 border border-gray-200 rounded-lg bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#1F8FE0]" aria-label="Order status" value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
