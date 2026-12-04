@@ -130,6 +130,7 @@ import {
   ReceiptText,
   User,
   Lock,
+  LockOpen,
   ArrowDown,
   ArrowUp,
   Tag,
@@ -112097,17 +112098,63 @@ ${waybillLineItems(w).length > 1
                   })()}
 
                   {remittanceModalMode === "batch" && (<>
-                  {remittanceOpenForCorrectionOrders.length > 0 && (
-                    <p className="m-0 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
-                      <span className="flex-1"><strong>{remittanceOpenForCorrectionOrders.length} paid order{remittanceOpenForCorrectionOrders.length === 1 ? " is" : "s are"} open for correction</strong> ({remittanceOpenForCorrectionOrders.map((order) => order.id).join(", ")}). New cash below is not split onto {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "them"} - fix {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "each"} on its own.</span>
-                      <button
-                        className="!min-h-0 shrink-0 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-transparent dark:text-amber-200"
-                        onClick={() => { setRemittanceSingleSearch(""); setRemittanceSingleSelectedId(null); setRemittanceModalMode("single"); }}
-                      >
-                        Fix {remittanceOpenForCorrectionOrders.length === 1 ? "it" : "them"}
-                      </button>
-                    </p>
-                  )}
+                  {remittanceOpenForCorrectionOrders.length > 0 && (() => {
+                    const openCount = remittanceOpenForCorrectionOrders.length;
+                    const openCurrency = remittanceRowCurrency(remittanceBatchTargetRow);
+                    const openRecorded = remittanceOpenForCorrectionOrders.reduce((sum, order) => sum + orderAmountRemitted(order), 0);
+                    const goFix = (order?: TrackedOrder) => {
+                      setRemittanceSingleSearch("");
+                      setRemittanceModalMode("single");
+                      if (order) selectRemittanceOrderInline(order); else setRemittanceSingleSelectedId(null);
+                    };
+                    // Made to be impossible to miss (Bright, 4 Dec 2026): the
+                    // Owner unlocked these, so the Admin's job is right here -
+                    // one card per order, each with its own Correct button.
+                    return (
+                      <section className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-orange-50/60 shadow-sm dark:border-amber-900/50 dark:from-amber-950/30 dark:via-[#0f1822] dark:to-[#0f1822]">
+                        <span className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-amber-400 to-orange-500" aria-hidden="true" />
+                        <div className="flex flex-col gap-4 py-4 pl-6 pr-4 sm:flex-row sm:items-center">
+                          <span className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-4 ring-amber-50 dark:bg-amber-900/40 dark:text-amber-300 dark:ring-amber-950/40">
+                            <LockOpen className="h-6 w-6" />
+                            <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[11px] font-bold text-white ring-2 ring-white dark:ring-[#0f1822]">{openCount}</span>
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="m-0 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Unlocked by the Owner</p>
+                            <h3 className="m-0 mt-0.5 text-base font-bold leading-snug text-gray-900 dark:text-slate-50">
+                              {openCount} paid order{openCount === 1 ? " needs" : "s need"} correcting
+                            </h3>
+                            <p className="m-0 mt-1 text-xs leading-relaxed text-gray-600 dark:text-slate-400">
+                              {formatProductMoney(openRecorded, openCurrency)} is recorded on {openCount === 1 ? "it" : "them"}. Fix {openCount === 1 ? "it" : "each one"} on its own - cash you enter below is not split onto {openCount === 1 ? "it" : "them"}.
+                            </p>
+                          </div>
+                          <button
+                            className="!min-h-0 inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-orange-500/30"
+                            onClick={() => goFix(openCount === 1 ? remittanceOpenForCorrectionOrders[0] : undefined)}
+                          >
+                            Fix {openCount === 1 ? "it" : "them"} now <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 border-t border-amber-100 bg-white/60 py-3 pl-6 pr-4 sm:grid-cols-2 dark:border-amber-900/40 dark:bg-transparent">
+                          {remittanceOpenForCorrectionOrders.map((order) => (
+                            <button
+                              key={order.id}
+                              className="!min-h-0 group flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left transition-all hover:border-amber-300 hover:shadow-sm dark:border-slate-700 dark:bg-[#0f1822] dark:hover:border-amber-700"
+                              onClick={() => goFix(order)}
+                            >
+                              <span className="flex h-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 px-2.5 text-xs font-bold tabular-nums text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">#{order.id}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-bold text-gray-900 dark:text-slate-100">{order.customer}</span>
+                                <span className="block truncate text-[11px] text-gray-500 dark:text-slate-400">{formatProductMoney(orderAmountRemitted(order), order.currency)} recorded{order.deliveredDate ? ` · ${displayDateFromKey(order.deliveredDate)}` : ""}</span>
+                              </span>
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-amber-700 transition-colors group-hover:bg-amber-50 dark:text-amber-300 dark:group-hover:bg-amber-950/40">
+                                <Pencil className="h-3.5 w-3.5" /> Correct
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })()}
                   {/* These totals come from the server, not from the order we
                       just saved locally, so for one round-trip they still read
                       pre-save. Saying so - and holding the save - is the whole
