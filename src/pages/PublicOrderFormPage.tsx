@@ -5,6 +5,7 @@ import { makeCartId } from "../lib/cart-id";
 import { itemCountLabel } from "../lib/item-count-label";
 import { DIAL_CODE, META_COUNTRY, ZAMBIA_KNOWN_AREAS, ZAMBIA_PROVINCES, ZAMBIA_TOWNS, formCountryOf, metaPhoneDigits, phonePlaceholderFor, phoneProblemFor, zambiaAddressExample, zambiaAreaSuggestions, type FormCountry } from "../lib/country-form";
 import { vagueAddressReason } from "../lib/nigeria";
+import { customerNameIssue, customerNameProblem, CUSTOMER_NAME_BLOCK_REASONS } from "../lib/customer-name";
 import { addressExampleFor, areaSuggestions, KNOWN_AREA_NAMES, STATE_AREAS } from "../lib/ng-areas";
 import { announceLandingPreviewLocked, insideLandingPreview } from "../lib/landing-preview";
 import type { ProductCurrencyCode } from "../types";
@@ -1301,10 +1302,6 @@ function buildPublicFormHiddenContext(params: URLSearchParams | null): PublicFor
   return context;
 }
 
-/** An email typed in the name box (order 6160, 16 Nov 2026): the name is what the rider and rep call the customer. */
-function nameProblem(name: string): string | null {
-  return name.includes("@") ? "Please type your name here, not your email." : null;
-}
 
 export default function PublicOrderFormPage() {
   const hash = typeof window === "undefined" ? "" : window.location.hash;
@@ -1785,7 +1782,7 @@ export default function PublicOrderFormPage() {
     const whatsappDigits = sanitizePhoneDigitsInput(orderFormWhatsapp);
     const nextErrors: Partial<Record<PublicOrderFieldKey, string>> = {};
     if (!orderFormName.trim()) nextErrors.name = "Customer name is required.";
-    else if (nameProblem(orderFormName)) nextErrors.name = nameProblem(orderFormName)!;
+    else if (customerNameProblem(orderFormName, orderFormAddress)) nextErrors.name = customerNameProblem(orderFormName, orderFormAddress)!;
     if (!orderFormPhone.trim()) {
       nextErrors.phone = "Phone number is required.";
     } else if (phoneProblemFor(formCountry, orderFormPhone)) {
@@ -3392,7 +3389,10 @@ export default function PublicOrderFormPage() {
       switch (firstInvalidField) {
         case "name":
           // Same event type for both (a new type needs a DB migration); the message tells them apart.
-          trackSubmitBlocked("submit_blocked_missing_name", orderFormName.trim() ? "Name was an email address." : "Customer name is required.");
+          trackSubmitBlocked("submit_blocked_missing_name", (() => {
+            const issue = customerNameIssue(orderFormName, orderFormAddress);
+            return issue ? CUSTOMER_NAME_BLOCK_REASONS[issue] : "Customer name is required.";
+          })());
           break;
         case "phone":
           trackSubmitBlocked(
@@ -4779,7 +4779,7 @@ export default function PublicOrderFormPage() {
                       clearFieldError("name");
                     }}
                     onBlur={() => {
-                      const problem = nameProblem(orderFormName);
+                      const problem = customerNameProblem(orderFormName, orderFormAddress);
                       if (problem) setFieldErrors((current) => ({ ...current, name: problem }));
                     }}
                     placeholder="Your Name *"

@@ -104,3 +104,29 @@ test("every state has its own address example, and it is not another state's", (
   // The example itself must pass the vague-address check.
   for (const [state, example] of Object.entries(STATE_ADDRESS_EXAMPLE)) assert.equal(vagueAddressReason(example, "", state), null, state);
 });
+
+const { customerNameIssue } = await load("../src/lib/customer-name.ts");
+
+test("an address, phone number or email in the name box is sent back (orders 6851, 5208, 2818, 6160)", () => {
+  const cases = [
+    ["Plot 1012, cadastral zone Behind Central", "address"],
+    ["No 5 Adeola Street", "address"],
+    ["12 Allen Avenue", "address"],
+    ["Opposite First Bank, Wuse", "address"],
+    ["Ojo bus stop", "address"],
+    ["9037275155", "phone"],
+    ["Shola Olamiposi 07032022647", "phone"],
+    ["abubakaradam745@gmail.com", "email"],
+    ["Tanwa Adir0", "digits"],
+    ["Gbemisola Abikeade 2", "digits"]
+  ];
+  for (const [name, issue] of cases) assert.equal(customerNameIssue(name), issue, name);
+  // The same text as the address box, even without an address word.
+  assert.equal(customerNameIssue("Ikenegbu Owerri", "ikenegbu, owerri"), "address");
+});
+
+test("real names pass", () => {
+  for (const name of ["Agha Maryjane Ujunwa", "Uloaku Emma-Ukaegbu", "Oluwafemi Ojo", "Delight Ogbonna", "Mrs. Chioma O.", "Abubakar Adam", "Esther", "Nnamdi Kanu-Okafor", "Blessing Offor", "Joyce Houseman", "𝑪𝒉𝒊𝒏𝒆𝒅𝒖 𝑶𝒌𝒐𝒓𝒐", ""]) {
+    assert.equal(customerNameIssue(name, "Plot 1012, Cadastral zone"), null, name);
+  }
+});
