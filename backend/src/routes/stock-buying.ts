@@ -9,6 +9,7 @@ import { isMissingTable, loadBuyPlan } from "../lib/stock-buy-data.js";
 import { checkBuy, EXTRA_REASONS } from "../lib/stock-buy-model.js";
 import { loadFund, loadFundBalance, loadWeekSplit } from "../lib/stock-fund-data.js";
 import { addDays, splitBuy, sundayOf } from "../lib/stock-fund-model.js";
+import { loadStockHealth } from "../lib/stock-health-data.js";
 
 // ── Stock Buying (Owner) ────────────────────────────────────────────────────
 // GET    /api/stock-buying/plan          Buy Plan: safe to buy per product
@@ -21,6 +22,7 @@ import { addDays, splitBuy, sundayOf } from "../lib/stock-fund-model.js";
 // PUT    /api/stock-buying/fund/setup    start the fund: account + amount in it today
 // POST   /api/stock-buying/fund/moves    "I have moved it" for one finished week
 // DELETE /api/stock-buying/fund/moves/:weekStart   undo a move ticked by mistake
+// GET    /api/stock-buying/health?month= Stock Health: month profit split, capital, months held
 //
 // Owner only, like Cash Flow: it shows what the business pays for stock.
 // Never moves stock and never writes an expense (see migration 376).
@@ -182,6 +184,17 @@ router.get("/fund", async (req, res) => {
   } catch (error: any) {
     console.error("[stock-buying fund]", error?.message ?? error);
     res.status(500).json({ error: error?.message ?? "Could not load the Stock Fund." });
+  }
+});
+
+router.get("/health", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    res.json(await loadStockHealth({ orgId: req.user!.orgId, branchId, month: typeof req.query.month === "string" ? req.query.month : null }));
+  } catch (error: any) {
+    console.error("[stock-buying health]", error?.message ?? error);
+    res.status(500).json({ error: error?.message ?? "Could not load Stock Health." });
   }
 });
 
