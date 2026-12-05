@@ -6504,6 +6504,35 @@ export type StockSoldData = {
   /** Pieces sent FROM the warehouse (restock), by dispatch day and where they went. arrived = waybill received. */
   restock?: Array<{ day: string; productId: string; state: string; agentId: string; pieces: number; arrived: boolean }>;
 };
+// ── Stock Buying (Owner) ─────────────────────────────────
+export type BuyStatus = "buy" | "enough" | "overstocked" | "not_selling";
+export type BuyPlanRow = {
+  productId: string; name: string; imageUrl: string | null; unitCost: number;
+  warehouse: number; inHubs: number; onTheWay: number; onTheWayFromSupplier: number; monthlyPieces: number[];
+  soldPerMonth: number; need: number; alreadyHave: number; safeToBuy: number; cost: number; monthsHeld: number | null; status: BuyStatus;
+};
+export type BuySettings = { monthsToAverage: number; monthsToCover: number; overstockMonths: number };
+export type BuyPlanData = {
+  today: string; months: string[]; settings: BuySettings & { saved: boolean; ready: boolean }; ready: boolean; missingCost: string[];
+  rows: BuyPlanRow[];
+  totals: { safeToBuyCost: number; piecesHeld: number; heldAtCost: number; productsToBuy: number; products: number; overstocked: number };
+};
+export type ExtraReason = "bulk_discount" | "launch_push" | "supplier_running_out" | "other";
+export type StockBuy = {
+  id: string; productId: string; productName: string; supplier: string; pieces: number; costPerPiece: number; totalCost: number;
+  boughtOn: string; status: "on_the_way" | "received"; receivedOn: string | null; safeToBuy: number; extraPieces: number;
+  extraReason: ExtraReason | null; extraNote: string | null; createdByName: string; createdAt: string;
+};
+export const stockBuyingApi = {
+  plan: () => get<BuyPlanData>("/api/stock-buying/plan"),
+  buys: () => get<{ buys: StockBuy[]; ready: boolean }>("/api/stock-buying/buys"),
+  record: (body: { productId: string; supplier: string; pieces: number; costPerPiece: number; boughtOn: string; arrived?: boolean; extraReason?: ExtraReason | null; extraNote?: string | null }) =>
+    post<{ buy: StockBuy }>("/api/stock-buying/buys", body),
+  setArrived: (id: string, arrived: boolean) => patch<{ buy: StockBuy }>(`/api/stock-buying/buys/${encodeURIComponent(id)}`, { arrived }),
+  remove: (id: string) => del<{ ok: boolean }>(`/api/stock-buying/buys/${encodeURIComponent(id)}`),
+  saveSettings: (body: BuySettings) => put<{ ok: boolean }>("/api/stock-buying/settings", body)
+};
+
 export const stockIntelApi = {
   sold: (args: { start: string; end: string; productId?: string | null }) =>
     get<StockSoldData>(`/api/stock-intel/sold?start=${args.start}&end=${args.end}${args.productId ? `&productId=${encodeURIComponent(args.productId)}` : ""}`),

@@ -43,7 +43,7 @@ import {
   ShieldAlert,
   Rocket,
   Send,
-  Mail, MessagesSquare } from "lucide-react";
+  Mail, MessagesSquare, PackagePlus } from "lucide-react";
 
 export const navItems = [
   // Our Store (Bright, 9 Nov 2026): first, gold, for every role.
@@ -84,6 +84,7 @@ export const navItems = [
   { label: "Payroll", icon: Banknote },
   { label: "Expenses", icon: CreditCard },
   { label: "Finance & Accounting", icon: WalletCards },
+  { label: "Stock Buying", icon: PackagePlus },
   { label: "Product Trend", icon: TrendingUp },
   // Product Launch (1 Nov 2026): Owner-only Silent Test / Soft Launch controls.
   { label: "Product Launch", icon: Rocket },
