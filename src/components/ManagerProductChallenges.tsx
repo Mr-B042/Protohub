@@ -176,6 +176,14 @@ type Props = {
   onOpenBonusRules: () => void;
   onMarkIncentivePaid?: (challengeId: string, lines: IncentiveLine[]) => Promise<void>;
   onUndoIncentivePaid?: (challengeId: string, line: IncentiveLine) => Promise<void>;
+  /**
+   * Show a show/hide toggle in the header. Given a storage key, each person's
+   * choice is remembered on this device; until they choose, defaultCollapsed
+   * decides (the Owner starts collapsed - Bright, 5 Dec 2026).
+   */
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
+  collapseStorageKey?: string;
 };
 
 const fieldControlClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm font-bold text-gray-900 outline-none transition focus:border-violet-400 focus:ring-2 focus:ring-violet-100";
@@ -655,9 +663,32 @@ export function ManagerProductChallenges({
   onSaveAllocations,
   onOpenBonusRules,
   onMarkIncentivePaid,
-  onUndoIncentivePaid
+  onUndoIncentivePaid,
+  collapsible = false,
+  defaultCollapsed = false,
+  collapseStorageKey
 }: Props) {
   const canEdit = role === "Owner";
+  const [collapsedChoice, setCollapsedChoice] = useState<boolean | null>(() => {
+    if (!collapsible || !collapseStorageKey || typeof window === "undefined") return null;
+    const saved = window.localStorage.getItem(collapseStorageKey);
+    return saved === "1" ? true : saved === "0" ? false : null;
+  });
+  useEffect(() => {
+    if (!collapsible || !collapseStorageKey) return;
+    try {
+      const saved = window.localStorage.getItem(collapseStorageKey);
+      setCollapsedChoice(saved === "1" ? true : saved === "0" ? false : null);
+    } catch { /* storage blocked: keep the default */ }
+  }, [collapsible, collapseStorageKey]);
+  const collapsed = collapsible && (collapsedChoice ?? defaultCollapsed);
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsedChoice(next);
+    if (collapseStorageKey && typeof window !== "undefined") {
+      try { window.localStorage.setItem(collapseStorageKey, next ? "1" : "0"); } catch { /* private mode: the choice lasts this visit */ }
+    }
+  };
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"Challenges" | "Bonus Rules">("Challenges");
   const [editingId, setEditingId] = useState<string | undefined>();
@@ -1025,18 +1056,38 @@ export function ManagerProductChallenges({
   return (
     <>
       <section className="manager-product-challenges overflow-hidden rounded-lg border border-indigo-200 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/70 shadow-sm" aria-label="Product challenges">
-        <header className="flex flex-col gap-3 border-b border-indigo-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <header className={`flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 ${collapsed ? "" : "border-b border-indigo-100"}`}>
           <div className="flex items-start gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-rose-600 shadow-sm"><Target className="h-5 w-5" /></span>
             <div>
               <p className="text-[10px] font-black uppercase tracking-[0.16em] text-indigo-600">Product challenges</p>
-              <p className="mt-1 text-sm font-medium text-gray-500">Complete weekly milestones to earn the full monthly reward. Each successful milestone is earned independently.</p>
+              <p className="mt-1 text-sm font-medium text-gray-500">
+                {collapsed
+                  ? [
+                      `${currentChallenges.length} this month`,
+                      payoutsDue.length > 0 ? `${payoutsDue.length} incentive${payoutsDue.length === 1 ? "" : "s"} to pay` : null,
+                      `${pastChallenges.length} in history`
+                    ].filter(Boolean).join(" · ")
+                  : "Complete weekly milestones to earn the full monthly reward. Each successful milestone is earned independently."}
+              </p>
             </div>
           </div>
-          {canEdit && <button type="button" className="!min-h-0 inline-flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-violet-200" onClick={openNew}><Plus className="h-4 w-4" /> Add Challenge</button>}
+          <div className="flex items-center gap-2">
+            {canEdit && !collapsed && <button type="button" className="!min-h-0 inline-flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-violet-200" onClick={openNew}><Plus className="h-4 w-4" /> Add Challenge</button>}
+            {collapsible && (
+              <button
+                type="button"
+                className="!min-h-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-2.5 text-sm font-black text-indigo-700 transition-colors hover:bg-indigo-50"
+                onClick={toggleCollapsed}
+                aria-expanded={!collapsed}
+              >
+                {collapsed ? "Show" : "Hide"} <ChevronDown className={`h-4 w-4 transition-transform ${collapsed ? "" : "rotate-180"}`} />
+              </button>
+            )}
+          </div>
         </header>
 
-        <div className="space-y-4 p-3 sm:p-4">
+        {!collapsed && <div className="space-y-4 p-3 sm:p-4">
           {loading ? (
             <LoadingState label="Loading product challenges" />
           ) : error ? (
@@ -1135,7 +1186,7 @@ export function ManagerProductChallenges({
               )}
             </>
           )}
-        </div>
+        </div>}
       </section>
       {drawer}
       {showAllProducts && typeof document !== "undefined" && createPortal(<div className="fixed inset-0 z-[125] flex justify-end bg-slate-950/30" onMouseDown={(event) => { if (event.currentTarget === event.target) setShowAllProducts(false); }}><aside className="h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl"><div className="flex items-center justify-between"><div><h2 className="text-lg font-black text-gray-900">All product challenges</h2><p className="text-xs text-gray-500">Prioritized by attention needed.</p></div><button type="button" className="!min-h-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100" onClick={() => setShowAllProducts(false)}><X className="h-5 w-5" /></button></div><div className="mt-5 space-y-3">{orderedChallenges.map((challenge, index) => <ChallengeSelector key={challenge.id} challenge={challenge} product={productMap.get(challenge.productId)} selected={selectedChallengeId === challenge.id} onClick={() => { setSelectedChallengeId(challenge.id); setShowAllProducts(false); }} accent={CARD_ACCENTS[index % CARD_ACCENTS.length]} />)}</div></aside></div>, document.body)}

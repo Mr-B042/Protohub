@@ -21166,6 +21166,28 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
     return { upsell, cross };
   })();
+  // Owner sees the Upsells & cross-sells panel collapsed until they open it;
+  // Admin and Manager get the same toggle but start open (Bright, 5 Dec 2026).
+  // Each person's choice is kept on this device. Sales reps always see it.
+  const orderUpsellPanelKey = `protohub:panel:orders-upsell:${authUser?.id ?? "me"}`;
+  const [orderUpsellPanelChoice, setOrderUpsellPanelChoice] = useState<boolean | null>(() => {
+    if (typeof window === "undefined") return null;
+    const saved = window.localStorage.getItem(orderUpsellPanelKey);
+    return saved === "1" ? true : saved === "0" ? false : null;
+  });
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(orderUpsellPanelKey);
+      setOrderUpsellPanelChoice(saved === "1" ? true : saved === "0" ? false : null);
+    } catch { /* storage blocked: keep the role default */ }
+  }, [orderUpsellPanelKey]);
+  const orderUpsellPanelCollapsible = currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager";
+  const orderUpsellPanelCollapsed = orderUpsellPanelCollapsible && (orderUpsellPanelChoice ?? currentRole === "Owner");
+  const toggleOrderUpsellPanel = () => {
+    const next = !orderUpsellPanelCollapsed;
+    setOrderUpsellPanelChoice(next);
+    try { window.localStorage.setItem(orderUpsellPanelKey, next ? "1" : "0"); } catch { /* private mode: lasts this visit */ }
+  };
   const orderWorkspaceMetricCards = orderWorkspacePage === "Follow-up Queue"
     ? [
         { label: "Queue Total", value: pfOrders.length, sub: "orders needing follow-up", icon: Headphones, color: "bg-orange-50 text-orange-500 dark:bg-orange-500/12 dark:text-orange-300" },
@@ -79737,15 +79759,30 @@ ${waybillLineItems(w).length > 1
                 );
                 return (
                   <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#0c1722]" aria-label="Upsells and cross-sells">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4 dark:border-slate-800">
+                    <div className={`flex flex-wrap items-center justify-between gap-2 px-5 py-4 ${orderUpsellPanelCollapsed ? "" : "border-b border-gray-100 dark:border-slate-800"}`}>
                       <div className="flex items-center gap-3">
                         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-100 to-fuchsia-100 text-fuchsia-700 dark:from-sky-500/20 dark:to-fuchsia-500/20 dark:text-fuchsia-300"><TrendingUp className="h-5 w-5" /></span>
                         <div>
                           <h2 className="m-0 text-base font-bold text-gray-900 dark:text-slate-100">Upsells &amp; cross-sells</h2>
-                          <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">On the {m.placed.toLocaleString()} order{m.placed === 1 ? "" : "s"} above · same period and filters · only delivered ones pay a bonus</p>
+                          <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">
+                            {orderUpsellPanelCollapsed
+                              ? `${m.upsell.count} upsell${m.upsell.count === 1 ? "" : "s"} (${m.upsellRate}%) · ${m.cross.items} cross-sell item${m.cross.items === 1 ? "" : "s"} (${m.crossRate}%) · on ${m.placed.toLocaleString()} order${m.placed === 1 ? "" : "s"}`
+                              : <>On the {m.placed.toLocaleString()} order{m.placed === 1 ? "" : "s"} above · same period and filters · only delivered ones pay a bonus</>}
+                          </p>
                         </div>
                       </div>
+                      {orderUpsellPanelCollapsible && (
+                        <button
+                          type="button"
+                          className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-slate-700 dark:bg-transparent dark:text-slate-200 dark:hover:bg-slate-800"
+                          onClick={toggleOrderUpsellPanel}
+                          aria-expanded={!orderUpsellPanelCollapsed}
+                        >
+                          {orderUpsellPanelCollapsed ? "Show" : "Hide"} <ChevronDown className={`h-4 w-4 transition-transform ${orderUpsellPanelCollapsed ? "" : "rotate-180"}`} />
+                        </button>
+                      )}
                     </div>
+                    {!orderUpsellPanelCollapsed && (<>
                     <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-2">
                       <article className="rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50/70 to-white p-4 dark:border-sky-400/25 dark:from-sky-500/10 dark:to-transparent">
                         <div className="flex items-center gap-2 text-sm font-bold text-sky-900 dark:text-sky-200"><TrendingUp className="h-4 w-4" /> Upsells</div>
@@ -79808,6 +79845,7 @@ ${waybillLineItems(w).length > 1
                         </div>
                       </div>
                     )}
+                    </>)}
                   </section>
                 );
               })()}
@@ -80622,6 +80660,9 @@ ${waybillLineItems(w).length > 1
             onMarkIncentivePaid={markChallengeIncentivePaid}
             onUndoIncentivePaid={undoChallengeIncentivePaid}
                   onOpenBonusRules={() => setManagerDashboardTab("Bonus")}
+                  collapsible
+                  defaultCollapsed={currentRole === "Owner"}
+                  collapseStorageKey={`protohub:panel:product-challenges:${authUser?.id ?? "me"}`}
                 />
 
                 {managerProductFilterKeys.size > 0 && (() => {
