@@ -8403,9 +8403,10 @@ html.dark,
   background: #f4f6f9;
 }
 
+/* Solid, not 94% see-through: the cards scrolling under the band showed
+   through the title (Bright, 5 Dec 2026). */
 .dashboard-sticky {
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(8px);
+  background: #ffffff;
 }
 
 .dark .dashboard-ground {
@@ -8413,7 +8414,7 @@ html.dark,
 }
 
 .dark .dashboard-sticky {
-  background: rgba(4, 12, 20, 0.94);
+  background: rgb(4, 12, 20);
   border-bottom-color: hsl(var(--border));
 }
 

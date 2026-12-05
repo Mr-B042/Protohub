@@ -78018,7 +78018,12 @@ ${waybillLineItems(w).length > 1
           )}
           {activePage === "Dashboard" ? (
             <>
-              <div className="dashboard-sticky lg:sticky lg:top-[5.5rem] lg:z-20 -mx-4 px-4 lg:-mx-8 lg:px-8 pt-1 pb-4 flex flex-col gap-4 bg-white border-b border-gray-100">
+              {/* Pinned flush under the fixed top bar (h-14; 2.25rem lower while
+                  viewing as someone, when the top bar sits under the banner).
+                  It used top-[5.5rem] - the page's top PADDING, not the bar's
+                  height - which left a 32px strip the cards scrolled through
+                  above the band (Bright, 5 Dec 2026). */}
+              <div className={`dashboard-sticky lg:sticky ${isSpying ? "lg:top-[5.75rem]" : "lg:top-14"} lg:z-20 -mx-4 px-4 lg:-mx-8 lg:px-8 pt-4 pb-4 flex flex-col gap-4 bg-white border-b border-gray-100`}>
                 <header className="dashboard-hero flex flex-col gap-1">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
