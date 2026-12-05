@@ -6521,7 +6521,20 @@ export type ExtraReason = "bulk_discount" | "launch_push" | "supplier_running_ou
 export type StockBuy = {
   id: string; productId: string; productName: string; supplier: string; pieces: number; costPerPiece: number; totalCost: number;
   boughtOn: string; status: "on_the_way" | "received"; receivedOn: string | null; safeToBuy: number; extraPieces: number;
-  extraReason: ExtraReason | null; extraNote: string | null; createdByName: string; createdAt: string;
+  extraReason: ExtraReason | null; extraNote: string | null; fundPaid: number; profitPaid: number; createdByName: string; createdAt: string;
+};
+export type FundHistoryRow = { date: string; kind: "opening" | "move" | "buy" | "profit"; label: string; moneyIn: number; moneyOut: number; balance: number; fromProfit: number };
+export type StockFundData = {
+  today: string; ready: boolean;
+  setup: { bankAccountId: string | null; bankAccountLabel: string; openingAmount: number; startedOn: string; updatedByName: string | null } | null;
+  balance: number; history: FundHistoryRow[];
+  week: {
+    weekStart: string; weekEnd: string; finished: boolean; cashIn: number; stockMoney: number; runningCosts: number; profit: number;
+    payments: number; paymentsMissingCost: number; safeToTake: number; locked: boolean;
+    move: { weekStart: string; amount: number; expectedAmount: number; movedOn: string; createdByName: string } | null;
+  };
+  weeks: Array<{ weekStart: string; moved: boolean; current: boolean }>;
+  accounts: Array<{ id: string; label: string }>;
 };
 export const stockBuyingApi = {
   plan: () => get<BuyPlanData>("/api/stock-buying/plan"),
@@ -6530,7 +6543,11 @@ export const stockBuyingApi = {
     post<{ buy: StockBuy }>("/api/stock-buying/buys", body),
   setArrived: (id: string, arrived: boolean) => patch<{ buy: StockBuy }>(`/api/stock-buying/buys/${encodeURIComponent(id)}`, { arrived }),
   remove: (id: string) => del<{ ok: boolean }>(`/api/stock-buying/buys/${encodeURIComponent(id)}`),
-  saveSettings: (body: BuySettings) => put<{ ok: boolean }>("/api/stock-buying/settings", body)
+  saveSettings: (body: BuySettings) => put<{ ok: boolean }>("/api/stock-buying/settings", body),
+  fund: (week?: string | null) => get<StockFundData>(`/api/stock-buying/fund${week ? `?week=${week}` : ""}`),
+  setupFund: (body: { bankAccountId: string | null; openingAmount: number; startedOn: string }) => put<{ ok: boolean }>("/api/stock-buying/fund/setup", body),
+  markMoved: (body: { weekStart: string; amount: number; note?: string | null }) => post<{ ok: boolean }>("/api/stock-buying/fund/moves", body),
+  undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`)
 };
 
 export const stockIntelApi = {

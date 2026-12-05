@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Box, CalendarDays, X } from "lucide-react";
+import { AlertTriangle, Box, CalendarDays, Layers, X } from "lucide-react";
 import { stockBuyingApi, type BuyPlanRow, type ExtraReason } from "../../lib/api";
 import { currencySymbol, money } from "../../lib/money-privacy";
 
@@ -44,6 +44,13 @@ export function RecordBuyModal({ rows, initialProductId, onClose, onSaved }: {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Stock Fund (Part 2): the buy is paid from the fund first, the rest from profit.
+  const [fund, setFund] = useState<{ balance: number; startedOn: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    stockBuyingApi.fund().then((f) => { if (alive && f.ready && f.setup) setFund({ balance: f.balance, startedOn: f.setup.startedOn }); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
 
   const pieces = Math.round(parseNumber(piecesText));
   const costPerPiece = parseNumber(costText);
@@ -131,6 +138,22 @@ export function RecordBuyModal({ rows, initialProductId, onClose, onSaved }: {
               Yes, it is in the warehouse (otherwise it counts as on the way)
             </label>
           </div>
+
+          {fund && total > 0 && boughtOn >= fund.startedOn && (() => {
+            const fromFund = Math.min(total, Math.max(0, fund.balance));
+            const fromProfit = total - fromFund;
+            return fromProfit > 0 ? (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">
+                <Layers className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>Stock Fund has <b>{money(Math.max(0, fund.balance))}</b>. <b>{money(fromProfit)}</b> of this buy will come from profit.</span>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+                <Layers className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>Paid from Stock Fund: <b>{money(fromFund)}</b>. The fund will have {money(fund.balance - fromFund)} left.</span>
+              </div>
+            );
+          })()}
 
           {row && extra > 0 && (
             <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
