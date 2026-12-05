@@ -3,13 +3,14 @@ import { AlertTriangle, Boxes, Crosshair, Search, Settings2, ShoppingCart, Trash
 import { stockBuyingApi, type BuyPlanData, type BuyPlanRow, type BuyStatus, type StockBuy } from "../../lib/api";
 import { money, shortMoney } from "../../lib/money-privacy";
 import { EXTRA_REASON_LABEL, RecordBuyModal } from "./RecordBuyModal";
+import { StockFundTab } from "./StockFundTab";
 
 // Stock Buying (Bright, 5 Dec 2026, designs 1a + 1b). Part 1: buy only what
 // you will sell. Need − what you already have = what to buy.
 // Owner only (it shows what the business pays for stock). Stock Fund and
 // Stock Health come in later parts.
 
-type Tab = "plan" | "buys";
+type Tab = "plan" | "buys" | "fund";
 const pcs = (n: number) => n.toLocaleString("en-NG");
 const monthLabel = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-NG", { month: "short", year: "numeric" });
 const dayLabel = (key: string | null) => (key ? new Date(`${key}T12:00:00Z`).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -84,9 +85,9 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
       </div>
 
       <div className="inline-flex overflow-hidden rounded-xl border border-gray-200 bg-white">
-        {([["plan", "Buy Plan"], ["buys", "Stock Buys"]] as Array<[Tab, string]>).map(([key, text]) => (
+        {([["plan", "Buy Plan"], ["buys", "Stock Buys"], ["fund", "Stock Fund"]] as Array<[Tab, string]>).map(([key, text]) => (
           <button key={key} type="button" onClick={() => setTab(key)}
-            className={`px-6 py-2.5 text-sm font-semibold ${tab === key ? "bg-[#1F8FE0] text-white" : "text-gray-700 hover:bg-gray-50"} ${key === "buys" ? "border-l border-gray-200" : ""}`}>
+            className={`px-6 py-2.5 text-sm font-semibold ${tab === key ? "bg-[#1F8FE0] text-white" : "text-gray-700 hover:bg-gray-50"} ${key !== "plan" ? "border-l border-gray-200" : ""}`}>
             {text}{key === "buys" && onTheWay.length > 0 ? ` · ${onTheWay.length} on the way` : ""}
           </button>
         ))}
@@ -219,7 +220,7 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
                   <tr>
                     <th className="px-3 py-3">Date</th><th className="px-3 py-3">Product</th><th className="px-3 py-3">Supplier</th>
                     <th className="px-3 py-3">Pieces</th><th className="px-3 py-3">Cost per piece</th><th className="px-3 py-3">Total</th>
-                    <th className="px-3 py-3">Safe then</th><th className="px-3 py-3">Above the plan</th><th className="px-3 py-3">Status</th>
+                    <th className="px-3 py-3">Paid from</th><th className="px-3 py-3">Safe then</th><th className="px-3 py-3">Above the plan</th><th className="px-3 py-3">Status</th>
                     <th className="px-3 py-3">Recorded by</th><th className="px-3 py-3"><span className="sr-only">Remove</span></th>
                   </tr>
                 </thead>
@@ -232,6 +233,11 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
                       <td className="px-3 py-3">{pcs(buy.pieces)}</td>
                       <td className="whitespace-nowrap px-3 py-3">{money(buy.costPerPiece)}</td>
                       <td className="whitespace-nowrap px-3 py-3 font-semibold">{money(buy.totalCost)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-xs">
+                        {buy.profitPaid > 0 ? (
+                          <div><span className="font-semibold text-rose-700">{money(buy.profitPaid)} from profit</span>{buy.fundPaid > 0 && <p className="text-gray-600">{money(buy.fundPaid)} from Stock Fund</p>}</div>
+                        ) : buy.fundPaid > 0 ? <span className="font-semibold text-emerald-700">Stock Fund</span> : <span className="text-gray-400">—</span>}
+                      </td>
                       <td className="px-3 py-3">{pcs(buy.safeToBuy)}</td>
                       <td className="px-3 py-3">
                         {buy.extraPieces > 0 ? (
@@ -256,7 +262,7 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
                       </td>
                     </tr>
                   ))}
-                  {(buys ?? []).length === 0 && <tr><td colSpan={11} className="px-3 py-10 text-center text-gray-500">No stock buys recorded yet. Tap "Record stock buy" when you pay a supplier.</td></tr>}
+                  {(buys ?? []).length === 0 && <tr><td colSpan={12} className="px-3 py-10 text-center text-gray-500">No stock buys recorded yet. Tap "Record stock buy" when you pay a supplier.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -266,6 +272,8 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
           </div>
         </>
       )}
+
+      {tab === "fund" && <StockFundTab onToast={onToast} />}
 
       {plan && recordFor !== undefined && (
         <RecordBuyModal rows={plan.rows} initialProductId={recordFor} onClose={() => setRecordFor(undefined)}

@@ -7,6 +7,8 @@ import { lagosTodayKey } from "../lib/salary-spread.js";
 import { REPORT_ROW_CEILING } from "../lib/query-limits.js";
 import { isMissingTable, loadBuyPlan } from "../lib/stock-buy-data.js";
 import { checkBuy, EXTRA_REASONS } from "../lib/stock-buy-model.js";
+import { loadFund, loadFundBalance, loadWeekSplit } from "../lib/stock-fund-data.js";
+import { addDays, splitBuy, sundayOf } from "../lib/stock-fund-model.js";
 
 // ── Stock Buying (Owner) ────────────────────────────────────────────────────
 // GET    /api/stock-buying/plan          Buy Plan: safe to buy per product
@@ -15,6 +17,10 @@ import { checkBuy, EXTRA_REASONS } from "../lib/stock-buy-model.js";
 // PATCH  /api/stock-buying/buys/:id      mark arrived / back to on the way
 // DELETE /api/stock-buying/buys/:id      remove a buy typed by mistake
 // PUT    /api/stock-buying/settings      months averaged / covered / overstock line
+// GET    /api/stock-buying/fund?week=    Stock Fund: balance, history, one week's cash split
+// PUT    /api/stock-buying/fund/setup    start the fund: account + amount in it today
+// POST   /api/stock-buying/fund/moves    "I have moved it" for one finished week
+// DELETE /api/stock-buying/fund/moves/:weekStart   undo a move ticked by mistake
 //
 // Owner only, like Cash Flow: it shows what the business pays for stock.
 // Never moves stock and never writes an expense (see migration 376).
@@ -38,6 +44,7 @@ const buyDto = (row: any) => ({
   receivedOn: row.received_on ? String(row.received_on) : null,
   safeToBuy: Number(row.safe_to_buy ?? 0), extraPieces: Number(row.extra_pieces ?? 0),
   extraReason: row.extra_reason ? String(row.extra_reason) : null, extraNote: row.extra_note ? String(row.extra_note) : null,
+  fundPaid: Number(row.fund_paid ?? 0), profitPaid: Number(row.profit_paid ?? 0),
   createdByName: String(row.created_by_name ?? ""), createdAt: String(row.created_at ?? "")
 });
 
@@ -99,10 +106,14 @@ router.post("/buys", async (req, res) => {
       return res.status(400).json({ error: "Type the reason for buying more, so it is on record." });
     }
     const today = lagosTodayKey();
+    // Paid from the Stock Fund first; whatever the fund can't cover is profit.
+    const fund = await loadFundBalance(req.user!.orgId, branchId);
+    const total = Math.round(body.pieces * body.costPerPiece * 100) / 100;
+    const paid = fund.setup && body.boughtOn >= fund.setup.startedOn ? splitBuy(total, fund.balance) : { fundPaid: 0, profitPaid: 0 };
     const { data, error } = await supabase.from("stock_buys").insert({
       org_id: req.user!.orgId, branch_id: branchId, product_id: body.productId, product_name: String(product.name ?? ""),
       supplier: body.supplier, pieces: body.pieces, cost_per_piece: body.costPerPiece,
-      total_cost: Math.round(body.pieces * body.costPerPiece * 100) / 100, bought_on: body.boughtOn,
+      total_cost: total, bought_on: body.boughtOn, fund_paid: paid.fundPaid, profit_paid: paid.profitPaid,
       status: body.arrived ? "received" : "on_the_way", received_on: body.arrived ? today : null,
       safe_to_buy: check.safeToBuy, extra_pieces: check.extraPieces,
       extra_reason: check.extraPieces > 0 ? body.extraReason : null,
@@ -161,5 +172,91 @@ router.put("/settings", async (req, res) => {
   if (error) return res.status(500).json({ error: `Could not save the settings: ${error.message}` });
   res.json({ ok: true });
 });
+
+// ── Stock Fund ──────────────────────────────────────────────────────────────
+router.get("/fund", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    res.json(await loadFund({ orgId: req.user!.orgId, branchId, weekStart: typeof req.query.week === "string" ? req.query.week : null }));
+  } catch (error: any) {
+    console.error("[stock-buying fund]", error?.message ?? error);
+    res.status(500).json({ error: error?.message ?? "Could not load the Stock Fund." });
+  }
+});
+
+const setupSchema = z.object({
+  bankAccountId: z.string().uuid().nullable(),
+  openingAmount: z.number().min(0, "The amount can't be below ₦0.").max(10_000_000_000),
+  startedOn: z.string().regex(DATE, "Pick the date the fund starts.")
+});
+router.put("/fund/setup", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = setupSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  if (parsed.data.startedOn > lagosTodayKey()) return res.status(400).json({ error: "The start date can't be in the future." });
+  let label = "";
+  if (parsed.data.bankAccountId) {
+    const { data: account, error } = await supabase.from("bank_accounts").select("name, bank_name, account_number_last4")
+      .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("id", parsed.data.bankAccountId).maybeSingle();
+    if (error) return res.status(500).json({ error: `Could not check the bank account: ${error.message}` });
+    if (!account) return res.status(400).json({ error: "That bank account isn't in this branch. Pick another one." });
+    label = [account.name, account.bank_name && account.bank_name !== account.name ? account.bank_name : null].filter(Boolean).join(" · ");
+  }
+  const { error } = await supabase.from("stock_fund_settings").upsert({
+    branch_id: branchId, org_id: req.user!.orgId, bank_account_id: parsed.data.bankAccountId, bank_account_label: label,
+    opening_amount: parsed.data.openingAmount, started_on: parsed.data.startedOn,
+    updated_by_name: req.user!.name ?? "", updated_at: new Date().toISOString()
+  }, { onConflict: "branch_id" });
+  if (error && isMissingTable(error)) return res.status(503).json({ error: NOT_READY });
+  if (error) return res.status(500).json({ error: `The Stock Fund was not saved: ${error.message}. Try again.` });
+  res.json({ ok: true });
+});
+
+const moveSchema = z.object({
+  weekStart: z.string().regex(DATE, "Pick the week."),
+  amount: z.number().min(0, "The amount can't be below ₦0.").max(10_000_000_000),
+  note: z.string().trim().max(300).nullable().optional()
+});
+router.post("/fund/moves", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = moveSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  const weekStart = sundayOf(parsed.data.weekStart);
+  const today = lagosTodayKey();
+  if (addDays(weekStart, 7) > today) return res.status(400).json({ error: "This week isn't over yet. Move its stock money on Sunday, when the week has closed." });
+  try {
+    const fund = await loadFundBalance(req.user!.orgId, branchId);
+    if (!fund.ready) return res.status(503).json({ error: NOT_READY });
+    if (!fund.setup) return res.status(400).json({ error: "Start the Stock Fund first: pick the Stock account and type what is in it today." });
+    // Frozen now, so a later payment or cost edit can't change what was asked for.
+    const split = await loadWeekSplit(req.user!.orgId, branchId, weekStart);
+    const { error } = await supabase.from("stock_fund_moves").insert({
+      org_id: req.user!.orgId, branch_id: branchId, week_start: weekStart,
+      expected_amount: split.stockMoney, amount: parsed.data.amount, moved_on: today,
+      note: parsed.data.note || null, created_by_name: req.user!.name ?? ""
+    });
+    if (error && /duplicate|unique/i.test(error.message)) return res.status(409).json({ error: "This week's stock money is already marked as moved. Refresh the page." });
+    if (error) throw new Error(error.message);
+    res.status(201).json({ ok: true });
+  } catch (error: any) {
+    console.error("[stock-buying move]", error?.message ?? error);
+    res.status(500).json({ error: `The move was not saved: ${error?.message ?? "unknown problem"}. Try again.` });
+  }
+});
+
+router.delete("/fund/moves/:weekStart", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  if (!DATE.test(req.params.weekStart)) return res.status(400).json({ error: "That week isn't valid." });
+  const { data, error } = await supabase.from("stock_fund_moves").delete()
+    .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("week_start", req.params.weekStart).select("id");
+  if (error) return res.status(500).json({ error: `Could not undo the move: ${error.message}` });
+  if (!data?.length) return res.status(404).json({ error: "That move was not found. Refresh the page." });
+  res.json({ ok: true });
+});
+
 
 export default router;
