@@ -6536,6 +6536,20 @@ export type StockFundData = {
   weeks: Array<{ weekStart: string; moved: boolean; current: boolean }>;
   accounts: Array<{ id: string; label: string }>;
 };
+export type HealthStatus = "overstocked" | "buy_soon" | "healthy" | "not_selling";
+export type StockHealthData = {
+  today: string; ready: boolean; month: string; months: string[];
+  settings: BuySettings;
+  profit: { profit: number; inExtraStock: number; inCash: number; cashIn: number; stockMoney: number; runningCosts: number; extraBought: number; extraStockNow: number; monthFinished: boolean };
+  capital: {
+    weekStart: string; stockValue: number; fund: number; fundStarted: boolean; withAgents: number; total: number; change: number | null;
+    weeks: Array<{ weekStart: string; stockValue: number; fund: number; withAgents: number; total: number }>;
+  };
+  products: Array<{
+    productId: string; name: string; imageUrl: string | null; held: number; soldPerMonth: number; monthsHeld: number | null;
+    status: HealthStatus; moneyTiedUp: number; extraPieces: number; extraValue: number; missingCost: boolean;
+  }>;
+};
 export const stockBuyingApi = {
   plan: () => get<BuyPlanData>("/api/stock-buying/plan"),
   buys: () => get<{ buys: StockBuy[]; ready: boolean }>("/api/stock-buying/buys"),
@@ -6547,7 +6561,8 @@ export const stockBuyingApi = {
   fund: (week?: string | null) => get<StockFundData>(`/api/stock-buying/fund${week ? `?week=${week}` : ""}`),
   setupFund: (body: { bankAccountId: string | null; openingAmount: number; startedOn: string }) => put<{ ok: boolean }>("/api/stock-buying/fund/setup", body),
   markMoved: (body: { weekStart: string; amount: number; note?: string | null }) => post<{ ok: boolean }>("/api/stock-buying/fund/moves", body),
-  undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`)
+  undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`),
+  health: (month?: string | null) => get<StockHealthData>(`/api/stock-buying/health${month ? `?month=${month}` : ""}`)
 };
 
 export const stockIntelApi = {

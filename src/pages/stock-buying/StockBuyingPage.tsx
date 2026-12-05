@@ -4,13 +4,14 @@ import { stockBuyingApi, type BuyPlanData, type BuyPlanRow, type BuyStatus, type
 import { money, shortMoney } from "../../lib/money-privacy";
 import { EXTRA_REASON_LABEL, RecordBuyModal } from "./RecordBuyModal";
 import { StockFundTab } from "./StockFundTab";
+import { StockHealthTab } from "./StockHealthTab";
 
 // Stock Buying (Bright, 5 Dec 2026, designs 1a + 1b). Part 1: buy only what
 // you will sell. Need − what you already have = what to buy.
 // Owner only (it shows what the business pays for stock). Stock Fund and
 // Stock Health come in later parts.
 
-type Tab = "plan" | "buys" | "fund";
+type Tab = "plan" | "buys" | "fund" | "health";
 const pcs = (n: number) => n.toLocaleString("en-NG");
 const monthLabel = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-NG", { month: "short", year: "numeric" });
 const dayLabel = (key: string | null) => (key ? new Date(`${key}T12:00:00Z`).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -85,7 +86,7 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
       </div>
 
       <div className="inline-flex overflow-hidden rounded-xl border border-gray-200 bg-white">
-        {([["plan", "Buy Plan"], ["buys", "Stock Buys"], ["fund", "Stock Fund"]] as Array<[Tab, string]>).map(([key, text]) => (
+        {([["plan", "Buy Plan"], ["buys", "Stock Buys"], ["fund", "Stock Fund"], ["health", "Stock Health"]] as Array<[Tab, string]>).map(([key, text]) => (
           <button key={key} type="button" onClick={() => setTab(key)}
             className={`px-6 py-2.5 text-sm font-semibold ${tab === key ? "bg-[#1F8FE0] text-white" : "text-gray-700 hover:bg-gray-50"} ${key !== "plan" ? "border-l border-gray-200" : ""}`}>
             {text}{key === "buys" && onTheWay.length > 0 ? ` · ${onTheWay.length} on the way` : ""}
@@ -274,6 +275,7 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
       )}
 
       {tab === "fund" && <StockFundTab onToast={onToast} />}
+      {tab === "health" && <StockHealthTab />}
 
       {plan && recordFor !== undefined && (
         <RecordBuyModal rows={plan.rows} initialProductId={recordFor} onClose={() => setRecordFor(undefined)}

@@ -18,16 +18,21 @@ export type FundSetup = { bankAccountId: string | null; bankAccountLabel: string
 
 export async function loadWeekSplit(orgId: string, branchId: string, weekStart: string) {
   const weekEnd = addDays(weekStart, 6);
+  return { weekStart, weekEnd, ...(await loadCashSplit(orgId, branchId, weekStart, weekEnd)) };
+}
+
+/** Cash split for any run of days, first to last (both included). Used by Stock Health for a month. */
+export async function loadCashSplit(orgId: string, branchId: string, from: string, to: string) {
   const [remits, expenses] = await Promise.all([
     fetchAllRowsOrThrow<any>(() => supabase.from("remittance_transactions")
       .select("id, order_id, delta_amount, received_at")
       .eq("org_id", orgId).eq("branch_id", branchId)
-      .gte("received_at", lagosStart(weekStart)).lt("received_at", lagosStart(addDays(weekStart, 7)))
+      .gte("received_at", lagosStart(from)).lt("received_at", lagosStart(addDays(to, 1)))
       .order("id", { ascending: true }) as any),
     fetchAllRowsOrThrow<any>(() => supabase.from("expenses")
       .select("id, category, amount")
       .eq("org_id", orgId).eq("branch_id", branchId)
-      .gte("date", weekStart).lte("date", weekEnd)
+      .gte("date", from).lte("date", to)
       .order("id", { ascending: true }) as any)
   ]);
   const orderIds = [...new Set(remits.map((r) => String(r.order_id ?? "")).filter(Boolean))];
@@ -56,7 +61,7 @@ export async function loadWeekSplit(orgId: string, branchId: string, weekStart: 
   const runningCosts = expenses
     .filter((e) => !/^stock purchases?$/i.test(String(e.category ?? "").trim()))
     .reduce((sum, e) => sum + num(e.amount), 0);
-  return { weekStart, weekEnd, ...splitWeek(payments, runningCosts) };
+  return splitWeek(payments, runningCosts);
 }
 
 export async function loadFundSetup(branchId: string): Promise<{ ready: boolean; setup: FundSetup | null }> {
