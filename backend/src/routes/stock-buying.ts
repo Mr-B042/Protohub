@@ -26,7 +26,7 @@ import { loadAutoFund } from "../lib/stock-fund-auto.js";
 // DELETE /api/stock-buying/fund/moves/:weekStart   undo a move ticked by mistake
 // GET    /api/stock-buying/fund/auto     automatic Stock Fund: stock money in − warehouse waybills out, by week
 // GET    /api/stock-buying/health?month= Stock Health: month profit split, capital, months held
-// GET    /api/stock-buying/health/product?productId=&month=  one product in detail (hubs, months, money)
+// GET    /api/stock-buying/health/product?productId=&month=&period=&window=  one product in detail (hubs, weeks, money, restock advice)
 //
 // Owner only, like Cash Flow: it shows what the business pays for stock.
 // Never moves stock and never writes an expense (see migration 376).
@@ -219,7 +219,12 @@ router.get("/health/product", async (req, res) => {
   const productId = typeof req.query.productId === "string" ? req.query.productId.trim() : "";
   if (!productId) { res.status(400).json({ error: "Pick a product." }); return; }
   try {
-    const detail = await loadStockProductDetail({ orgId: req.user!.orgId, branchId, productId, month: typeof req.query.month === "string" ? req.query.month : null });
+    const detail = await loadStockProductDetail({
+      orgId: req.user!.orgId, branchId, productId,
+      month: typeof req.query.month === "string" ? req.query.month : null,
+      period: typeof req.query.period === "string" ? req.query.period : null,
+      windowDays: typeof req.query.window === "string" ? Number(req.query.window) : null
+    });
     if (!detail) { res.status(404).json({ error: "That product isn't in this branch. Pick another one." }); return; }
     res.json(detail);
   } catch (error: any) {

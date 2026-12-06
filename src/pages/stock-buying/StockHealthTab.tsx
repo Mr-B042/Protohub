@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Banknote, BarChart3, Box, CheckCircle2, Coins, Filter, Info, Layers, MapPin, Sparkles, Truck, Users, Warehouse, X } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { stockBuyingApi, type HealthStatus, type StockHealthData, type StockProductDetail } from "../../lib/api";
+import { stockBuyingApi, type HealthStatus, type StockDetailPeriod, type StockHealthData, type StockProductDetail } from "../../lib/api";
 import { currencySymbol, isMoneyHidden, money, shortMoney } from "../../lib/money-privacy";
 
 /** ₦29.7m, like the design: one decimal, so a ₦0.6m change still shows. */
@@ -50,7 +50,6 @@ const VERDICT: Record<StockProductDetail["hubs"][number]["advice"]["verdict"], {
 const verdictLabel = (a: StockProductDetail["hubs"][number]["advice"]) =>
   a.verdict === "send" ? `Send ${pcs(a.send)} pcs` : a.verdict === "enough" ? "Don't send: enough" : a.verdict === "too_much" ? "Don't send: too much" : "Don't send: not selling";
 
-const monthShort = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-NG", { month: "short", year: "numeric" });
 
 function Tile({ icon: Icon, label, value, sub, tone = "default" }: { icon: typeof Box; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "default" | "muted" }) {
   return (
@@ -63,14 +62,25 @@ function Tile({ icon: Icon, label, value, sub, tone = "default" }: { icon: typeo
 }
 
 /** One product, every number (Bright, 6 Dec 2026: "a very detailed breakdown"). */
+const PERIODS: Array<{ key: StockDetailPeriod; label: string }> = [
+  { key: "this_week", label: "This Week" }, { key: "last_week", label: "Last Week" },
+  { key: "this_month", label: "This Month" }, { key: "last_month", label: "Last Month" }
+];
+const WINDOWS = [7, 14, 21, 28];
+const windowName = (days: number) => (days === 7 ? "1 week" : `${days / 7} weeks`);
+const dayRange = (from: string, to: string) => `${dayShort(from)} – ${dayShort(to)}`;
+
 function ProductBreakdown({ productId, month, onClose }: { productId: string; month: string; onClose: () => void }) {
   const [d, setD] = useState<StockProductDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Week by week like Stock Intelligence (Bright, 6 Dec 2026).
+  const [period, setPeriod] = useState<StockDetailPeriod>("this_week");
+  const [windowDays, setWindowDays] = useState(7);
   const load = useCallback(() => {
-    setError(null); setD(null);
-    stockBuyingApi.healthProduct(productId, month).then(setD)
+    setError(null);
+    stockBuyingApi.healthProduct(productId, { month, period, windowDays }).then(setD)
       .catch((err: Error) => setError(err.message || "Could not load this product's breakdown. Check your connection and try again."));
-  }, [productId, month]);
+  }, [productId, month, period, windowDays]);
   useEffect(() => load(), [load]);
 
   if (error) return (
@@ -84,7 +94,8 @@ function ProductBreakdown({ productId, month, onClose }: { productId: string; mo
   const st = d.stock;
   const over = d.settings.overstockMonths;
   const barMax = Math.max(3, over * 2);
-  const maxMonth = Math.max(1, ...d.monthly.map((m) => m.total));
+  const maxWeek = Math.max(1, ...d.weekly.map((w) => w.total));
+  const periodLabel = PERIODS.find((p) => p.key === d.period)?.label ?? monthName(d.month);
   const cashGross = d.monthMoney.cashIn - d.monthMoney.stockMoney;
   return (
     <div className="rounded-xl border-2 border-[#1F8FE0]/40 bg-white p-5">
@@ -105,10 +116,24 @@ function ProductBreakdown({ productId, month, onClose }: { productId: string; mo
         </button>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-gray-50/70 p-2">
+        {PERIODS.map((p) => (
+          <button key={p.key} type="button" onClick={() => setPeriod(p.key)}
+            className={`rounded-lg px-3.5 py-2 text-sm font-semibold ${period === p.key ? "border border-emerald-200 bg-emerald-50 text-emerald-800" : "text-gray-600 hover:bg-white"}`}>{p.label}</button>
+        ))}
+        <span className="ml-1 text-sm text-gray-500">{dayRange(d.periodFrom, d.periodTo)}</span>
+        <label className="ml-auto flex items-center gap-2 text-sm text-gray-600">
+          Window:
+          <select value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-900">
+            {WINDOWS.map((w) => <option key={w} value={w}>{windowName(w)}</option>)}
+          </select>
+        </label>
+      </div>
+
       <div className="mt-4 grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <Tile icon={Users} label="With agents" value={`${pcs(st.withAgents)} pcs`} sub={`${d.hubs.filter((h) => h.left > 0).length} hubs`} />
+        <Tile icon={Users} label="With agents" value={`${pcs(st.withAgents)} pcs`} sub={(() => { const n = d.hubs.filter((h) => h.left > 0).length; return `${n} hub${n === 1 ? "" : "s"}`; })()} />
         <Tile icon={Truck} label="On the way to agents" value={`${pcs(st.onTheWay)} pcs`} sub="waybills in transit" />
-        <Tile icon={BarChart3} label="Sells per month" value={`${pcs(st.soldPerMonth)} pcs`} sub={`average of last ${d.settings.monthsToAverage} months`} />
+        <Tile icon={BarChart3} label="Sells per month" value={`${pcs(st.soldPerMonth)} pcs`} sub={`about ${pcs((st.soldPerMonth * 12) / 52)} a week · last ${d.settings.monthsToAverage} months`} />
         <Tile icon={Layers} label="Months held" value={<span className={monthsColour(st.status)}>{st.monthsHeld === null ? (st.held > 0 ? "No sales" : "—") : `${st.monthsHeld} month${st.monthsHeld === 1 ? "" : "s"}`}</span>} sub={`${pcs(st.held)} pcs ÷ ${pcs(st.soldPerMonth)} a month`} />
         <Tile icon={Coins} label="Money tied up" value={money(st.moneyTiedUp)} sub={st.extraValue > 0 ? <span className="text-rose-700">{money(st.extraValue)} ({pcs(st.extraPieces)} pcs) above {over} months</span> : `nothing above ${over} months`} />
         <Tile icon={Warehouse} label="Warehouse (not counted)" value={`${pcs(st.warehouse)} pcs`} sub={money(st.warehouse * d.product.unitCost)} tone="muted" />
@@ -118,7 +143,7 @@ function ProductBreakdown({ productId, month, onClose }: { productId: string; mo
         <div className="flex flex-wrap items-center gap-2">
           <Sparkles className="h-5 w-5 text-violet-600" />
           <p className="font-bold text-gray-900">Restock advice: each agent</p>
-          <span className="text-xs text-gray-500">from the last {Math.round(d.restock.windowDays / 7)} weeks of deliveries · same rule as Stock Intelligence</span>
+          <span className="text-xs text-gray-500">from the last {windowName(d.restock.windowDays)} of deliveries · same rule as Stock Intelligence</span>
         </div>
         <p className="mt-2 text-[15px] text-gray-800">
           {d.restock.sendTotal > 0
@@ -151,32 +176,35 @@ function ProductBreakdown({ productId, month, onClose }: { productId: string; mo
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_1fr]">
         <div>
-          <p className="mb-2 text-sm font-semibold text-gray-700">Pieces delivered each month</p>
+          <p className="mb-2 text-sm font-semibold text-gray-700">Pieces delivered week by week</p>
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-600">
-              <tr><th className="px-3 py-2">Month</th><th className="px-3 py-2">Sold (main)</th><th className="px-3 py-2">Add-on</th><th className="px-3 py-2">Free gift</th><th className="px-3 py-2">Total</th><th className="px-3 py-2">Orders</th></tr>
+              <tr><th className="px-3 py-2">Week</th><th className="px-3 py-2">Sold (main)</th><th className="px-3 py-2">Add-on</th><th className="px-3 py-2">Free gift</th><th className="px-3 py-2">Total</th><th className="px-3 py-2">Orders</th></tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {d.monthly.map((m) => (
-                <tr key={m.month}>
-                  <td className="whitespace-nowrap px-3 py-2 font-semibold text-gray-800">{monthShort(m.month)}{m.soFar && <span className="ml-1 text-xs font-normal text-gray-500">(so far)</span>}</td>
-                  <td className="px-3 py-2">{pcs(m.main)}</td>
-                  <td className="px-3 py-2">{pcs(m.addOn)}</td>
-                  <td className="px-3 py-2">{pcs(m.gift)}</td>
-                  <td className="min-w-[120px] px-3 py-2">
-                    <p className="font-bold text-gray-900">{pcs(m.total)}</p>
-                    <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className="h-1.5 rounded-full bg-[#1F8FE0]" style={{ width: `${(m.total / maxMonth) * 100}%` }} /></div>
+              {[...d.weekly].reverse().map((w, i) => (
+                <tr key={w.weekStart} className={w.soFar ? "bg-emerald-50/40" : ""}>
+                  <td className="whitespace-nowrap px-3 py-2 font-semibold text-gray-800">
+                    {w.soFar ? "This week" : i === 1 ? "Last week" : dayRange(w.weekStart, w.weekEnd)}
+                    {(w.soFar || i === 1) && <span className="ml-1 text-xs font-normal text-gray-500">{dayRange(w.weekStart, w.weekEnd)}</span>}
                   </td>
-                  <td className="px-3 py-2">{pcs(m.orders)}</td>
+                  <td className="px-3 py-2">{pcs(w.main)}</td>
+                  <td className="px-3 py-2">{pcs(w.addOn)}</td>
+                  <td className="px-3 py-2">{pcs(w.gift)}</td>
+                  <td className="min-w-[120px] px-3 py-2">
+                    <p className="font-bold text-gray-900">{pcs(w.total)}</p>
+                    <div className="mt-1 h-1.5 rounded-full bg-gray-100"><div className="h-1.5 rounded-full bg-[#1F8FE0]" style={{ width: `${(w.total / maxWeek) * 100}%` }} /></div>
+                  </td>
+                  <td className="px-3 py-2">{pcs(w.orders)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-xs text-gray-500">Orders = delivered orders where this is the main product. Gifts and add-ons use stock too, so they count in sells per month.</p>
+          <p className="mt-2 text-xs text-gray-500">Orders = delivered orders where this is the main product. Weeks run Sunday to Saturday. Gifts and add-ons use stock too, so they count in sells per month.</p>
         </div>
 
         <div className="space-y-3">
-          <p className="text-sm font-semibold text-gray-700">{monthName(d.month)}{d.month === d.today.slice(0, 7) ? " so far" : ""}</p>
+          <p className="text-sm font-semibold text-gray-700">{periodLabel} <span className="font-normal text-gray-500">({dayRange(d.periodFrom, d.periodTo)})</span></p>
           <div className="rounded-xl bg-gray-50 p-3">
             <p className="text-xs font-semibold text-gray-500">Orders placed for it</p>
             <p className="text-xl font-bold text-gray-900">{pcs(d.monthMoney.ordersPlaced)}</p>

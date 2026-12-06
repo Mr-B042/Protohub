@@ -6554,15 +6554,17 @@ export type StockAutoFund = {
   start: string; today: string; balance: number; totalIn: number; totalOut: number; waybillsMissingCost: number;
   weeks: Array<{ weekStart: string; weekEnd: string; stockIn: number; stockOut: number; waybills: number; pieces: number; balance: number }>;
 };
+export type StockDetailPeriod = "this_week" | "last_week" | "this_month" | "last_month";
 export type StockProductDetail = {
-  today: string; month: string; settings: BuySettings;
+  today: string; month: string; period: StockDetailPeriod | null; periodFrom: string; periodTo: string; settings: BuySettings;
   product: { productId: string; name: string; imageUrl: string | null; unitCost: number; onOrderForm: boolean };
   stock: { withAgents: number; onTheWay: number; held: number; warehouse: number; moneyTiedUp: number; extraPieces: number; extraValue: number; monthsHeld: number | null; status: HealthStatus; soldPerMonth: number };
   plan: { need: number; alreadyHave: number; safeToBuy: number };
+  weekly: Array<{ weekStart: string; weekEnd: string; soFar: boolean; main: number; addOn: number; gift: number; total: number; orders: number }>;
   monthly: Array<{ month: string; soFar: boolean; main: number; addOn: number; gift: number; total: number; orders: number }>;
   hubs: Array<{
     locationId: string; agentName: string; hubName: string; state: string; left: number; onTheWay: number; soldPerMonth: number; monthsHeld: number | null; status: HealthStatus; value: number; extraPieces: number; extraValue: number;
-    advice: { verdict: "send" | "enough" | "too_much" | "not_selling"; send: number; weekly: number; daysLeft: number | null; deliveredLast4Weeks: number; urgency: "Critical" | "Restock Soon" | "Watch" | "Healthy" | null; reasons: string[] };
+    advice: { verdict: "send" | "enough" | "too_much" | "not_selling"; send: number; weekly: number; daysLeft: number | null; deliveredInWindow: number; urgency: "Critical" | "Restock Soon" | "Watch" | "Healthy" | null; reasons: string[] };
   }>;
   restock: { windowDays: number; sendTotal: number; sendHubs: number; enoughHubs: number; tooMuchHubs: number; tooMuchPieces: number };
   monthMoney: { ordersPlaced: number; byStatus: Array<{ status: string; count: number; value: number }>; cashIn: number; stockMoney: number; payments: number };
@@ -6581,8 +6583,8 @@ export const stockBuyingApi = {
   markMoved: (body: { weekStart: string; amount: number; note?: string | null }) => post<{ ok: boolean }>("/api/stock-buying/fund/moves", body),
   undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`),
   health: (month?: string | null) => get<StockHealthData>(`/api/stock-buying/health${month ? `?month=${month}` : ""}`),
-  healthProduct: (productId: string, month?: string | null) =>
-    get<StockProductDetail>(`/api/stock-buying/health/product?productId=${encodeURIComponent(productId)}${month ? `&month=${month}` : ""}`)
+  healthProduct: (productId: string, opts: { month?: string | null; period?: StockDetailPeriod | null; windowDays?: number } = {}) =>
+    get<StockProductDetail>(`/api/stock-buying/health/product?productId=${encodeURIComponent(productId)}${opts.month ? `&month=${opts.month}` : ""}${opts.period ? `&period=${opts.period}` : ""}${opts.windowDays ? `&window=${opts.windowDays}` : ""}`)
 };
 
 export const stockIntelApi = {
