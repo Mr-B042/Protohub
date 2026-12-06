@@ -6,7 +6,7 @@ import {
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Donut, Empty, downloadCsv, select } from "../expense-intel/ui";
 import PeriodBar, { type TabProps } from "./PeriodBar";
-import { BarRow, Panel, Say, Stat, StockState, SubTabs, Tag, card, compact, linkBtn, n0, p1, td, th } from "./kit";
+import { BarRow, FitText, Panel, Say, Stat, StockState, SubTabs, Tag, card, compact, linkBtn, n0, p1, td, th } from "./kit";
 import {
   RECOVERY_TONE, adSpendIn, afterSellingCosts, agentTable, buckets, costByDay, counted, dayLabel, deliveredFor, cohort, inRange,
   piecesOf, productTable, recovery, recoveryLabel, stockAtEnd, sum, type Period
@@ -181,7 +181,7 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
                 <Stat icon={Percent} tone="#7C3AED" label="Recovery Rate" value={p1(sel.r.recoveredPct)} />
                 <div className={`${card} min-w-0 p-3`}>
                   <span className="block text-[12px] font-semibold text-gray-600">Break-even Progress</span>
-                  <b className="block truncate text-[13px] text-gray-900 dark:text-slate-50">{compact(Math.max(0, sel.left))} / {compact(sel.r.investment)}</b>
+                  <FitText max={13} className="text-gray-900 dark:text-slate-50">{compact(Math.max(0, sel.left))} / {compact(sel.r.investment)}</FitText>
                   <span className="mt-1.5 flex items-center gap-2"><span className="block h-2 flex-1 overflow-hidden rounded-full bg-gray-100"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, breakPct ?? 0))}%` }} /></span><b className="text-[12px] text-emerald-700">{p1(breakPct)}</b></span>
                 </div>
                 <div className={`${card} min-w-0 p-3`}>

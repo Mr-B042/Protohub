@@ -16,7 +16,7 @@ import {
 
 /** Tab 1 of Finance & Accounting (Bright's design + spec §4, 6 Dec 2026). */
 
-import { Change, Panel, RatePill, Stat, StockState, card, compact, linkBtn, n0, p1, rateTone, td, th, type Icon } from "./kit";
+import { Change, FitText, Panel, RatePill, Stat, StockState, card, compact, linkBtn, n0, p1, rateTone, td, th, type Icon } from "./kit";
 type Explain = { title: string; lines: Array<[string, string]>; note: string };
 
 export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadStock, exporter, view, setView }: {
@@ -397,7 +397,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
               ] as Array<[Icon, string, string, string]>).map(([I, l, v, tip]) => (
                 <div key={l} title={tip} className="rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
                   <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-600 dark:text-slate-400"><I className="h-3.5 w-3.5 text-violet-500" />{l}</span>
-                  <b className={`mt-0.5 block truncate text-[16px] font-black ${l === "ROAS" ? "text-emerald-600" : "text-gray-900 dark:text-slate-50"}`}>{v}</b>
+                  <FitText max={16} className={`mt-0.5 font-black ${l === "ROAS" ? "text-emerald-600" : "text-gray-900 dark:text-slate-50"}`}>{v}</FitText>
                 </div>
               ))}
               <p className="col-span-full m-0 text-[11px] text-gray-500">Hover a box to see how it is worked out.</p>
