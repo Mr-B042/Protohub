@@ -5293,6 +5293,41 @@ export async function uploadToSignedUrl(signedUrl: string, file: Blob) {
   if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
 }
 
+// ── Call recordings (migration 380) ─────────────────────────
+// The Android app uploads a call only when the number belongs to an order or
+// cart; leaders hear every call, a rep only their own.
+export type CallRecordingRow = {
+  id: string;
+  repId: string | null;
+  repName: string;
+  phone: string;
+  direction: "in" | "out" | null;
+  startedAt: string;
+  seconds: number;
+  bytes: number;
+  method: string | null;
+  orderId: string | null;
+  cartId: string | null;
+  matchedBy: "rep_order" | "rep_cart" | "order" | "cart";
+  deleteAfter: string;
+};
+export type CallUploadAnswer =
+  | { skip: true; reason: "not_customer" }
+  | { already: true; id: string; orderId: string | null; cartId: string | null }
+  | { id: string; uploadUrl: string; orderId: string | null; cartId: string | null };
+
+export const callRecordingsApi = {
+  me: () => get<{ paused: boolean; leader: boolean }>("/api/call-recordings/me"),
+  startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; device?: string }) =>
+    post<CallUploadAnswer>("/api/call-recordings/uploads", body),
+  done: (id: string) => post<{ ok: true; orderId: string | null; cartId: string | null }>(`/api/call-recordings/${encodeURIComponent(id)}/done`, {}),
+  list: (filter: { orderId?: string; cartId?: string }) =>
+    get<{ recordings: CallRecordingRow[]; canListen: boolean; leader?: boolean }>(`/api/call-recordings?${new URLSearchParams(filter as Record<string, string>).toString()}`),
+  play: (id: string) => get<{ url: string }>(`/api/call-recordings/${encodeURIComponent(id)}/play`),
+  pauses: () => get<{ paused: Array<{ userId: string; changedBy: string; changedAt: string }> }>("/api/call-recordings/pauses"),
+  setPaused: (userId: string, paused: boolean) => put<{ ok: true; paused: boolean }>(`/api/call-recordings/reps/${encodeURIComponent(userId)}/pause`, { paused })
+};
+
 // ── Products & Stock media gallery (migration 304) ─────────
 export type ProductMediaStatus = "uploading" | "pending" | "approved" | "rejected" | "changes_requested";
 export type ProductMediaLabel = "product_in_use" | "customer_review" | "unboxing" | "size" | "packaging" | "other";

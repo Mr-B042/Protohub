@@ -1,0 +1,272 @@
+// Call recordings (Bright, 6 Dec 2026) - step 1 of "Cube ACR in Protohub".
+//
+// The Android app records a rep's phone call and asks here whether to upload
+// it. Only calls to a number that belongs to an order or cart are uploaded and
+// linked to it; any other call (family, friends) never leaves the phone.
+// Leaders (Owner, Admin, Manager, Head of Sales) hear every call; a rep hears
+// only their own; nobody else hears any. Recordings are deleted after 60 days.
+// Only leaders can pause recording for a rep - reps cannot turn it off.
+import { Router, type Request } from "express";
+import { z } from "zod";
+import { supabase } from "../lib/supabase.js";
+import { requireAuth, scopeOf } from "../middleware/auth.js";
+import { humanFieldErrors } from "../lib/validation-message.js";
+import { nigerianPhoneForSave } from "../lib/ng-phone.js";
+import { phoneVariants } from "../lib/call-phone-variants.js";
+
+const router = Router();
+router.use(requireAuth);
+
+const BUCKET = "call-recordings";
+const LEADER_ROLES = ["Owner", "Admin", "Manager"];
+/** People who make customer calls and may hear their own. */
+const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
+const MAX_BYTES = 25 * 1024 * 1024;
+
+const httpError = (status: number, message: string) => Object.assign(new Error(message), { status });
+const sendError = (res: any, error: any, fallback: string) => {
+  const status = Number(error?.status) || 500;
+  res.status(status).json({ error: status === 500 ? (error?.message ?? fallback) : error.message });
+};
+
+/** Owner/Admin/Manager, or a rep made Head of Sales. Follows view-as. */
+export async function isCallLeader(req: Request): Promise<boolean> {
+  const { role, id } = scopeOf(req);
+  if (LEADER_ROLES.includes(role)) return true;
+  const { data } = await supabase.from("users").select("is_head_of_sales_rep").eq("id", id).maybeSingle();
+  return Boolean(data?.is_head_of_sales_rep);
+}
+
+type Match = { kind: "order" | "cart"; id: string; branchId: string; mine: boolean; at: string };
+
+/** The order or cart this number belongs to: the rep's own first, newest first. */
+export async function findCustomer(orgId: string, repId: string, phone: string): Promise<Match | null> {
+  const variants = phoneVariants(phone);
+  if (variants.length === 0) return null;
+  const list = `(${variants.join(",")})`;
+  const [orders, carts] = await Promise.all([
+    supabase.from("orders").select("id, branch_id, assigned_rep_id, created_at")
+      .eq("org_id", orgId).filter("phone", "in", list).order("created_at", { ascending: false }).limit(20),
+    supabase.from("abandoned_carts").select("id, branch_id, assigned_rep_id, created_at")
+      .eq("org_id", orgId).filter("phone", "in", list).order("created_at", { ascending: false }).limit(20)
+  ]);
+  if (orders.error) throw orders.error;
+  if (carts.error) throw carts.error;
+  const rows: Match[] = [
+    ...(orders.data ?? []).filter((r: any) => r.branch_id).map((r: any) => ({ kind: "order" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" })),
+    ...(carts.data ?? []).filter((r: any) => r.branch_id).map((r: any) => ({ kind: "cart" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" }))
+  ];
+  if (rows.length === 0) return null;
+  const rank = (m: Match) => (m.mine ? 0 : 2) + (m.kind === "order" ? 0 : 1);
+  rows.sort((a, b) => rank(a) - rank(b) || b.at.localeCompare(a.at));
+  return rows[0];
+}
+
+async function pausedFor(orgId: string, userId: string): Promise<boolean> {
+  const { data } = await supabase.from("call_recording_pauses").select("paused").eq("org_id", orgId).eq("user_id", userId).maybeSingle();
+  return Boolean(data?.paused);
+}
+
+const mapRow = (r: any) => ({
+  id: r.id,
+  repId: r.rep_id,
+  repName: r.rep_name,
+  phone: r.phone,
+  direction: r.direction,
+  startedAt: r.started_at,
+  seconds: r.duration_seconds,
+  bytes: r.bytes,
+  method: r.method,
+  orderId: r.order_id,
+  cartId: r.cart_id,
+  matchedBy: r.matched_by,
+  deleteAfter: r.delete_after
+});
+
+// ── The phone: is recording paused for me? ──────────────────────────────────
+router.get("/me", async (req, res) => {
+  try {
+    res.json({ paused: await pausedFor(req.user!.orgId, req.user!.id), leader: await isCallLeader(req) });
+  } catch (error) { sendError(res, error, "Could not check recording."); }
+});
+
+// ── The phone: may I upload this call? ──────────────────────────────────────
+const uploadSchema = z.object({
+  clientKey: z.string().min(1).max(200),
+  phone: z.string().min(3).max(40),
+  direction: z.enum(["in", "out"]).nullable().optional(),
+  startedAt: z.string().min(10).max(40),
+  seconds: z.number().int().min(0).max(24 * 3600),
+  bytes: z.number().int().min(1).max(MAX_BYTES),
+  method: z.string().max(40).optional(),
+  device: z.string().max(120).optional()
+});
+
+router.post("/uploads", async (req, res) => {
+  const parsed = uploadSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  const body = parsed.data;
+  const orgId = req.user!.orgId;
+  const repId = req.user!.id;
+  try {
+    const startedAt = new Date(body.startedAt);
+    if (Number.isNaN(startedAt.getTime())) throw httpError(400, "The call time is not a real date.");
+
+    const existing = await supabase.from("call_recordings").select("id, status, storage_path, order_id, cart_id")
+      .eq("org_id", orgId).eq("rep_id", repId).eq("client_key", body.clientKey).maybeSingle();
+    if (existing.error) throw existing.error;
+    if (existing.data?.status === "ready") {
+      res.json({ already: true, id: existing.data.id, orderId: existing.data.order_id, cartId: existing.data.cart_id });
+      return;
+    }
+
+    const match = await findCustomer(orgId, repId, body.phone);
+    if (!match) { res.json({ skip: true, reason: "not_customer" }); return; }
+
+    let row = existing.data;
+    if (!row) {
+      const insert = await supabase.from("call_recordings").insert({
+        org_id: orgId,
+        branch_id: match.branchId,
+        rep_id: repId,
+        rep_name: req.user!.name ?? "",
+        phone: nigerianPhoneForSave(body.phone),
+        direction: body.direction ?? null,
+        started_at: startedAt.toISOString(),
+        duration_seconds: body.seconds,
+        bytes: body.bytes,
+        method: body.method ?? null,
+        device: body.device ?? null,
+        order_id: match.kind === "order" ? match.id : null,
+        cart_id: match.kind === "cart" ? match.id : null,
+        matched_by: `${match.mine ? "rep_" : ""}${match.kind}`,
+        storage_path: "pending",
+        client_key: body.clientKey
+      }).select("id, status, storage_path, order_id, cart_id").single();
+      if (insert.error) throw insert.error;
+      const path = `${orgId}/${insert.data.id}.m4a`;
+      const upd = await supabase.from("call_recordings").update({ storage_path: path }).eq("id", insert.data.id);
+      if (upd.error) throw upd.error;
+      row = { ...insert.data, storage_path: path };
+    }
+
+    const signed = await supabase.storage.from(BUCKET).createSignedUploadUrl(row.storage_path, { upsert: true });
+    if (signed.error || !signed.data) throw httpError(500, `Could not get an upload link: ${signed.error?.message ?? "no link"}`);
+    res.status(201).json({ id: row.id, uploadUrl: signed.data.signedUrl, orderId: row.order_id, cartId: row.cart_id });
+  } catch (error) { sendError(res, error, "Could not start the upload."); }
+});
+
+// ── The phone: the file is up ───────────────────────────────────────────────
+router.post("/:id/done", async (req, res) => {
+  try {
+    const { data: row, error } = await supabase.from("call_recordings").select("id, rep_id, storage_path, order_id, cart_id")
+      .eq("org_id", req.user!.orgId).eq("id", req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!row || row.rep_id !== req.user!.id) throw httpError(404, "Recording not found.");
+    const slash = row.storage_path.lastIndexOf("/");
+    const listed = await supabase.storage.from(BUCKET).list(row.storage_path.slice(0, slash), { search: row.storage_path.slice(slash + 1) });
+    if (listed.error) throw listed.error;
+    if (!(listed.data ?? []).some((f) => f.name === row.storage_path.slice(slash + 1))) {
+      throw httpError(409, "The file did not arrive. The app will try again.");
+    }
+    const upd = await supabase.from("call_recordings").update({ status: "ready" }).eq("id", row.id);
+    if (upd.error) throw upd.error;
+    res.json({ ok: true, orderId: row.order_id, cartId: row.cart_id });
+  } catch (error) { sendError(res, error, "Could not finish the upload."); }
+});
+
+// ── Order / cart details: the calls on it ───────────────────────────────────
+router.get("/", async (req, res) => {
+  const orderId = typeof req.query.orderId === "string" ? req.query.orderId : "";
+  const cartId = typeof req.query.cartId === "string" ? req.query.cartId : "";
+  try {
+    const leader = await isCallLeader(req);
+    const { role, id } = scopeOf(req);
+    // Leaders hear every call; a rep hears their own; nobody else hears any.
+    const repLike = !leader && CALLER_ROLES.includes(role);
+    if (!leader && !repLike) { res.json({ recordings: [], canListen: false }); return; }
+    let query = supabase.from("call_recordings").select("*").eq("org_id", req.user!.orgId).eq("status", "ready")
+      .order("started_at", { ascending: false }).limit(100);
+    if (orderId) query = query.eq("order_id", orderId);
+    else if (cartId) query = query.eq("cart_id", cartId);
+    if (!leader) query = query.eq("rep_id", id);
+    const { data, error } = await query;
+    if (error) throw error;
+    res.json({ recordings: (data ?? []).map(mapRow), canListen: true, leader });
+  } catch (error) { sendError(res, error, "Could not load the calls."); }
+});
+
+// ── Play one: a 10-minute private link ──────────────────────────────────────
+router.get("/:id/play", async (req, res) => {
+  try {
+    const { data: row, error } = await supabase.from("call_recordings").select("id, rep_id, storage_path, status")
+      .eq("org_id", req.user!.orgId).eq("id", req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!row || row.status !== "ready") throw httpError(404, "Recording not found.");
+    if (!(await isCallLeader(req)) && row.rep_id !== scopeOf(req).id) throw httpError(403, "Only leaders and the rep on the call can hear it.");
+    const signed = await supabase.storage.from(BUCKET).createSignedUrl(row.storage_path, 600);
+    if (signed.error || !signed.data) throw httpError(500, `Could not open the recording: ${signed.error?.message ?? "no link"}`);
+    res.json({ url: signed.data.signedUrl });
+  } catch (error) { sendError(res, error, "Could not open the recording."); }
+});
+
+// ── Leaders: who is paused ──────────────────────────────────────────────────
+router.get("/pauses", async (req, res) => {
+  try {
+    if (!(await isCallLeader(req))) throw httpError(403, "Only leaders can see this.");
+    const { data, error } = await supabase.from("call_recording_pauses").select("user_id, paused, changed_by, changed_at")
+      .eq("org_id", req.user!.orgId).eq("paused", true);
+    if (error) throw error;
+    res.json({ paused: (data ?? []).map((r: any) => ({ userId: r.user_id, changedBy: r.changed_by, changedAt: r.changed_at })) });
+  } catch (error) { sendError(res, error, "Could not load who is paused."); }
+});
+
+router.put("/reps/:userId/pause", async (req, res) => {
+  const parsed = z.object({ paused: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can pause recording.");
+    const { data: user, error: userError } = await supabase.from("users").select("id").eq("org_id", req.user!.orgId).eq("id", req.params.userId).maybeSingle();
+    if (userError) throw userError;
+    if (!user) throw httpError(404, "That person is not in this company.");
+    const { error } = await supabase.from("call_recording_pauses").upsert({
+      org_id: req.user!.orgId, user_id: req.params.userId, paused: parsed.data.paused,
+      changed_by: req.user!.name ?? "", changed_at: new Date().toISOString()
+    }, { onConflict: "org_id,user_id" });
+    if (error) throw error;
+    res.json({ ok: true, paused: parsed.data.paused });
+  } catch (error) { sendError(res, error, "Could not change recording."); }
+});
+
+/** Daily: delete recordings older than 60 days (file first, then the row). */
+export async function deleteOldCallRecordings(): Promise<number> {
+  let removed = 0;
+  for (let round = 0; round < 20; round += 1) {
+    const { data, error } = await supabase.from("call_recordings").select("id, storage_path")
+      .lt("delete_after", new Date().toISOString()).limit(100);
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    const paths = data.map((r: any) => r.storage_path).filter((p: string) => p && p !== "pending");
+    if (paths.length) {
+      const rm = await supabase.storage.from(BUCKET).remove(paths);
+      if (rm.error) throw rm.error;
+    }
+    const del = await supabase.from("call_recordings").delete().in("id", data.map((r: any) => r.id));
+    if (del.error) throw del.error;
+    removed += data.length;
+  }
+  // Uploads that never finished in 2 days: drop them so the phone can try again.
+  const stuck = await supabase.from("call_recordings").select("id, storage_path")
+    .eq("status", "uploading").lt("created_at", new Date(Date.now() - 2 * 86400000).toISOString()).limit(500);
+  if (stuck.error) throw stuck.error;
+  if (stuck.data && stuck.data.length) {
+    const paths = stuck.data.map((r: any) => r.storage_path).filter((p: string) => p && p !== "pending");
+    if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
+    const del = await supabase.from("call_recordings").delete().in("id", stuck.data.map((r: any) => r.id));
+    if (del.error) throw del.error;
+  }
+  return removed;
+}
+
+export default router;

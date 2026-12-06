@@ -76,4 +76,27 @@ final class RecorderStore {
     static void setEnabled(Context c, boolean on) {
         prefs(c).edit().putBoolean("enabled", on).apply();
     }
+
+    // ---- what Protohub did with each recording (upload state), keyed by file name ----
+
+    static String uploadInfo(Context c, String name) {
+        return prefs(c).getString("up_" + name, null);
+    }
+
+    static void setUploadInfo(Context c, String name, String json) {
+        prefs(c).edit().putString("up_" + name, json).apply();
+    }
+
+    /** The other number on the call, from call history (looked up once, then kept). */
+    static String callInfo(Context c, String name) {
+        return prefs(c).getString("call_" + name, null);
+    }
+
+    static void setCallInfo(Context c, String name, String json) {
+        prefs(c).edit().putString("call_" + name, json).apply();
+    }
+
+    static void forget(Context c, String name) {
+        prefs(c).edit().remove("up_" + name).remove("call_" + name).apply();
+    }
 }

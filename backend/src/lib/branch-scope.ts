@@ -52,6 +52,8 @@ const BRANCH_TABLES = new Set([
   "waybill_agent_notices",
   // Customer Reviews (migration 329): each row carries its order's branch.
   "customer_reviews", "customer_review_incentives", "customer_review_events",
+  // Call recordings (migration 380): branch_id NOT NULL from the first row, the customer's branch.
+  "call_recordings",
   // Reviews & UGC personal review links (migration 341).
   "review_links",
   // Email Marketing (migration 334): every row is written with its branch.

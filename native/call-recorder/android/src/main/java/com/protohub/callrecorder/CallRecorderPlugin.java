@@ -35,7 +35,8 @@ import java.util.List;
         permissions = {
                 @Permission(alias = "microphone", strings = {Manifest.permission.RECORD_AUDIO}),
                 @Permission(alias = "phone", strings = {Manifest.permission.READ_PHONE_STATE}),
-                @Permission(alias = "notifications", strings = {"android.permission.POST_NOTIFICATIONS"})
+                @Permission(alias = "notifications", strings = {"android.permission.POST_NOTIFICATIONS"}),
+                @Permission(alias = "callLog", strings = {Manifest.permission.READ_CALL_LOG})
         }
 )
 public class CallRecorderPlugin extends Plugin {
@@ -53,6 +54,7 @@ public class CallRecorderPlugin extends Plugin {
         r.put("phone", granted("phone"));
         // Before Android 13 notifications need no permission.
         r.put("notifications", Build.VERSION.SDK_INT < 33 || granted("notifications"));
+        r.put("callLog", granted("callLog"));
         r.put("accessibility", accessibilityOn());
         r.put("enabled", RecorderStore.enabled(getContext()));
         r.put("source", RecorderStore.sourceIndex(getContext()));
@@ -77,7 +79,7 @@ public class CallRecorderPlugin extends Plugin {
     @PluginMethod
     public void requestAccess(PluginCall call) {
         String name = call.getString("name", "");
-        if (!"microphone".equals(name) && !"phone".equals(name) && !"notifications".equals(name)) {
+        if (!"microphone".equals(name) && !"phone".equals(name) && !"notifications".equals(name) && !"callLog".equals(name)) {
             call.reject("Unknown permission: " + name);
             return;
         }
@@ -92,7 +94,8 @@ public class CallRecorderPlugin extends Plugin {
     private void accessCallback(PluginCall call) {
         String name = call.getString("name", "");
         boolean ok = granted(name);
-        RecorderStore.add(getContext(), name.substring(0, 1).toUpperCase() + name.substring(1) + (ok ? " allowed" : " NOT allowed"));
+        String label = "callLog".equals(name) ? "Call history" : name.substring(0, 1).toUpperCase() + name.substring(1);
+        RecorderStore.add(getContext(), label + (ok ? " allowed" : " NOT allowed"));
         if ("phone".equals(name) && ok && CallRecorderService.running != null) CallRecorderService.running.listenForCalls();
         call.resolve(status());
     }
@@ -142,11 +145,89 @@ public class CallRecorderPlugin extends Plugin {
             o.put("bytes", f.length());
             o.put("seconds", seconds(f));
             o.put("savedAt", f.lastModified());
+            long started = startedAt(f);
+            o.put("startedAt", started);
+            JSObject info = callInfo(f, started);
+            if (info != null) {
+                o.put("phone", info.getString("phone", ""));
+                o.put("direction", info.getString("direction", ""));
+            }
+            String up = RecorderStore.uploadInfo(getContext(), f.getName());
+            if (up != null) {
+                try { o.put("upload", new JSObject(up)); } catch (Exception ignored) {}
+            }
             out.put(o);
         }
         JSObject r = new JSObject();
         r.put("recordings", out);
         call.resolve(r);
+    }
+
+    /** Remember what Protohub did with a recording: uploaded (and linked to what), or kept on the phone. */
+    @PluginMethod
+    public void markUploaded(PluginCall call) {
+        String name = call.getString("name", "");
+        if (!RecorderStore.isSafeName(name)) {
+            call.reject("Unknown recording");
+            return;
+        }
+        JSObject info = new JSObject();
+        info.put("state", call.getString("state", "uploaded"));
+        info.put("orderId", call.getString("orderId", ""));
+        info.put("cartId", call.getString("cartId", ""));
+        info.put("at", System.currentTimeMillis());
+        RecorderStore.setUploadInfo(getContext(), name, info.toString());
+        call.resolve();
+    }
+
+    /** When the call started: from the file name call_yyyyMMdd_HHmmss_..., else the file time. */
+    private static long startedAt(File f) {
+        String n = f.getName();
+        try {
+            if (n.startsWith("call_") && n.length() >= 20) {
+                java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.UK);
+                java.util.Date d = fmt.parse(n.substring(5, 20));
+                if (d != null) return d.getTime();
+            }
+        } catch (Exception ignored) {}
+        return f.lastModified();
+    }
+
+    /**
+     * The other number on the call. Call history holds it; we take the entry closest in time to the
+     * moment recording started (within 3 minutes), then keep it so we only look once.
+     */
+    private JSObject callInfo(File f, long started) {
+        String saved = RecorderStore.callInfo(getContext(), f.getName());
+        if (saved != null) {
+            try { return new JSObject(saved); } catch (Exception ignored) {}
+        }
+        if (!granted("callLog")) return null;
+        String[] cols = {android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE, android.provider.CallLog.Calls.DURATION};
+        long window = 3 * 60 * 1000L;
+        String where = android.provider.CallLog.Calls.DATE + " BETWEEN ? AND ?";
+        String[] args = {String.valueOf(started - window), String.valueOf(started + window)};
+        try (android.database.Cursor c = getContext().getContentResolver().query(android.provider.CallLog.Calls.CONTENT_URI, cols, where, args, null)) {
+            if (c == null) return null;
+            JSObject best = null;
+            long bestGap = Long.MAX_VALUE;
+            while (c.moveToNext()) {
+                long date = c.getLong(2);
+                long gap = Math.abs(date - started);
+                if (gap >= bestGap) continue;
+                int type = c.getInt(1);
+                JSObject o = new JSObject();
+                o.put("phone", c.getString(0) == null ? "" : c.getString(0));
+                o.put("direction", type == android.provider.CallLog.Calls.OUTGOING_TYPE ? "out" : "in");
+                best = o;
+                bestGap = gap;
+            }
+            // Call history can lag a second or two behind hang-up: only keep a found answer.
+            if (best != null) RecorderStore.setCallInfo(getContext(), f.getName(), best.toString());
+            return best;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** The recording as base64, so the page can play it with a normal audio player. */
@@ -197,6 +278,7 @@ public class CallRecorderPlugin extends Plugin {
             call.reject("Could not delete the recording. Try again.");
             return;
         }
+        RecorderStore.forget(getContext(), f.getName());
         call.resolve();
     }
 

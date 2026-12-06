@@ -106,6 +106,7 @@ import logMissRoutes from "./routes/log-misses.js";
 import salesScriptRoutes from "./routes/sales-scripts.js";
 import salesScriptingRoutes from "./routes/sales-scripting.js";
 import bugReportRoutes, { runIssueResponseAlerts } from "./routes/bug-reports.js";
+import callRecordingRoutes, { deleteOldCallRecordings } from "./routes/call-recordings.js";
 import { runWeeklyReportReminders } from "./lib/weekly-report-data.js";
 import { runHeadOfSalesDeliveryAlerts } from "./lib/hos-delivery-alerts.js";
 import recoveryRepKpiRoutes from "./routes/recovery-rep-kpi.js";
@@ -456,6 +457,7 @@ app.use("/api/log-misses", logMissRoutes);
 app.use("/api/sales-scripts", salesScriptRoutes);
 app.use("/api/sales-scripting", salesScriptingRoutes);
 app.use("/api/bug-reports", bugReportRoutes);
+app.use("/api/call-recordings", callRecordingRoutes);
 app.use("/api/tracking-hub", trackingHubRoutes);
 app.use("/api/recovery-rep-kpi", recoveryRepKpiRoutes);
 app.use("/api/recovery-templates", recoveryTemplateRoutes);
@@ -548,6 +550,16 @@ app.listen(PORT, () => {
   // report - which is exactly how it showed up this time.
   void logRowCapAtBoot().catch(() => undefined);
 });
+
+// ── Call recordings: delete after 60 days — daily 03:20 ──
+if (ENABLE_BACKGROUND_JOBS) {
+cron.schedule("20 3 * * *", async () => {
+  try {
+    const removed = await deleteOldCallRecordings();
+    if (removed > 0) logger.info("cron: old call recordings deleted", { removed });
+  } catch (e) { logger.error("cron: call recording cleanup crashed", { error: (e as Error).message }); }
+});
+}
 
 // ── Issue Management: response-time alert — hourly ──
 // A P0/P1/P2 ticket nobody has answered tells the team once, at 75% of its

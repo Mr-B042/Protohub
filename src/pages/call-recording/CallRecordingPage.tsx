@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility, AlertTriangle, Bell, Check, ChevronRight, Clock, Ear, Headphones, Info, Mic, Pause,
-  PhoneCall, PhoneOff, Play, Send, ShieldCheck, Smartphone, Trash2, Volume2, Waves, X
+  Accessibility, AlertTriangle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
+  PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
 import { CallRecorder, callRecorderAvailable, inAndroidApp, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
+import { callRecordingsApi, usersApi } from "../../lib/api";
+import { syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 
-// Call Recording (Bright, 6 Dec 2026) - Part 1 of the call recording plan: test
-// whether a rep's phone can record BOTH voices on a call. Recordings stay on the
-// phone; nothing is uploaded yet (Parts 2-3). The Owner has the page and turns it
-// on for test reps in User Management > Page access.
+// Call Recording (Bright, 6 Dec 2026). The Android app records a rep's calls.
+// A call with a customer (the number is on an order or cart) is sent to
+// Protohub and linked to it; any other call stays on the phone. Leaders hear
+// every call, a rep only their own. Only leaders can pause recording for a rep.
+// The Owner turns the page on for reps in User Management > Page access.
 
 const BRAND = "#1F8FE0";
 
@@ -21,9 +24,10 @@ const METHODS: Record<string, { title: string; hint: string; badge?: string }> =
 };
 const methodTitle = (name: string) => METHODS[name]?.title ?? name.replace(/_/g, " ").toLowerCase();
 
-const SETUP_STEPS: { key: "microphone" | "phone" | "notifications"; label: string; why: string; icon: typeof Mic }[] = [
+const SETUP_STEPS: { key: "microphone" | "phone" | "callLog" | "notifications"; label: string; why: string; icon: typeof Mic }[] = [
   { key: "microphone", label: "Microphone", why: "Records the call", icon: Mic },
   { key: "phone", label: "Phone", why: "Notices when a call starts and ends", icon: PhoneCall },
+  { key: "callLog", label: "Call history", why: "Finds which customer each call was with", icon: History },
   { key: "notifications", label: "Notifications", why: "Shows \"Recording call\" during a call", icon: Bell }
 ];
 
@@ -111,7 +115,7 @@ function PageHeader() {
           Call Recording
           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800">Test</span>
         </h1>
-        <p className="mt-1 text-sm text-gray-600">Check that this phone records both voices on a call. Recordings stay on this phone for now.</p>
+        <p className="mt-1 text-sm text-gray-600">Customer calls are recorded and added to their order or cart. Calls to anyone else stay on this phone.</p>
       </div>
     </div>
   );
@@ -136,8 +140,8 @@ function NotOnThisDevice({ oldApp }: { oldApp: boolean }) {
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600"><Info className="h-6 w-6" /></span>
           <div className="space-y-1.5 text-sm text-gray-700">
             <p className="text-base font-bold text-gray-900">iPhones</p>
-            <p>Apple does not let any app record phone calls, so Protohub cannot record calls on an iPhone.</p>
-            <p>On iOS 18.1 or later, the Phone app can record a call itself. It tells both people the call is being recorded and saves it in Notes.</p>
+            <p>An iPhone app cannot hear a phone call, so the Protohub app cannot record calls on an iPhone by itself.</p>
+            <p>Coming next: a Protohub recording line. You add it to the call with "Add call" and "Merge", and the call is recorded and linked to the order, the same way Cube ACR works on iPhone.</p>
           </div>
         </div>
       </Card>
@@ -147,13 +151,111 @@ function NotOnThisDevice({ oldApp }: { oldApp: boolean }) {
 
 type Recorder = typeof CallRecorder;
 
-export default function CallRecordingPage({ onToast, recorder = CallRecorder, available = callRecorderAvailable() }: {
+type Person = { id: string; name: string; role: string; active?: boolean };
+type Account = {
+  me: () => Promise<{ paused: boolean; leader: boolean }>;
+  sync: () => Promise<CallSyncResult>;
+  people: () => Promise<Person[]>;
+  pauses: () => Promise<string[]>;
+  setPaused: (userId: string, paused: boolean) => Promise<unknown>;
+};
+
+const REAL_ACCOUNT: Account = {
+  me: () => callRecordingsApi.me(),
+  sync: () => syncCallRecordings(),
+  people: async () => (await usersApi.list()).map((u: any) => ({ id: u.id, name: u.name, role: u.role, active: u.active })),
+  pauses: async () => (await callRecordingsApi.pauses()).paused.map((p) => p.userId),
+  setPaused: (userId, paused) => callRecordingsApi.setPaused(userId, paused)
+};
+
+const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
+
+/** Where this recording is: in Protohub (on which order/cart), kept on the phone, or waiting. */
+function UploadChip({ rec, callLogAllowed }: { rec: CallRecording; callLogAllowed: boolean }) {
+  if (rec.upload?.state === "uploaded") {
+    const where = rec.upload.orderId ? `Order ${rec.upload.orderId}` : rec.upload.cartId ? "Cart" : "";
+    return <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700"><Check className="h-3 w-3" />In Protohub{where ? ` · ${where}` : ""}</span>;
+  }
+  if (rec.upload?.state === "not_customer") {
+    return <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-500"><Lock className="h-3 w-3" />Not a customer · stays on phone</span>;
+  }
+  if (rec.phone === undefined && !callLogAllowed) {
+    return <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-amber-700">Allow call history to send</span>;
+  }
+  return <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]"><CloudUpload className="h-3 w-3" />Waiting to send</span>;
+}
+
+/** Leaders: pause or resume recording for a rep. Reps cannot turn it off themselves. */
+function PausePanel({ account, onToast }: { account: Account; onToast: (message: string) => void }) {
+  const [people, setPeople] = useState<Person[] | null>(null);
+  const [paused, setPaused] = useState<Set<string>>(new Set());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([account.people(), account.pauses()])
+      .then(([list, ids]) => {
+        setPeople(list.filter((p) => p.active !== false && CALLER_ROLES.includes(p.role)).sort((a, b) => a.name.localeCompare(b.name)));
+        setPaused(new Set(ids));
+      })
+      .catch((err: any) => setError(`Could not load the team: ${err?.message || "unknown problem"}. Refresh the page.`));
+  }, [account]);
+
+  const toggle = async (person: Person) => {
+    const next = !paused.has(person.id);
+    setBusyId(person.id);
+    setError(null);
+    try {
+      await account.setPaused(person.id, next);
+      setPaused((old) => { const s = new Set(old); if (next) s.add(person.id); else s.delete(person.id); return s; });
+      onToast(next ? `Recording paused for ${person.name}` : `Recording back on for ${person.name}`);
+    } catch (err: any) {
+      setError(`Could not change recording for ${person.name}: ${err?.message || "unknown problem"}. Try again.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHead icon={Users} title="Recording for your team" sub="Reps cannot turn recording off. Pause it here when needed."
+        right={people ? <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-600">{people.length - [...paused].filter((id) => people.some((p) => p.id === id)).length} on</span> : undefined} />
+      {error && <p className="mx-4 mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 sm:mx-5">{error}</p>}
+      {!people ? (
+        <p className="px-5 py-6 text-sm text-gray-500">Loading…</p>
+      ) : people.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-gray-500">No sales reps yet.</p>
+      ) : (
+        <ul className="divide-y divide-gray-100 px-4 py-2 sm:px-5">
+          {people.map((p) => {
+            const on = !paused.has(p.id);
+            return (
+              <li key={p.id} className="flex items-center gap-3 py-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#1F8FE0]">{p.name.slice(0, 1).toUpperCase()}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-gray-900">{p.name}</p>
+                  <p className="text-[11px] text-gray-500">{p.role} · {on ? "Recording" : "Paused"}</p>
+                </div>
+                <Switch on={on} disabled={busyId !== null} label={`Record calls for ${p.name}`} onChange={() => void toggle(p)} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export default function CallRecordingPage({ onToast, recorder = CallRecorder, available = callRecorderAvailable(), account = REAL_ACCOUNT }: {
   onToast: (message: string) => void;
   /** Only the design preview passes these (sample data); the app uses the phone's recorder. */
   recorder?: Recorder;
   available?: boolean;
+  account?: Account;
 }) {
   const CallRecorder = recorder;
+  const [me, setMe] = useState<{ paused: boolean; leader: boolean } | null>(null);
+  const [lastSync, setLastSync] = useState<CallSyncResult | null>(null);
   const [status, setStatus] = useState<CallRecorderStatus | null>(null);
   const [recordings, setRecordings] = useState<CallRecording[]>([]);
   const [log, setLog] = useState("");
@@ -197,6 +299,27 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
 
   useEffect(() => () => { if (player) URL.revokeObjectURL(player.url); }, [player]);
 
+  // Am I a leader (own switch) or a rep (a leader pauses me)?
+  useEffect(() => {
+    if (!available) return;
+    account.me().then(setMe).catch(() => setMe(null));
+  }, [available, account]);
+
+  const sendNow = async () => {
+    setBusy("sync");
+    try {
+      const result = await account.sync();
+      setLastSync(result);
+      await refresh();
+      if (result.failed > 0) setError(`${result.failed} ${result.failed === 1 ? "recording" : "recordings"} could not be sent: ${result.lastError}. Check the internet and tap Send now again.`);
+      else onToast(result.uploaded > 0 ? `${result.uploaded} sent to Protohub` : "Nothing new to send");
+    } catch (err: any) {
+      setError(`Could not send recordings: ${err?.message || "unknown problem"}. Check the internet and try again.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const run = async (key: string, action: () => Promise<unknown>, failMessage: string) => {
     setBusy(key);
     try {
@@ -237,14 +360,17 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
   };
 
   const steps = useMemo(() => {
-    const done = [status?.microphone, status?.phone, status?.notifications, status?.accessibility].filter(Boolean).length;
-    return { done, total: 4 };
+    const done = [status?.microphone, status?.phone, status?.callLog, status?.notifications, status?.accessibility].filter(Boolean).length;
+    return { done, total: 5 };
   }, [status]);
   const ready = !!status && steps.done === steps.total;
   const recording = ready && !!status?.enabled;
   const totalSeconds = recordings.reduce((sum, r) => sum + r.seconds, 0);
   const entries = useMemo(() => parseLog(log), [log]);
   const problems = entries.filter((e) => e.tone === "bad").length;
+  const sentCount = recordings.filter((r) => r.upload?.state === "uploaded").length;
+  const waitingCount = recordings.filter((r) => !r.upload).length;
+  const leader = me?.leader ?? false;
 
   if (!available) {
     return (
@@ -290,8 +416,8 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
           <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:min-w-[420px]">
             {[
               { label: "Recordings", value: String(recordings.length) },
-              { label: "Total time", value: clock(totalSeconds) },
-              { label: "Method", value: status ? methodTitle(status.sources[status.source] ?? "") : "—" }
+              { label: "In Protohub", value: String(sentCount) },
+              { label: "Total time", value: clock(totalSeconds) }
             ].map((stat) => (
               <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-3 backdrop-blur-sm">
                 <p className="text-[11px] font-medium text-blue-100/70">{stat.label}</p>
@@ -373,10 +499,14 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-bold text-gray-900">Record my calls</p>
-                <p className="text-xs text-gray-500">{status?.enabled ? (ready ? "Every phone call is recorded." : "On. Finish the set-up to start.") : "Paused. Calls are not recorded."}</p>
+                <p className="text-xs text-gray-500">{status?.enabled ? (ready ? "Every phone call is recorded." : "On. Finish the set-up to start.") : leader ? "Paused. Calls are not recorded." : "Paused by your manager. Calls are not recorded."}</p>
               </div>
-              <Switch on={!!status?.enabled} disabled={!status || busy !== null} label="Record my calls"
-                onChange={() => run("toggle", () => CallRecorder.setEnabled({ enabled: !status?.enabled }), "Could not change recording")} />
+              {leader ? (
+                <Switch on={!!status?.enabled} disabled={!status || busy !== null} label="Record my calls"
+                  onChange={() => run("toggle", () => CallRecorder.setEnabled({ enabled: !status?.enabled }), "Could not change recording")} />
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-600"><Lock className="h-3 w-3" /> Set by your manager</span>
+              )}
             </div>
           </Card>
 
@@ -404,13 +534,24 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
               })}
             </div>
           </Card>
+          {leader && <PausePanel account={account} onToast={onToast} />}
         </div>
 
         <div className="space-y-5">
           {/* ── Recordings ───────────────────────────── */}
           <Card>
-            <CardHead icon={Headphones} title="Recordings" sub="On this phone only. Send the best ones to the Owner."
-              right={<span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-600">{recordings.length}</span>} />
+            <CardHead icon={Headphones} title="Recordings" sub="Customer calls go to their order or cart. Other calls stay on this phone."
+              right={
+                <button type="button" disabled={busy !== null} onClick={() => void sendNow()}
+                  className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg bg-[#1F8FE0] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">
+                  <CloudUpload className="h-3.5 w-3.5" />{busy === "sync" ? "Sending…" : waitingCount > 0 ? `Send now (${waitingCount})` : "Send now"}
+                </button>
+              } />
+            {lastSync && lastSync.failed === 0 && (
+              <p className="mx-4 mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 sm:mx-5">
+                {lastSync.uploaded} sent · {lastSync.kept} not customers (kept on phone){lastSync.waiting ? ` · ${lastSync.waiting} still waiting` : ""}
+              </p>
+            )}
             {recordings.length === 0 ? (
               <div className="flex flex-col items-center px-6 py-12 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-[#1F8FE0]"><PhoneCall className="h-7 w-7" /></span>
@@ -433,11 +574,15 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                           {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
                         </button>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-bold text-gray-900">{d.day} · {d.time}</p>
+                          <p className="flex items-center gap-1.5 truncate text-sm font-bold text-gray-900">
+                            {rec.direction === "out" ? <PhoneOutgoing className="h-3.5 w-3.5 shrink-0 text-gray-400" /> : rec.direction === "in" ? <PhoneIncoming className="h-3.5 w-3.5 shrink-0 text-gray-400" /> : null}
+                            <span className="truncate">{rec.phone ? `${rec.phone} · ` : ""}{d.day} · {d.time}</span>
+                          </p>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-gray-500">
                             <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5"><Clock className="h-3 w-3" />{clock(rec.seconds)}</span>
                             <span className="rounded-md bg-gray-100 px-1.5 py-0.5">{kb(rec.bytes)}</span>
                             {d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
+                            <UploadChip rec={rec} callLogAllowed={!!status?.callLog} />
                           </div>
                         </div>
                         <button type="button" aria-label="Send recording" onClick={() => run(`send:${rec.name}`, () => CallRecorder.shareRecording({ name: rec.name }), "Could not send the recording")}
@@ -518,7 +663,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                 "Make a second call on speaker.",
                 "Play both. Can you hear both people clearly?",
                 "Customer quiet? Pick the next way to record and try again.",
-                "Send the best recordings and a screenshot of \"What happened\" to the Owner."
+                "Call a customer: a minute after you hang up, the recording shows \"In Protohub\" and is on their order."
               ].map((text, i) => (
                 <li key={text} className="flex gap-3 text-sm text-gray-700">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#1F8FE0]">{i + 1}</span>
