@@ -1,3 +1,4 @@
+import { CallRecordingsList } from "./components/CallRecordingsList";
 import OurStorePage from "./pages/OurStorePage";
 import { type Dispatch, type ReactNode, type SetStateAction, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mergeWaybillWeeks } from "./lib/waybill-expense-lines";
@@ -105038,6 +105039,9 @@ ${waybillLineItems(w).length > 1
 	                  </div>
 	                </div>
 
+	                {/* Recorded calls with this customer (hidden when none) */}
+	                <CallRecordingsList orderId={selectedOrder.id} />
+
 	                {/* The record, in tabs */}
 	                {(() => {
 	                  const tabs: Array<{ key: typeof orderDetailsTab; label: string; count?: number; show: boolean }> = [
@@ -107072,6 +107076,9 @@ ${waybillLineItems(w).length > 1
 	                      )}
 	                    </div>
 	                  </div>
+
+	                  {/* Recorded calls with this customer (hidden when none) */}
+	                  <CallRecordingsList cartId={selectedCart.id} />
 
 	                  {/* Customer */}
 	                  <section>

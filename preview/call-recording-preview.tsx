@@ -10,13 +10,14 @@ const params = new URLSearchParams(location.search);
 const real = params.get("real") === "1";
 const setupDone = params.get("setup") !== "0";
 let status = {
-  microphone: true, phone: true, notifications: setupDone, accessibility: setupDone, enabled: true, source: 0,
+  microphone: true, phone: true, callLog: true, notifications: setupDone, accessibility: setupDone, enabled: true, source: 0,
   sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14"
 };
-let recordings = params.get("empty") === "1" ? [] : [
-  { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0 },
-  { name: "call_20261206_112045_MIC.m4a", bytes: 402_000, seconds: 97, savedAt: 0 },
-  { name: "call_20261205_164730_VOICE_RECOGNITION.m4a", bytes: 61_000, seconds: 15, savedAt: 0 }
+let recordings: any[] = params.get("empty") === "1" ? [] : [
+  { name: "call_20261206_151502_VOICE_RECOGNITION.m4a", bytes: 220_000, seconds: 52, savedAt: Date.now() - 5000, phone: "08031234567", direction: "out" },
+  { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0, phone: "08168580493", direction: "out", upload: { state: "uploaded", orderId: "5918" } },
+  { name: "call_20261206_112045_MIC.m4a", bytes: 402_000, seconds: 97, savedAt: 0, phone: "07012345678", direction: "in", upload: { state: "uploaded", cartId: "c1" } },
+  { name: "call_20261205_164730_VOICE_RECOGNITION.m4a", bytes: 61_000, seconds: 15, savedAt: 0, phone: "08099998888", direction: "in", upload: { state: "not_customer" } }
 ];
 const log = [
   "06 Dec 14:37:01  Saved call_20261206_143212_VOICE_RECOGNITION.m4a (284s, 1156 KB)",
@@ -43,13 +44,46 @@ const sample: any = {
   shareRecording: () => ok(undefined),
   deleteRecording: ({ name }: any) => { recordings = recordings.filter((r) => r.name !== name); return ok(undefined); },
   getLog: () => ok({ log }),
-  clearLog: () => ok(undefined)
+  clearLog: () => ok(undefined),
+  markUploaded: () => ok(undefined)
+};
+// ?rep=1 shows what a rep sees (no switch, no team panel).
+const leader = params.get("rep") !== "1";
+const pausedIds = new Set(["u3"]);
+const account: any = {
+  me: () => ok({ paused: false, leader }),
+  sync: () => ok({ uploaded: 1, kept: 0, waiting: 0, failed: 0, lastError: "" }),
+  people: () => ok([
+    { id: "u1", name: "Amaka Obi", role: "Sales Rep" }, { id: "u2", name: "Tunde Bello", role: "Sales Rep" },
+    { id: "u3", name: "Chioma Eze", role: "Recovery Rep" }, { id: "u4", name: "Bright", role: "Owner" }
+  ]),
+  pauses: () => ok([...pausedIds]),
+  setPaused: (id: string, p: boolean) => { if (p) pausedIds.add(id); else pausedIds.delete(id); return ok({ ok: true }); }
+};
+// ?real=1 (emulator test): the phone's real recorder, but no Protohub login, so
+// "Send now" marks each recording with a known number as sent to order TEST-1.
+const realPhoneAccount: any = {
+  me: () => ok({ paused: false, leader: true }),
+  sync: async () => {
+    const { recordings: list } = await CallRecorder.listRecordings();
+    let uploaded = 0, waiting = 0;
+    for (const r of list) {
+      if (r.upload) continue;
+      if (r.phone === undefined) { waiting += 1; continue; }
+      await CallRecorder.markUploaded({ name: r.name, state: r.phone ? "uploaded" : "not_customer", orderId: "TEST-1" });
+      uploaded += 1;
+    }
+    return { uploaded, kept: 0, waiting, failed: 0, lastError: "" };
+  },
+  people: () => ok([]),
+  pauses: () => ok([]),
+  setPaused: () => ok({ ok: true })
 };
 const web = params.get("web") === "1";
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {real
-      ? <CallRecordingPage onToast={(m) => console.log("toast:", m)} />
-      : <CallRecordingPage onToast={(m) => console.log("toast:", m)} recorder={sample} available={!web} />}
+      ? <CallRecordingPage onToast={(m) => console.log("toast:", m)} account={realPhoneAccount} />
+      : <CallRecordingPage onToast={(m) => console.log("toast:", m)} recorder={sample} available={!web} account={account} />}
   </React.StrictMode>
 );

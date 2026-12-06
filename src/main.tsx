@@ -6,6 +6,7 @@ import { ensureFreshAuthSession } from "./lib/api";
 import { ensureServiceWorkerRegistration } from "./lib/push-client";
 import { AppUpdateWatcher } from "./components/AppUpdateWatcher";
 import { NativeAppUpdatePrompt } from "./components/NativeAppUpdatePrompt";
+import { startCallUploader } from "./lib/call-uploader";
 import { RouteFallback } from "./components/RouteFallback";
 import "./styles.css";
 
@@ -273,6 +274,9 @@ function Root() {
     </Suspense>
   );
 }
+
+// Android app: send finished customer call recordings to Protohub (does nothing elsewhere).
+startCallUploader();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

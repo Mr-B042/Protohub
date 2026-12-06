@@ -86,6 +86,7 @@ cp android/app/build/outputs/apk/debug/app-debug.apk public/protohub.apk
 | 1 (1.0) | 26 Jun 2026 | first live-mode shell (push, splash, status bar) |
 | 2 (1.1) | 21 Oct 2026 | + @capacitor/share 8.0.3, @capacitor/filesystem 8.1.4, WRITE_EXTERNAL_STORAGE (≤ Android 10): receipt picture shared straight to WhatsApp, Save writes Documents/Protohub |
 | 3 (1.2) | 6 Dec 2026 | + protohub-call-recorder (local plugin in `native/call-recorder`, picked up by `cap sync` through the `file:` dependency): call recording test through an accessibility service; RECORD_AUDIO, READ_PHONE_STATE, FOREGROUND_SERVICE(_MICROPHONE), POST_NOTIFICATIONS - asked only on the Call Recording page |
+| 4 (1.3) | 6 Dec 2026 | Call recorder: + READ_CALL_LOG (asked on the Call Recording page as "Call history") to read which number each recorded call was with; new `markUploaded` method; recordings of customer calls upload to Protohub (migration 380) |
 
 ## Cutting a Play Store release (in Android Studio)
 

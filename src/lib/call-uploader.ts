@@ -1,0 +1,121 @@
+import { auth } from "./auth";
+import { callRecordingsApi } from "./api";
+import { CallRecorder, callRecorderAvailable, type CallRecording } from "./call-recorder";
+
+// Sends finished call recordings from the phone to Protohub (Bright, 6 Dec 2026).
+// Customers only: the server checks the number against orders and carts, and a
+// call to anyone else is marked "stays on this phone" and never uploaded.
+// A rep cannot turn recording off; a leader's pause from Protohub is applied here.
+
+export type CallSyncResult = { uploaded: number; kept: number; waiting: number; failed: number; lastError: string };
+
+type Recorder = typeof CallRecorder;
+
+// A file still being written keeps changing; leave it until the call is over.
+const SETTLE_MS = 20_000;
+let running: Promise<CallSyncResult> | null = null;
+
+function base64ToBlob(base64: string, type: string): Blob {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+async function putFile(url: string, blob: Blob) {
+  // x-upsert true: a retry after a dropped connection replaces the half-sent file.
+  const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "audio/mp4", "x-upsert": "true" }, body: blob });
+  if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
+}
+
+function methodOf(name: string) {
+  const m = name.match(/_([A-Z_]+)\.m4a$/);
+  return m ? m[1] : undefined;
+}
+
+async function sendOne(recorder: Recorder, rec: CallRecording, device: string): Promise<"uploaded" | "kept"> {
+  const phone = rec.phone ?? "";
+  if (!phone) {
+    // A hidden number cannot belong to an order or cart.
+    await recorder.markUploaded({ name: rec.name, state: "not_customer" });
+    return "kept";
+  }
+  const answer = await callRecordingsApi.startUpload({
+    clientKey: rec.name,
+    phone,
+    direction: rec.direction === "in" || rec.direction === "out" ? rec.direction : null,
+    startedAt: new Date(rec.startedAt ?? rec.savedAt).toISOString(),
+    seconds: Math.max(0, Math.round(rec.seconds)),
+    bytes: Math.max(1, rec.bytes),
+    method: methodOf(rec.name),
+    device
+  });
+  if ("skip" in answer) {
+    await recorder.markUploaded({ name: rec.name, state: "not_customer" });
+    return "kept";
+  }
+  if ("already" in answer) {
+    await recorder.markUploaded({ name: rec.name, state: "uploaded", orderId: answer.orderId ?? "", cartId: answer.cartId ?? "" });
+    return "uploaded";
+  }
+  const file = await recorder.readRecording({ name: rec.name });
+  await putFile(answer.uploadUrl, base64ToBlob(file.base64, file.mimeType || "audio/mp4"));
+  await callRecordingsApi.done(answer.id);
+  await recorder.markUploaded({ name: rec.name, state: "uploaded", orderId: answer.orderId ?? "", cartId: answer.cartId ?? "" });
+  return "uploaded";
+}
+
+async function run(recorder: Recorder): Promise<CallSyncResult> {
+  const result: CallSyncResult = { uploaded: 0, kept: 0, waiting: 0, failed: 0, lastError: "" };
+  const status = await recorder.getStatus();
+
+  // Apply a leader's pause. Leaders themselves keep their own switch.
+  try {
+    const me = await callRecordingsApi.me();
+    if (!me.leader && status.enabled === me.paused) await recorder.setEnabled({ enabled: !me.paused });
+  } catch {
+    // Offline: keep whatever the phone had.
+  }
+
+  const { recordings } = await recorder.listRecordings();
+  const now = Date.now();
+  for (const rec of recordings) {
+    if (rec.upload) continue;
+    if (now - rec.savedAt < SETTLE_MS) { result.waiting += 1; continue; }
+    // No number yet: call history not allowed, or not written yet. Try again later.
+    if (rec.phone === undefined) { result.waiting += 1; continue; }
+    try {
+      const done = await sendOne(recorder, rec, status.device);
+      result[done] += 1;
+    } catch (error) {
+      result.failed += 1;
+      result.lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return result;
+}
+
+/** One pass over the phone's recordings. Safe to call often: only one pass runs at a time. */
+export function syncCallRecordings(recorder: Recorder = CallRecorder): Promise<CallSyncResult> {
+  if (running) return running;
+  running = run(recorder).finally(() => { running = null; });
+  return running;
+}
+
+/** Every minute and whenever the app comes back to the front, while someone is signed in. */
+export function startCallUploader(): () => void {
+  if (!callRecorderAvailable()) return () => {};
+  const tick = () => {
+    if (!auth.getAccessToken()) return;
+    void syncCallRecordings().catch(() => {});
+  };
+  const onVisible = () => { if (document.visibilityState === "visible") tick(); };
+  const first = window.setTimeout(tick, 8_000);
+  const timer = window.setInterval(tick, 60_000);
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    window.clearTimeout(first);
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
