@@ -6529,7 +6529,7 @@ export type StockFundData = {
   setup: { bankAccountId: string | null; bankAccountLabel: string; openingAmount: number; startedOn: string; updatedByName: string | null } | null;
   balance: number; history: FundHistoryRow[];
   week: {
-    weekStart: string; weekEnd: string; finished: boolean; cashIn: number; stockMoney: number; runningCosts: number; profit: number;
+    weekStart: string; weekEnd: string; finished: boolean; cashIn: number; stockMoney: number; runningCosts: number; deliveryFeesKept?: number; profit: number;
     payments: number; paymentsMissingCost: number; safeToTake: number; locked: boolean;
     move: { weekStart: string; amount: number; expectedAmount: number; movedOn: string; createdByName: string } | null;
   };
@@ -6540,7 +6540,7 @@ export type HealthStatus = "overstocked" | "buy_soon" | "healthy" | "not_selling
 export type StockHealthData = {
   today: string; ready: boolean; month: string; months: string[];
   settings: BuySettings;
-  profit: { profit: number; inExtraStock: number; inCash: number; cashIn: number; stockMoney: number; runningCosts: number; extraBought: number; extraStockNow: number; monthFinished: boolean };
+  profit: { profit: number; inExtraStock: number; inCash: number; cashIn: number; stockMoney: number; runningCosts: number; deliveryFeesKept?: number; extraBought: number; extraStockNow: number; monthFinished: boolean };
   capital: {
     weekStart: string; stockValue: number; fund: number; fundStarted: boolean; withAgents: number; total: number; change: number | null;
     weeks: Array<{ weekStart: string; stockValue: number; fund: number; withAgents: number; total: number }>;

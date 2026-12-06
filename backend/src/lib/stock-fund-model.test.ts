@@ -11,6 +11,17 @@ test("a part payment carries its share; a correction takes its share back", () =
   assert.equal(stockShareOfPayment({ delta: -12500, orderAmount: 25000, orderCogs: 8000 }), -4000);
 });
 
+test("the agent's kept delivery fee: paying amount − fee is a FULL payment", () => {
+  // ₦25,500 order, agent keeps ₦5,000, pays in ₦20,500: all ₦8,000 of goods came back.
+  assert.equal(stockShareOfPayment({ delta: 20500, orderAmount: 25500, orderCogs: 8000, agentFee: 5000 }), 8000);
+  // Half of what was due is half the goods.
+  assert.equal(stockShareOfPayment({ delta: 10250, orderAmount: 25500, orderCogs: 8000, agentFee: 5000 }), 4000);
+  // A fee as big as the order is not a fee to net off.
+  assert.equal(stockShareOfPayment({ delta: 5000, orderAmount: 5000, orderCogs: 2000, agentFee: 5000 }), 2000);
+  // Paying more than due never carries more than the goods' cost.
+  assert.equal(stockShareOfPayment({ delta: 25500, orderAmount: 25500, orderCogs: 8000, agentFee: 5000 }), 8000);
+});
+
 test("never more stock money than the payment itself", () => {
   assert.equal(stockShareOfPayment({ delta: 5000, orderAmount: 5000, orderCogs: 9000 }), 5000);
   assert.equal(stockShareOfPayment({ delta: 3000, orderAmount: 0, orderCogs: 9000 }), 3000);
