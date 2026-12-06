@@ -6569,6 +6569,22 @@ export type StockProductDetail = {
   restock: { windowDays: number; sendTotal: number; sendHubs: number; enoughHubs: number; tooMuchHubs: number; tooMuchPieces: number };
   monthMoney: { ordersPlaced: number; byStatus: Array<{ status: string; count: number; value: number }>; cashIn: number; stockMoney: number; payments: number };
 };
+// ── Finance & Accounting › financial intelligence ─────────────────────────
+// Stock log by Lagos day from 1 Sep 2026 (proven exact from then), stock in the
+// network now, supplier buys on the way, and cash remitted by agents per day.
+export type FinanceIntelMove = { date: string; productId: string; received: number; delivered: number; toAgents: number; toWarehouse: number; adjust: number };
+export type FinanceIntelStock = {
+  start: string;
+  today: string;
+  now: Array<{ productId: string; name: string; warehouse: number; hubs: number; inTransit: number }>;
+  moves: FinanceIntelMove[];
+  openBuys: Array<{ productId: string; pieces: number; cost: number; boughtOn: string }>;
+  remitted: Array<{ date: string; agentId: string | null; amount: number }>;
+};
+export const financeIntelApi = {
+  stock: () => get<FinanceIntelStock>("/api/finance-intel/stock")
+};
+
 export const stockBuyingApi = {
   plan: () => get<BuyPlanData>("/api/stock-buying/plan"),
   buys: () => get<{ buys: StockBuy[]; ready: boolean }>("/api/stock-buying/buys"),
