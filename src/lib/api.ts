@@ -6547,8 +6547,21 @@ export type StockHealthData = {
   };
   products: Array<{
     productId: string; name: string; imageUrl: string | null; held: number; soldPerMonth: number; monthsHeld: number | null;
-    status: HealthStatus; moneyTiedUp: number; extraPieces: number; extraValue: number; missingCost: boolean;
+    status: HealthStatus; moneyTiedUp: number; extraPieces: number; extraValue: number; missingCost: boolean; onOrderForm?: boolean; withAgents?: number; onTheWay?: number;
   }>;
+};
+export type StockProductDetail = {
+  today: string; month: string; settings: BuySettings;
+  product: { productId: string; name: string; imageUrl: string | null; unitCost: number; onOrderForm: boolean };
+  stock: { withAgents: number; onTheWay: number; held: number; warehouse: number; moneyTiedUp: number; extraPieces: number; extraValue: number; monthsHeld: number | null; status: HealthStatus; soldPerMonth: number };
+  plan: { need: number; alreadyHave: number; safeToBuy: number };
+  monthly: Array<{ month: string; soFar: boolean; main: number; addOn: number; gift: number; total: number; orders: number }>;
+  hubs: Array<{
+    locationId: string; agentName: string; hubName: string; state: string; left: number; onTheWay: number; soldPerMonth: number; monthsHeld: number | null; status: HealthStatus; value: number; extraPieces: number; extraValue: number;
+    advice: { verdict: "send" | "enough" | "too_much" | "not_selling"; send: number; weekly: number; daysLeft: number | null; deliveredLast4Weeks: number; urgency: "Critical" | "Restock Soon" | "Watch" | "Healthy" | null; reasons: string[] };
+  }>;
+  restock: { windowDays: number; sendTotal: number; sendHubs: number; enoughHubs: number; tooMuchHubs: number; tooMuchPieces: number };
+  monthMoney: { ordersPlaced: number; byStatus: Array<{ status: string; count: number; value: number }>; cashIn: number; stockMoney: number; payments: number };
 };
 export const stockBuyingApi = {
   plan: () => get<BuyPlanData>("/api/stock-buying/plan"),
@@ -6562,7 +6575,9 @@ export const stockBuyingApi = {
   setupFund: (body: { bankAccountId: string | null; openingAmount: number; startedOn: string }) => put<{ ok: boolean }>("/api/stock-buying/fund/setup", body),
   markMoved: (body: { weekStart: string; amount: number; note?: string | null }) => post<{ ok: boolean }>("/api/stock-buying/fund/moves", body),
   undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`),
-  health: (month?: string | null) => get<StockHealthData>(`/api/stock-buying/health${month ? `?month=${month}` : ""}`)
+  health: (month?: string | null) => get<StockHealthData>(`/api/stock-buying/health${month ? `?month=${month}` : ""}`),
+  healthProduct: (productId: string, month?: string | null) =>
+    get<StockProductDetail>(`/api/stock-buying/health/product?productId=${encodeURIComponent(productId)}${month ? `&month=${month}` : ""}`)
 };
 
 export const stockIntelApi = {

@@ -10,6 +10,7 @@ import { checkBuy, EXTRA_REASONS } from "../lib/stock-buy-model.js";
 import { loadFund, loadFundBalance, loadWeekSplit } from "../lib/stock-fund-data.js";
 import { addDays, splitBuy, sundayOf } from "../lib/stock-fund-model.js";
 import { loadStockHealth } from "../lib/stock-health-data.js";
+import { loadStockProductDetail } from "../lib/stock-product-detail.js";
 
 // ── Stock Buying (Owner) ────────────────────────────────────────────────────
 // GET    /api/stock-buying/plan          Buy Plan: safe to buy per product
@@ -23,6 +24,7 @@ import { loadStockHealth } from "../lib/stock-health-data.js";
 // POST   /api/stock-buying/fund/moves    "I have moved it" for one finished week
 // DELETE /api/stock-buying/fund/moves/:weekStart   undo a move ticked by mistake
 // GET    /api/stock-buying/health?month= Stock Health: month profit split, capital, months held
+// GET    /api/stock-buying/health/product?productId=&month=  one product in detail (hubs, months, money)
 //
 // Owner only, like Cash Flow: it shows what the business pays for stock.
 // Never moves stock and never writes an expense (see migration 376).
@@ -195,6 +197,21 @@ router.get("/health", async (req, res) => {
   } catch (error: any) {
     console.error("[stock-buying health]", error?.message ?? error);
     res.status(500).json({ error: error?.message ?? "Could not load Stock Health." });
+  }
+});
+
+router.get("/health/product", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const productId = typeof req.query.productId === "string" ? req.query.productId.trim() : "";
+  if (!productId) { res.status(400).json({ error: "Pick a product." }); return; }
+  try {
+    const detail = await loadStockProductDetail({ orgId: req.user!.orgId, branchId, productId, month: typeof req.query.month === "string" ? req.query.month : null });
+    if (!detail) { res.status(404).json({ error: "That product isn't in this branch. Pick another one." }); return; }
+    res.json(detail);
+  } catch (error: any) {
+    console.error("[stock-buying health product]", error?.message ?? error);
+    res.status(500).json({ error: error?.message ?? "Could not load this product's breakdown." });
   }
 });
 
