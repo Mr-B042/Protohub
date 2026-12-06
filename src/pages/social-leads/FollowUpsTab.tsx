@@ -9,6 +9,7 @@ import { Avatar, Card, CardTitle, Donut, Empty, Kpi, Modal, Pager, Pill, Product
 import { useLoad } from "./sl-data";
 import { DoneFollowUpModal, ScheduleModal } from "./LeadModals";
 import type { Shared } from "./SocialLeadsPage";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 const STATE_LOOK: Record<string, { label: string; tone: string; Icon: React.ComponentType<{ className?: string }> }> = {
   overdue: { label: "Overdue", tone: "red", Icon: AlertTriangle },
@@ -115,6 +116,7 @@ export default function FollowUpsTab({ shared }: { shared: Shared }) {
                         <td>
                           <span className="relative flex items-center gap-1">
                             {f.lead.phone ? <a href={`tel:${f.lead.phone}`} aria-label="Call" className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3FD9] hover:bg-[#F1EEFD]"><Phone className="h-[18px] w-[18px]" /></a> : <span className="inline-flex h-8 w-8 items-center justify-center text-gray-300"><Phone className="h-[18px] w-[18px]" /></span>}
+                            <CopyPhoneButton phone={f.lead.phone} who="customer" size="md" className="rounded-lg border-transparent" />
                             <button type="button" aria-label="Open conversation" onClick={() => shared.openLead(f.lead.id)} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3FD9] hover:bg-[#F1EEFD]"><MessageSquareText className="h-[18px] w-[18px]" /></button>
                             <button type="button" aria-label="More" onClick={() => setMenuFor(menuFor === f.id ? null : f.id)} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-700 hover:bg-gray-100 dark:text-slate-300"><MoreHorizontal className="h-[18px] w-[18px]" /></button>
                             {menuFor === f.id && f.state !== "completed" && (

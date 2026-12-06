@@ -4,6 +4,7 @@ import type { RecoveryCalendarDay, RecoveryCalendarView, RecoveryDayActivity } f
 // Reused, not re-derived: the console already owns one outcome vocabulary and
 // one set of tones for it, and a second copy here would drift.
 import { classifyFrontendFollowUpOutcome, followUpOutcomeToneClass } from "../lib/followUpOutcomes";
+import { CopyPhoneButton } from "./CopyPhoneButton";
 
 type Props = {
   view: RecoveryCalendarView;
@@ -711,6 +712,7 @@ export default function RecoveryBonusCalendar({ view, range, loading, formatMone
                                           <Phone className="h-3 w-3" />
                                         </a>
                                       ) : <span className="w-6 shrink-0" />}
+                                      <CopyPhoneButton phone={row.phone} who="customer" />
                                     </li>
                                   ))}
                                 </ul>

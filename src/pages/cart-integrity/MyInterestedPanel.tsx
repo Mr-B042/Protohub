@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, MessageCircle, Phone, PhoneCall, ShoppingBag, Sparkles, Timer } from "lucide-react";
 import { cartsApi, type InterestedFollowRow, type InterestedClosedRow } from "../../lib/api";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 // ── "My Interested customers" (Bright, 24 Nov 2026) ─────────────────────────
 // Every customer a rep logged Interested who has not become an order, with a
@@ -180,7 +181,7 @@ export function MyInterestedPanel({ isRep, onLog, onConvert, refreshKey = 0 }: {
                 <li key={c.cartId} className={`rounded-lg border px-3 py-2 text-[12.5px] ${c.batch >= 5 ? "border-rose-200 bg-rose-50/60" : "border-gray-200"}`}>
                   <div className="flex flex-wrap items-center gap-x-2">
                     <b className="text-gray-900 dark:text-slate-100">{c.customer || "No name"}</b>
-                    {c.phone && <a href={`tel:${c.phone}`} className="text-[#1F8FE0]">{c.phone}</a>}
+                    {c.phone && <span className="inline-flex items-center gap-1"><a href={`tel:${c.phone}`} className="!min-h-0 text-[#1F8FE0]">{c.phone}</a><CopyPhoneButton phone={c.phone} who="customer" size="xs" /></span>}
                     <span className="text-gray-600">{c.repName} · {c.closedOutcome}{c.closedReason ? ` (${c.closedReason})` : ""} · {dayLabel(c.closedAt)} {new Date(c.closedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}</span>
                     {c.batch >= 5 && <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-bold text-rose-700">{c.batch} closed within 30 min</span>}
                     {c.closedWithoutTap && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">no call tap</span>}

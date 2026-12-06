@@ -5,6 +5,7 @@ import {
 import { WhatsAppIcon } from "../../components/WhatsAppIcon";
 import { waybillFollowUpApi, type WfActiveRow, type WfLog, type WfResponseOption } from "../../lib/api";
 import { Pill, STATUS_LOOK, lagosTime } from "./wf-ui";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 type Props = {
   row: WfActiveRow;
@@ -145,7 +146,7 @@ export default function WaybillLogsModal({ row, options, onClose, onLog, onOpenW
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {/* Waybill details */}
           <section className="grid grid-cols-2 gap-3 rounded-[14px] bg-[#F5F2FE] p-3.5 dark:bg-violet-500/10 sm:grid-cols-3">
-            {detail(UserRound, "Receiving agent", <>{row.agentName || "—"}{row.agentPhone && <a href={`tel:${row.agentPhone}`} className="!min-h-0 block text-[12.5px] font-medium text-[#2F5BEA] hover:underline">{row.agentPhone}</a>}</>)}
+            {detail(UserRound, "Receiving agent", <>{row.agentName || "—"}{row.agentPhone && <span className="flex items-center gap-1.5"><a href={`tel:${row.agentPhone}`} className="!min-h-0 text-[12.5px] font-medium text-[#2F5BEA] hover:underline">{row.agentPhone}</a><CopyPhoneButton phone={row.agentPhone} who="agent" size="xs" /></span>}</>)}
             {detail(MapPin, "Destination", [row.city, row.state].filter(Boolean).join(", ") || "—")}
             {detail(Box, "Products", `${row.productName} (${row.quantity} pcs)`)}
             {detail(CalendarDays, "Dispatched", shortDay(dispatched))}

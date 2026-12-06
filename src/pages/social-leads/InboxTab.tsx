@@ -9,6 +9,7 @@ import { Avatar, Card, Pill, ProductThumb, STATUS, StatusChip, btn, duration, la
 import { KpiRow, useLoad, useStats } from "./sl-data";
 import { AddLeadModal, CloseLeadModal, CreateOrderModal, EditContactModal, ScheduleModal, TransferModal } from "./LeadModals";
 import type { Shared } from "./SocialLeadsPage";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 /** The Lagos day of a server time; "" when it cannot be read (never throws). */
 const lagosDayOf = (iso: string | null | undefined) => { const ms = toMs(iso);  return Number.isFinite(ms) ? new Date(ms + 3_600_000).toISOString().slice(0, 10) : ""; };
@@ -463,7 +464,7 @@ function LeadDetails({ detail, shared, onModal, onUpdate, onRequestPhone }: { de
         <Row icon={Phone}>
           <span className="flex items-center gap-2">
             {lead.phone ? <a href={`tel:${lead.phone}`} className="font-semibold text-gray-900 dark:text-slate-100">{lead.phone}</a> : <span className="text-gray-500">Not captured yet</span>}
-            {lead.phone && <button type="button" aria-label="Copy phone" onClick={() => { void navigator.clipboard?.writeText(lead.phone!); shared.onToast("Phone copied."); }} className="!min-h-0 text-gray-500"><Copy className="h-4 w-4" /></button>}
+            <CopyPhoneButton phone={lead.phone} who="customer" size="md" />
             {!lead.phone && !lead.manual && <button type="button" onClick={onRequestPhone} className="!min-h-0 ml-auto inline-flex items-center gap-1 rounded-lg bg-[#EEEBFC] px-2.5 py-1 text-[12.5px] font-semibold text-[#5B3FD9]">Request<ChevronRight className="h-3.5 w-3.5" /></button>}
           </span>
         </Row>

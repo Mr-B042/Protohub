@@ -36,6 +36,7 @@ import {
 // ⚠️ NOT A PRIVATE ₦ FORMATTER. A local one ignores both the branch's currency
 // and the hide-money toggle - it is how this page printed naira against cedi.
 import { money, payMoney } from "../lib/money-privacy";
+import { CopyPhoneButton } from "../components/CopyPhoneButton";
 
 export type SalesCloserSection =
   | "overview"
@@ -538,6 +539,7 @@ function LeadsInboxSection({
                             </button>
                           )}
                           <a href={`tel:+${normalizedWhatsAppDigits(lead.phone) ?? lead.phone.replace(/\D/g, "")}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600" title="Call"><Phone className="h-3.5 w-3.5" /></a>
+                          <CopyPhoneButton phone={lead.phone} who="customer" size="md" className="rounded-lg" />
                           {waDigits && (
                             <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer" className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-emerald-600 hover:border-emerald-300" title="Chat on WhatsApp"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                           )}
@@ -869,6 +871,7 @@ function FollowUpsSection({
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
                           <a href={`tel:+${normalizedWhatsAppDigits(row.phone) ?? row.phone.replace(/\D/g, "")}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:border-blue-300 hover:text-blue-600" title="Call"><Phone className="h-3.5 w-3.5" /></a>
+                          <CopyPhoneButton phone={row.phone} who="customer" size="md" className="rounded-lg" />
                           {waDigits && <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer" className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-emerald-600 hover:border-emerald-300" title="Chat on WhatsApp"><WhatsAppIcon className="h-3.5 w-3.5" /></a>}
                         </div>
                       </td>

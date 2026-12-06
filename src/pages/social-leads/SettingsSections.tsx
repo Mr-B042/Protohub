@@ -13,6 +13,7 @@ import { useLoad, useStats } from "./sl-data";
 import { LogsModal } from "./AutomationsTab";
 import { Box, DAYS, DayChecks, KpiTile, NotYet, SectionHeader, SetupGuide, TIME_OPTIONS, ToggleRow, copyText, daysLabel, minuteLabel, openAppPage, type Ctx } from "./SettingsTab";
 import { fillTemplate } from "./InboxTab";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 // ── Response & SLA ────────────────────────────────────────────────────────
 
@@ -256,6 +257,7 @@ function MiniConversation({ id, ctx, onChanged }: { id: string; ctx: Ctx; onChan
           <Avatar name={l.name} src={l.profilePic} size={40} platform={<PlatformIcon platform={l.platform} className="h-3.5 w-3.5" />} />
           <span className="min-w-0 flex-1"><b className="block truncate text-[15px]">{l.name}</b><span className="text-[12.5px] text-gray-600">Lead · <Pill tone="purple">{["order_created", "delivered", "lost"].includes(l.status) ? "Resolved" : l.awaitingSince ? "Pending" : "Open"}</Pill> · Assigned to {l.assignedName ?? "nobody"}</span></span>
           {l.phone && <a href={`tel:${l.phone}`} aria-label="Call" className={`${btn.icon} !rounded-full`}><Phone className="h-4 w-4" /></a>}
+          <CopyPhoneButton phone={l.phone} who="customer" size="md" className="!rounded-full" />
           <button type="button" aria-label="Open in Inbox" onClick={() => shared.openLead(id)} className={`${btn.icon} !rounded-full`}><MoreHorizontal className="h-4 w-4" /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
