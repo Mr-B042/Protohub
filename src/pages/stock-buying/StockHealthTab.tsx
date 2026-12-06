@@ -382,8 +382,8 @@ export function StockHealthTab() {
               </div>
               <span className="text-xl font-bold text-gray-400">+</span>
               <div className="min-w-[130px] flex-1 rounded-xl bg-gray-50 p-3">
-                <p className="flex items-center gap-1.5 text-sm text-gray-600"><Layers className="h-4 w-4" /> Stock Fund</p>
-                <p className="mt-1 text-xl font-bold text-gray-900">{c.fundStarted ? millions(c.fund) : "Not started"}</p>
+                <p className="flex items-center gap-1.5 text-sm text-gray-600"><Layers className="h-4 w-4" /> Stock Fund{c.fundAuto ? " (auto)" : ""}</p>
+                <p className={`mt-1 text-xl font-bold ${c.fund < 0 ? "text-rose-700" : "text-gray-900"}`}>{c.fundStarted ? millions(c.fund) : "Not started"}</p>
               </div>
               <span className="text-xl font-bold text-gray-400">+</span>
               <div className="min-w-[130px] flex-1 rounded-xl bg-gray-50 p-3">
@@ -404,6 +404,7 @@ export function StockHealthTab() {
             )}
             <p className="mt-3 text-xs text-gray-500">
               Agent stock at cost = pieces agents hold in their hubs + waybills on the way to them, at each product's cost. The warehouse is not counted. With agents = cash collected by agents and not yet handed over.
+              {c.fundAuto && ` Stock Fund = stock money agents paid in − warehouse waybills agents received (at cost), since ${dayShort(c.fundAuto.start)}.`}
               {!c.fundStarted && " Start the Stock Fund to add its balance here."}
             </p>
           </div>

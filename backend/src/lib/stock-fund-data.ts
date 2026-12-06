@@ -21,20 +21,17 @@ export async function loadWeekSplit(orgId: string, branchId: string, weekStart: 
   return { weekStart, weekEnd, ...(await loadCashSplit(orgId, branchId, weekStart, weekEnd)) };
 }
 
-/** Cash split for any run of days, first to last (both included). Used by Stock Health for a month. */
-export async function loadCashSplit(orgId: string, branchId: string, from: string, to: string) {
-  const [remits, expenses] = await Promise.all([
-    fetchAllRowsOrThrow<any>(() => supabase.from("remittance_transactions")
-      .select("id, order_id, delta_amount, received_at")
-      .eq("org_id", orgId).eq("branch_id", branchId)
-      .gte("received_at", lagosStart(from)).lt("received_at", lagosStart(addDays(to, 1)))
-      .order("id", { ascending: true }) as any),
-    fetchAllRowsOrThrow<any>(() => supabase.from("expenses")
-      .select("id, category, amount, bank_account_id")
-      .eq("org_id", orgId).eq("branch_id", branchId)
-      .gte("date", from).lte("date", to)
-      .order("id", { ascending: true }) as any)
-  ]);
+/**
+ * Every agent payment between two days (both included), each with the order
+ * facts its stock money is worked out from. Shared by the cash split and the
+ * automatic Stock Fund, so both use one rule.
+ */
+export async function loadPaymentsWithCost(orgId: string, branchId: string, from: string, to: string) {
+  const remits = await fetchAllRowsOrThrow<any>(() => supabase.from("remittance_transactions")
+    .select("id, order_id, delta_amount, received_at")
+    .eq("org_id", orgId).eq("branch_id", branchId)
+    .gte("received_at", lagosStart(from)).lt("received_at", lagosStart(addDays(to, 1)))
+    .order("id", { ascending: true }) as any);
   const orderIds = [...new Set(remits.map((r) => String(r.order_id ?? "")).filter(Boolean))];
   // launch-safe: Owner-only page; ids come from this branch's agent payments, and
   // every paid order's product cost is stock money, Silent Test included.
@@ -53,10 +50,25 @@ export async function loadCashSplit(orgId: string, branchId: string, from: strin
       missingCost: cogs.source === "live" && lines.some((line) => (costs.get(line.productId) ?? 0) <= 0)
     });
   }
-  const payments: WeekPayment[] = remits.map((r) => {
+  return remits.map((r): WeekPayment & { receivedAt: string } => {
     const info = orderInfo.get(String(r.order_id ?? ""));
-    return { delta: num(r.delta_amount), orderAmount: info?.amount ?? 0, orderCogs: info?.cogs ?? 0, agentFee: info?.fee ?? 0, missingCost: !info || info.missingCost };
+    return {
+      receivedAt: String(r.received_at ?? ""),
+      delta: num(r.delta_amount), orderAmount: info?.amount ?? 0, orderCogs: info?.cogs ?? 0, agentFee: info?.fee ?? 0, missingCost: !info || info.missingCost
+    };
   });
+}
+
+/** Cash split for any run of days, first to last (both included). Used by Stock Health for a month. */
+export async function loadCashSplit(orgId: string, branchId: string, from: string, to: string) {
+  const [payments, expenses] = await Promise.all([
+    loadPaymentsWithCost(orgId, branchId, from, to),
+    fetchAllRowsOrThrow<any>(() => supabase.from("expenses")
+      .select("id, category, amount, bank_account_id")
+      .eq("org_id", orgId).eq("branch_id", branchId)
+      .gte("date", from).lte("date", to)
+      .order("id", { ascending: true }) as any)
+  ]);
   // A stock purchase is the fund's job, never a running cost.
   // An order's own delivery fee (EXP-DEL-<order>, category Delivery) is kept by
   // the agent out of the cash, so cash in is already short of it: counting it

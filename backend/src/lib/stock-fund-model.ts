@@ -119,3 +119,48 @@ export function addDays(dayKey: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+// ── Automatic Stock Fund (Bright, 6 Dec 2026: "should be auto"; option a) ──
+// Money IN  = the stock money inside each agent payment (stockShareOfPayment).
+// Money OUT = every waybill from the warehouse that an agent RECEIVED, at the
+//             product's cost: stock sent out to be sold uses the fund.
+// Balance runs from the start week. Below zero = more stock went to agents than
+// stock money came back (the rest came from profit or old stock).
+
+export type AutoFundIn = { day: string; stock: number };
+export type AutoFundOut = { day: string; value: number; pieces: number; waybillId: string };
+export type AutoFundWeek = { weekStart: string; weekEnd: string; stockIn: number; stockOut: number; waybills: number; pieces: number; balance: number };
+
+export function autoFundWeeks(args: { start: string; today: string; ins: AutoFundIn[]; outs: AutoFundOut[] }): { weeks: AutoFundWeek[]; balance: number; totalIn: number; totalOut: number } {
+  const first = sundayOf(args.start);
+  const last = sundayOf(args.today);
+  const map = new Map<string, AutoFundWeek>();
+  for (let w = first; w <= last; w = addDays(w, 7)) {
+    map.set(w, { weekStart: w, weekEnd: addDays(w, 6), stockIn: 0, stockOut: 0, waybills: 0, pieces: 0, balance: 0 });
+  }
+  for (const p of args.ins) {
+    if (p.day < args.start || p.day > args.today) continue;
+    const week = map.get(sundayOf(p.day));
+    if (week) week.stockIn += num(p.stock);
+  }
+  const counted = new Set<string>();
+  for (const o of args.outs) {
+    if (o.day < args.start || o.day > args.today) continue;
+    const week = map.get(sundayOf(o.day));
+    if (!week) continue;
+    week.stockOut += num(o.value);
+    week.pieces += num(o.pieces);
+    const key = `${week.weekStart}::${o.waybillId}`;
+    if (!counted.has(key)) { counted.add(key); week.waybills += 1; }
+  }
+  let balance = 0, totalIn = 0, totalOut = 0;
+  const weeks = [...map.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart)).map((w) => {
+    // A week's money in can't go below zero: corrections only cancel what came in.
+    const stockIn = round(Math.max(0, w.stockIn));
+    const stockOut = round(w.stockOut);
+    balance = round(balance + stockIn - stockOut);
+    totalIn += stockIn; totalOut += stockOut;
+    return { ...w, stockIn, stockOut, balance };
+  });
+  return { weeks, balance, totalIn: round(totalIn), totalOut: round(totalOut) };
+}

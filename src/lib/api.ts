@@ -6542,13 +6542,17 @@ export type StockHealthData = {
   settings: BuySettings;
   profit: { profit: number; inExtraStock: number; inCash: number; cashIn: number; stockMoney: number; runningCosts: number; deliveryFeesKept?: number; extraBought: number; extraStockNow: number; monthFinished: boolean };
   capital: {
-    weekStart: string; stockValue: number; fund: number; fundStarted: boolean; withAgents: number; total: number; change: number | null;
+    weekStart: string; stockValue: number; fund: number; fundStarted: boolean; fundAuto?: { start: string; totalIn: number; totalOut: number }; withAgents: number; total: number; change: number | null;
     weeks: Array<{ weekStart: string; stockValue: number; fund: number; withAgents: number; total: number }>;
   };
   products: Array<{
     productId: string; name: string; imageUrl: string | null; held: number; soldPerMonth: number; monthsHeld: number | null;
     status: HealthStatus; moneyTiedUp: number; extraPieces: number; extraValue: number; missingCost: boolean; onOrderForm?: boolean; withAgents?: number; onTheWay?: number;
   }>;
+};
+export type StockAutoFund = {
+  start: string; today: string; balance: number; totalIn: number; totalOut: number; waybillsMissingCost: number;
+  weeks: Array<{ weekStart: string; weekEnd: string; stockIn: number; stockOut: number; waybills: number; pieces: number; balance: number }>;
 };
 export type StockProductDetail = {
   today: string; month: string; settings: BuySettings;
@@ -6572,6 +6576,7 @@ export const stockBuyingApi = {
   remove: (id: string) => del<{ ok: boolean }>(`/api/stock-buying/buys/${encodeURIComponent(id)}`),
   saveSettings: (body: BuySettings) => put<{ ok: boolean }>("/api/stock-buying/settings", body),
   fund: (week?: string | null) => get<StockFundData>(`/api/stock-buying/fund${week ? `?week=${week}` : ""}`),
+  fundAuto: () => get<StockAutoFund>("/api/stock-buying/fund/auto"),
   setupFund: (body: { bankAccountId: string | null; openingAmount: number; startedOn: string }) => put<{ ok: boolean }>("/api/stock-buying/fund/setup", body),
   markMoved: (body: { weekStart: string; amount: number; note?: string | null }) => post<{ ok: boolean }>("/api/stock-buying/fund/moves", body),
   undoMove: (weekStart: string) => del<{ ok: boolean }>(`/api/stock-buying/fund/moves/${weekStart}`),

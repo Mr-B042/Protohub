@@ -9,7 +9,8 @@ import { fetchAllRowsOrThrow, REPORT_ROW_CEILING } from "./query-limits.js";
 import { summariseReceivables } from "./agent-receivables.js";
 import { isMissingTable, loadBuyPlan } from "./stock-buy-data.js";
 import { lastDayOf } from "./stock-buy-model.js";
-import { loadCashSplit, loadFundBalance } from "./stock-fund-data.js";
+import { loadCashSplit } from "./stock-fund-data.js";
+import { loadAutoFund } from "./stock-fund-auto.js";
 import { addDays, sundayOf } from "./stock-fund-model.js";
 import { capitalOf, changeVsLastWeek, extraStockValue, healthStatus, profitSplit, type CapitalWeek } from "./stock-health-model.js";
 
@@ -43,7 +44,7 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
   const [plan, cash, fund, withAgents, buysRes, formRes] = await Promise.all([
     loadBuyPlan({ orgId, branchId }),
     loadCashSplit(orgId, branchId, monthFrom, monthTo),
-    loadFundBalance(orgId, branchId),
+    loadAutoFund(orgId, branchId),
     cashWithAgents(orgId, branchId),
     supabase.from("stock_buys").select("extra_pieces, cost_per_piece")
       .eq("org_id", orgId).eq("branch_id", branchId).gte("bought_on", monthFrom).lte("bought_on", monthTo).limit(REPORT_ROW_CEILING),
@@ -86,9 +87,10 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
 
   // 2. Capital check: save this week's reading, then read the last 12 weeks.
   const weekStart = sundayOf(today);
-  const fundNow = fund.setup ? Math.max(0, fund.balance) : 0;
+  // Automatic fund (Bright, 6 Dec 2026): stock money in − warehouse waybills out.
+  const fundNow = fund.balance;
   const total = capitalOf({ stockValue, fund: fundNow, withAgents });
-  let ready = plan.ready && fund.ready;
+  let ready = plan.ready;
   const save = await supabase.from("stock_capital_weeks").upsert({
     branch_id: branchId, org_id: orgId, week_start: weekStart, stock_value: stockValue, fund: fundNow, with_agents: withAgents, total,
     updated_at: new Date().toISOString()
@@ -108,7 +110,7 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
     }),
     settings: plan.settings,
     profit: { ...split, cashIn: cash.cashIn, stockMoney: cash.stockMoney, runningCosts: cash.runningCosts, deliveryFeesKept: cash.deliveryFeesKept, extraBought, extraStockNow, monthFinished: month !== thisMonth },
-    capital: { weekStart, stockValue, fund: fundNow, fundStarted: Boolean(fund.setup), withAgents, total, change: changeVsLastWeek(weeks, weekStart), weeks },
+    capital: { weekStart, stockValue, fund: fundNow, fundStarted: true, fundAuto: { start: fund.start, totalIn: fund.totalIn, totalOut: fund.totalOut }, withAgents, total, change: changeVsLastWeek(weeks, weekStart), weeks },
     products
   };
 }

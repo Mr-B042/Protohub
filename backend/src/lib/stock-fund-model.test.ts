@@ -66,3 +66,24 @@ test("Sunday weeks", () => {
   assert.equal(sundayOf("2026-11-29"), "2026-11-29");
   assert.equal(addDays("2026-11-29", 6), "2026-12-05");
 });
+
+test("automatic fund: stock money in, received warehouse waybills out, running balance by Sunday week", async () => {
+  const { autoFundWeeks } = await import("./stock-fund-model.js");
+  const r = autoFundWeeks({
+    start: "2026-11-01", today: "2026-11-18",
+    ins: [{ day: "2026-11-02", stock: 100_000 }, { day: "2026-11-09", stock: 50_000 }, { day: "2026-10-30", stock: 999 }],
+    outs: [
+      { day: "2026-11-03", value: 30_000, pieces: 3, waybillId: "WB-1" },
+      { day: "2026-11-03", value: 10_000, pieces: 1, waybillId: "WB-1" },
+      { day: "2026-11-16", value: 200_000, pieces: 20, waybillId: "WB-2" }
+    ]
+  });
+  assert.deepEqual(r.weeks.map((w) => [w.weekStart, w.stockIn, w.stockOut, w.waybills, w.balance]), [
+    ["2026-11-01", 100_000, 40_000, 1, 60_000],
+    ["2026-11-08", 50_000, 0, 0, 110_000],
+    ["2026-11-15", 0, 200_000, 1, -90_000]
+  ]);
+  assert.equal(r.balance, -90_000);
+  assert.equal(r.totalIn, 150_000);
+  assert.equal(r.totalOut, 240_000);
+});
