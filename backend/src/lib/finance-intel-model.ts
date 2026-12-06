@@ -53,3 +53,29 @@ export function addEffect(into: MoveEffect, e: MoveEffect) {
   into.toWarehouse += e.toWarehouse; into.adjust += e.adjust;
   return into;
 }
+
+// ── Per agent hub (Agent Money & Stock) ────────────────────────────────────
+// A hub-to-hub waybill (e.g. Abuja → a Northern agent) is an internal transfer:
+// out of one hub when dispatched, into the other when received, in transit in
+// between. It is never a sale and never moves the network total.
+
+export type HubMoveRow = MoveRow & { toAgentLocationId: string | null };
+export type HubEffect = { received: number; delivered: number; returned: number; sentOut: number; adjust: number };
+export const emptyHubEffect = (): HubEffect => ({ received: 0, delivered: 0, returned: 0, sentOut: 0, adjust: 0 });
+
+/** What one log row did to which hub(s): [hubId, effect][]. */
+export function hubEffects(row: HubMoveRow): Array<[string, HubEffect]> {
+  const q = Math.abs(Number(row.qty) || 0);
+  const from = row.fromAgentLocationId, to = row.toAgentLocationId;
+  const one = (hub: string | null, patch: Partial<HubEffect>): Array<[string, HubEffect]> => (hub ? [[hub, { ...emptyHubEffect(), ...patch }]] : []);
+  switch (row.type) {
+    case "Distributed to Agent": return one(to, { received: q });
+    case "Waybill In": return one(to, { received: q });
+    case "Waybill Out": return one(from, { sentOut: q });
+    case "Order Fulfilled": return one(from, { delivered: q });
+    case "Return": return one(from, { returned: q });
+    case "Status Reversal": return one(to ?? from, { adjust: q });
+    case "Correction": return one(to ?? from, { adjust: Number(row.qty) || 0 });
+    default: return [];
+  }
+}

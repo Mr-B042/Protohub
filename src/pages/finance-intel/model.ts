@@ -29,8 +29,13 @@ export type FiOrder = {
   cogs: number;
   /** What the agent still owes on this order (agent-receivables rule). 0 when not delivered. */
   owed: number;
+  /** Delivery fee the agent recorded (0 = not priced yet), cash remitted so far, and Paid. */
+  fee?: number;
+  remitted?: number;
+  paid?: boolean;
   deliveredOn?: string;
 };
+export type FiAgent = { id: string; name: string; phone?: string; whatsapp?: string; state?: string; monthly?: boolean; active?: boolean };
 export type FiExpense = { id: string; type: string; amount: number; date: string; productId: string | null; productName: string; description: string };
 export type FiProfit = {
   revenue: number; cogs: number; recognizedLogistics: number; recordedOperatingExpense: number;
@@ -269,3 +274,298 @@ export function alerts(args: { agents: AgentRow[]; lowStock: Array<{ name: strin
   if (args.lowStock.length) out.push({ tone: "blue", who: "Inventory low", text: `${args.lowStock.length} product${args.lowStock.length === 1 ? "" : "s"} (≤ 20 pcs): ${args.lowStock.slice(0, 3).map((x) => `${x.name} ${x.left}`).join(", ")}` });
   return out;
 }
+
+// ── Agent money: what is due, when, and how late (spec §6.5–6.7) ────────────
+
+/** Open = still on its way to a delivery outcome. */
+export const OPEN_STATUSES = new Set(["New", "Confirmed", "In Process", "Dispatched", "Postponed"]);
+export const isOpen = (o: FiOrder) => OPEN_STATUSES.has(o.status);
+
+/**
+ * When an agent must hand the cash over. Per-delivery agents: 2 days after the
+ * delivery. Monthly agents (they settle fees at month end): 5 days after the
+ * month the delivery fell in. Shown on the page with the rule.
+ */
+export const REMIT_DAYS = 2;
+export const MONTHLY_GRACE_DAYS = 5;
+export const dueDate = (deliveredKey: string, monthly: boolean) => (monthly ? addDays(monthEnd(deliveredKey), MONTHLY_GRACE_DAYS) : addDays(deliveredKey, REMIT_DAYS));
+
+/** What an order should bring in: amount less the agent's recorded fee. */
+export const dueOn = (o: FiOrder) => {
+  const fee = o.fee ?? 0;
+  return fee > 0 && fee < o.amount ? o.amount - fee : o.amount;
+};
+/** Cash handed over against an order (Paid = all of it). */
+export const paidOn = (o: FiOrder) => (o.paid ? dueOn(o) : Math.min(dueOn(o), Math.max(0, o.remitted ?? 0)));
+
+export const AGING = ["Not yet due", "1–3 days", "4–7 days", "8–14 days", "15+ days"] as const;
+export type AgingBucket = (typeof AGING)[number];
+export function agingOf(daysLate: number): AgingBucket {
+  if (daysLate <= 0) return "Not yet due";
+  if (daysLate <= 3) return "1–3 days";
+  if (daysLate <= 7) return "4–7 days";
+  if (daysLate <= 14) return "8–14 days";
+  return "15+ days";
+}
+export const daysLate = (o: FiOrder, monthly: boolean, today: string) => (o.owed > 0 && o.deliveredKey ? daysBetween(dueDate(o.deliveredKey, monthly), today) - 1 : 0);
+
+export type AgentStatus = "Healthy" | "Follow-up Required" | "Overdue" | "Critical";
+/** Thresholds (spec §6.7): late cash decides, the remittance rate breaks ties. */
+export const STATUS_RULES = { followUpRate: 85, criticalDays: 8, criticalRate: 60 };
+export function agentStatus(a: { overdue: number; maxDaysLate: number; holding: number; remitRate: number | null }): AgentStatus {
+  if (a.overdue > 0 && (a.maxDaysLate >= STATUS_RULES.criticalDays || (a.remitRate ?? 100) < STATUS_RULES.criticalRate)) return "Critical";
+  if (a.overdue > 0) return "Overdue";
+  if (a.holding > 0 || (a.remitRate ?? 100) < STATUS_RULES.followUpRate) return "Follow-up Required";
+  return "Healthy";
+}
+
+export type AgentFull = AgentRow & {
+  state: string; units: number; failed: number; pending: number; pendingValue: number; oldestPendingDays: number | null;
+  overdue: number; maxDaysLate: number; aging: Record<AgingBucket, number>;
+  dueInPeriod: number; paidInPeriod: number; remitRate: number | null; lastRemit: string | null;
+  stockLeft: number; inTransit: number; stockValue: number; given: number; piecesDelivered: number; returned: number; sentOut: number;
+  status: AgentStatus; monthly: boolean; phone: string; whatsapp: string;
+};
+
+/**
+ * Everything the agent tabs show, one row per agent. Order figures follow the
+ * filter; stock and cash held are "right now"; remitted is in the period.
+ */
+export function agentTable(args: {
+  orders: FiOrder[]; agents: FiAgent[]; stock: StockData & { hubs?: Array<{ agentId: string; state: string; productId: string; quantity: number; inTransit: number }>; agentMoves?: Array<{ date: string; agentId: string; productId: string; received: number; delivered: number; returned: number; sentOut: number }> } | null;
+  period: Period; filter: FiFilter; today: string; unitCost: (productId: string, day: string) => number;
+}): AgentFull[] {
+  const { orders, agents, stock, period: p, filter, today } = args;
+  const info = new Map(agents.map((a) => [a.id, a]));
+  const rows = new Map<string, AgentFull>();
+  const row = (id: string, name = "") => {
+    let r = rows.get(id);
+    if (!r) {
+      const a = info.get(id);
+      r = {
+        agentId: id, name: a?.name || name || "Agent", state: a?.state ?? "", placed: 0, delivered: 0, rate: null, revenue: 0, remitted: 0, holding: 0, holdingOrders: 0,
+        units: 0, failed: 0, pending: 0, pendingValue: 0, oldestPendingDays: null, overdue: 0, maxDaysLate: 0,
+        aging: { "Not yet due": 0, "1–3 days": 0, "4–7 days": 0, "8–14 days": 0, "15+ days": 0 },
+        dueInPeriod: 0, paidInPeriod: 0, remitRate: null, lastRemit: null, stockLeft: 0, inTransit: 0, stockValue: 0, given: 0, piecesDelivered: 0, returned: 0, sentOut: 0,
+        status: "Healthy", monthly: Boolean(a?.monthly), phone: a?.phone ?? "", whatsapp: a?.whatsapp ?? ""
+      };
+      rows.set(id, r);
+    }
+    return r;
+  };
+  const f = { ...filter, agentId: undefined };
+  const placedDelivered = new Map<string, number>();
+  for (const o of orders) {
+    if (!o.agentId || !matches(o, f)) continue;
+    const monthly = Boolean(info.get(o.agentId)?.monthly);
+    if (inRange(o.createdKey, p.from, p.to)) {
+      const r = row(o.agentId, o.agentName); r.placed += 1;
+      if (isDelivered(o)) placedDelivered.set(o.agentId, (placedDelivered.get(o.agentId) ?? 0) + 1);
+      if (isFailed(o)) r.failed += 1;
+    }
+    if (isDelivered(o) && inRange(o.deliveredKey, p.from, p.to)) {
+      const r = row(o.agentId, o.agentName); r.delivered += 1; r.revenue += o.amount; r.units += o.units;
+      r.dueInPeriod += dueOn(o); r.paidInPeriod += paidOn(o);
+    }
+    if (o.owed > 0) {
+      const r = row(o.agentId, o.agentName); r.holding += o.owed; r.holdingOrders += 1;
+      const late = daysLate(o, monthly, today);
+      r.aging[agingOf(late)] += o.owed;
+      if (late > 0) { r.overdue += o.owed; r.maxDaysLate = Math.max(r.maxDaysLate, late); }
+    }
+    if (isOpen(o) && o.status !== "New") {
+      const r = row(o.agentId, o.agentName); r.pending += 1; r.pendingValue += o.amount;
+      const age = daysBetween(o.createdKey, today) - 1;
+      r.oldestPendingDays = Math.max(r.oldestPendingDays ?? 0, age);
+    }
+  }
+  if (stock) {
+    const pick = (productId: string) => !filter.productId || productId === filter.productId;
+    if (!filter.productId && !filter.state) for (const m of stock.remitted) if (m.agentId) {
+      if (inRange(m.date, p.from, p.to)) row(m.agentId).remitted += m.amount;
+      const r = rows.get(m.agentId); if (r && (!r.lastRemit || m.date > r.lastRemit)) r.lastRemit = m.date;
+    }
+    for (const h of stock.hubs ?? []) if (h.agentId && pick(h.productId)) {
+      const r = row(h.agentId); r.stockLeft += h.quantity; r.inTransit += h.inTransit; r.stockValue += (h.quantity + h.inTransit) * args.unitCost(h.productId, today);
+      if (!r.state && h.state) r.state = h.state;
+    }
+    for (const m of stock.agentMoves ?? []) if (pick(m.productId) && inRange(m.date, p.from, p.to)) {
+      const r = row(m.agentId); r.given += m.received; r.piecesDelivered += m.delivered; r.returned += m.returned; r.sentOut += m.sentOut;
+    }
+  }
+  for (const r of rows.values()) {
+    r.rate = pct(placedDelivered.get(r.agentId) ?? 0, r.placed);
+    r.remitRate = pct(r.paidInPeriod, r.dueInPeriod);
+    r.status = agentStatus(r);
+  }
+  return [...rows.values()].filter((r) => !filter.agentId || r.agentId === filter.agentId)
+    .filter((r) => r.placed || r.delivered || r.remitted || r.holding || r.stockLeft || r.inTransit || r.pending)
+    .sort((a, b) => b.placed - a.placed || b.holding - a.holding || b.stockLeft - a.stockLeft);
+}
+
+// ── Products: the shared table and what to do about each ────────────────────
+
+export type ProductFull = ProductRow & {
+  failed: number; pending: number; delivery: number; bonus: number; otherDirect: number; contribution: number;
+  cpo: number | null; cpd: number | null; roas: number | null; breakEvenCpd: number | null; matureRate: number | null; matureDelivered: number;
+  daysOfStock: number | null;
+};
+
+/** Orders placed at least this long ago have had time to reach an outcome. */
+export const MATURE_DAYS = 7;
+
+export function productTable(args: {
+  orders: FiOrder[]; expenses: FiExpense[]; profit: ProfitFn; period: Period; basis: Basis; filter: FiFilter;
+  names: Map<string, string>; stockEnd: Map<string, number> | null; today: string; onlyIds?: string[];
+}): ProductFull[] {
+  const { orders, expenses, profit, period: cp, basis, filter, today } = args;
+  const peopleFilter = Boolean(filter.agentId || filter.state);
+  const ids = new Set<string>(args.onlyIds ?? []);
+  if (!args.onlyIds) for (const o of orders) {
+    if (!o.productId || !matches(o, filter)) continue;
+    if (inRange(o.createdKey, cp.from, cp.to) || (isDelivered(o) && inRange(o.deliveredKey, cp.from, cp.to))) ids.add(o.productId);
+  }
+  if (!args.onlyIds && !peopleFilter) for (const e of expenses) if (e.type === AD && e.productId && inRange(e.date, cp.from, cp.to) && (!filter.productId || e.productId === filter.productId)) ids.add(e.productId);
+  const matureTo = addDays(today, -MATURE_DAYS);
+  const last28From = addDays(today, -27);
+  return [...ids].map((productId) => {
+    const f = { ...filter, productId };
+    const r = profit({ period: cp, basis, filter: f });
+    const c = cohort(orders, cp, f);
+    const d = deliveredFor(orders, cp, basis, f);
+    const ad = peopleFilter ? 0 : adSpendIn(expenses, cp, f);
+    const delivery = r.recognizedLogistics;
+    const bonus = r.totalBonusExpense;
+    const otherDirect = Math.max(0, r.recordedOperatingExpense - ad);
+    const contribution = r.revenue - r.cogs - delivery - bonus - ad - otherDirect;
+    const matureP = { ...cp, to: cp.to < matureTo ? cp.to : matureTo };
+    const mature = matureP.from <= matureP.to ? cohort(orders, matureP, f) : null;
+    const left = args.stockEnd ? Math.max(0, args.stockEnd.get(productId) ?? 0) : null;
+    const sold28 = sum(orders.filter((o) => isDelivered(o) && o.deliveredKey >= last28From), (o) => sum(o.lines.filter((l) => l.productId === productId), (l) => l.qty));
+    return {
+      productId, name: args.names.get(productId) ?? d[0]?.productName ?? "Product", placed: c.placed, delivered: d.length, rate: c.rate,
+      units: sum(d, (o) => o.units), revenue: r.revenue, cogs: r.cogs, adSpend: ad, net: r.netProfit, margin: pct(r.netProfit, r.revenue), stockLeft: left,
+      failed: c.failed, pending: c.pending, delivery, bonus, otherDirect, contribution,
+      cpo: c.placed ? ad / c.placed : null, cpd: c.delivered ? ad / c.delivered : null, roas: ad > 0 ? r.revenue / ad : null,
+      breakEvenCpd: d.length ? (r.revenue - r.cogs - delivery - bonus) / d.length : null,
+      matureRate: mature?.rate ?? null, matureDelivered: mature?.delivered ?? 0,
+      daysOfStock: left === null ? null : sold28 > 0 ? left / (sold28 / 28) : null
+    };
+  }).sort((a, b) => b.revenue - a.revenue || b.adSpend - a.adSpend || b.placed - a.placed);
+}
+
+export type Verdict = "Scale" | "Maintain" | "Optimize" | "Pause" | "Insufficient Data" | "Awaiting Delivery Outcomes" | "Restock";
+export type Decision = { verdict: Verdict; reason: string; action: string };
+
+/**
+ * Spec §7.8–7.10 and §9.3: never on ROAS alone. Checks, in order: enough
+ * orders, outcomes in, contribution, cost per delivered vs break-even (with a
+ * 20% safety margin), matured delivery rate, then stock.
+ */
+export function decide(r: ProductFull, money: (v: number) => string): Decision {
+  const be = r.breakEvenCpd;
+  if (r.placed < 5 || r.delivered < 3) return { verdict: "Insufficient Data", reason: `${r.placed} orders and ${r.delivered} delivered: too few to judge.`, action: "Keep collecting results before changing spend." };
+  if (r.placed > 0 && r.pending / r.placed > 0.4) return { verdict: "Awaiting Delivery Outcomes", reason: `${r.pending} of ${r.placed} orders are still pending.`, action: "Wait for deliveries to finish before judging." };
+  const cpdOk = r.cpd === null || (be !== null && r.cpd <= be * 0.8);
+  const cpdOver = r.cpd !== null && be !== null && r.cpd > be;
+  // Judge delivery on orders old enough to have an outcome (7+ days), when there are enough of them.
+  const useMature = r.matureRate !== null && r.matureDelivered >= 5;
+  const dr = (useMature ? r.matureRate : r.rate) ?? 0;
+  const drText = `${dr.toFixed(1)}% delivered${useMature ? ` (orders ${MATURE_DAYS}+ days old)` : ""}`;
+  if (r.contribution < 0 && cpdOver && r.matureDelivered >= 5) return { verdict: "Pause", reason: `Contribution ${money(r.contribution)}; cost per delivered ${money(r.cpd ?? 0)} is above break-even ${money(be ?? 0)}.`, action: "Investigate before spending more: ads, price or delivery cost." };
+  if (r.daysOfStock !== null && r.daysOfStock < 7 && r.contribution > 0) return { verdict: "Restock", reason: `About ${Math.max(0, Math.floor(r.daysOfStock))} days of stock left at the last 4 weeks' sales.`, action: "Restock before increasing spend." };
+  if (r.contribution > 0 && cpdOk && dr >= 70) return { verdict: "Scale", reason: `${drText}, contribution ${money(r.contribution)}, cost per delivered well under break-even.`, action: "Consider increasing the budget gradually while watching delivery rate and contribution." };
+  if (r.contribution > 0 && (cpdOver || dr < 60)) return { verdict: "Optimize", reason: cpdOver ? `Cost per delivered ${money(r.cpd ?? 0)} is above break-even ${money(be ?? 0)}.` : `Only ${drText}.`, action: cpdOver ? "Improve the ads or the offer before spending more." : "Review states and agents with the most failed orders." };
+  if (r.contribution > 0) return { verdict: "Maintain", reason: `Profitable (${money(r.contribution)}) but not yet strong enough to scale.`, action: "Keep spend steady and test new creatives." };
+  return { verdict: "Optimize", reason: `Contribution ${money(r.contribution)} after ads and direct costs.`, action: "Check ad spend, price and delivery costs." };
+}
+
+// ── Cash forecast (spec §8.9) ───────────────────────────────────────────────
+
+export type ForecastDay = { day: string; inflow: number; outflow: number; closing: number | null };
+/**
+ * Next 7 days from simple, stated assumptions: inflow = average daily
+ * remittances of the last 14 days (base), outflow = average daily cash paid out
+ * over the same days. Optimistic +20% in / −10% out, conservative −20% in / +10% out.
+ */
+export function forecast(args: { today: string; recentIn: number[]; recentOut: number[]; opening: number | null; scenario: "optimistic" | "base" | "conservative" }): ForecastDay[] {
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+  const k = args.scenario === "optimistic" ? { i: 1.2, o: 0.9 } : args.scenario === "conservative" ? { i: 0.8, o: 1.1 } : { i: 1, o: 1 };
+  const inflow = avg(args.recentIn) * k.i, outflow = avg(args.recentOut) * k.o;
+  let bal = args.opening;
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(args.today, i + 1);
+    if (bal !== null) bal = bal + inflow - outflow;
+    return { day, inflow, outflow, closing: bal };
+  });
+}
+
+// ── Table/chart rows: one per day up to 31 days, otherwise one per Sunday week ──
+
+export type Bucket = { key: string; from: string; to: string; label: string };
+export function buckets(p: Period, today: string): Bucket[] {
+  const c = counted(p, today);
+  if (c.from > c.to) return [];
+  if (daysBetween(c.from, c.to) <= 31) return daysOf(c.from, c.to).map((d) => ({ key: d, from: d, to: d, label: `${weekday(d)}, ${shortDay(d)}` }));
+  const out: Bucket[] = [];
+  for (let s = sundayOf(c.from); s <= c.to; s = addDays(s, 7)) {
+    const from = s < c.from ? c.from : s;
+    const e = addDays(s, 6);
+    const to = e > c.to ? c.to : e;
+    out.push({ key: from, from, to, label: `${shortDay(from)} – ${shortDay(to)}` });
+  }
+  return out;
+}
+
+// ── Product money recovery (spec §5) ────────────────────────────────────────
+
+/** Product cost of pieces delivered, per delivery day, from `from` on. */
+export function costByDay(orders: FiOrder[], unitCost: (productId: string, day: string) => number, productId: string | null, from: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const o of orders) {
+    if (!isDelivered(o) || !o.deliveredKey || o.deliveredKey < from) continue;
+    const v = sum(o.lines.filter((l) => !productId || l.productId === productId), (l) => l.qty * unitCost(l.productId, o.deliveredKey));
+    if (v) out.set(o.deliveredKey, (out.get(o.deliveredKey) ?? 0) + v);
+  }
+  return out;
+}
+
+export type Pieces = {
+  opening: number; received: number; onTheWay: number; purchased: number; sold: number; corrections: number;
+  warehouse: number; hubs: number; inTransit: number; remaining: number; pending: number;
+};
+/** Where a product's pieces have gone since the stock log start. Moving stock between places is never a sale. */
+export function piecesOf(stock: StockData, orders: FiOrder[], productId: string | null): Pieces {
+  const mine = <T extends { productId: string | null }>(r: T) => !productId || r.productId === productId;
+  const opening = sum([...stockAtEnd(stock, addDays(stock.start, -1))].filter(([pid]) => !productId || pid === productId), ([, q]) => Math.max(0, q));
+  const moves = stock.moves.filter(mine);
+  const received = sum(moves, (m) => m.received);
+  const onTheWay = sum(stock.openBuys.filter(mine), (b) => b.pieces);
+  const now = stock.now.filter(mine);
+  const linePieces = (o: FiOrder) => sum(o.lines.filter((l) => !productId || l.productId === productId), (l) => l.qty);
+  const sold = sum(orders.filter((o) => isDelivered(o) && o.deliveredKey >= stock.start), linePieces);
+  const pending = sum(orders.filter((o) => isOpen(o) && o.status !== "New"), linePieces);
+  const warehouse = sum(now, (n) => n.warehouse), hubs = sum(now, (n) => n.hubs), inTransit = sum(now, (n) => n.inTransit);
+  return { opening, received, onTheWay, purchased: opening + received + onTheWay, sold, corrections: sum(moves, (m) => m.adjust), warehouse, hubs, inTransit, remaining: warehouse + hubs + inTransit, pending };
+}
+
+export type RecoveryLabel = "Capital Recovered" | "On Track" | "Recovering" | "At Risk" | "Needs Investigation";
+/**
+ * Spec §5.1: never on the percentage alone. Pace (weeks left at the last 4
+ * weeks' rate) decides, and a product losing money since the log start is
+ * flagged however far its stock has sold.
+ */
+export function recoveryLabel(r: Recovery, contribution: number | null): RecoveryLabel {
+  if (r.status === "done") return "Capital Recovered";
+  if (contribution !== null && contribution < 0) return "Needs Investigation";
+  if (r.status === "no_sales") return "Needs Investigation";
+  if (r.status === "on_track") return "On Track";
+  if (r.status === "slow") return "Recovering";
+  return "At Risk";
+}
+export const RECOVERY_TONE: Record<RecoveryLabel, "green" | "amber" | "red" | "blue" | "purple"> = {
+  "Capital Recovered": "purple", "On Track": "green", Recovering: "amber", "At Risk": "red", "Needs Investigation": "red"
+};
+
+/** Money left after selling costs (no product cost): what pays back the stock (spec §5.3 C, ongoing model). */
+export const afterSellingCosts = (r: FiProfit, adSpend: number) => r.revenue - r.recognizedLogistics - r.totalBonusExpense - Math.max(adSpend, r.recordedOperatingExpense);

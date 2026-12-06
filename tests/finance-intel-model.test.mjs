@@ -69,3 +69,53 @@ test("cohort keeps pending apart from failed", () => {
   const c = M.cohort([o("1", "Delivered"), o("2", "Failed"), o("3", "Confirmed"), o("4", "Delivered")], { kind: "day", from: TODAY, to: TODAY }, {});
   assert.deepEqual({ ...c }, { placed: 4, delivered: 2, failed: 1, pending: 1, rate: 50 });
 });
+
+const ord = (over) => ({ id: "x", status: "Delivered", amount: 10000, productId: "A", productName: "A", createdKey: "2026-12-01", deliveredKey: "2026-12-02", state: "Lagos", agentId: "g1", agentName: "G1", lines: [{ productId: "A", qty: 1 }], units: 1, cogs: 4000, owed: 0, fee: 2000, remitted: 0, paid: false, ...over });
+
+test("cash due nets off the agent's recorded fee; Paid is fully paid", () => {
+  assert.equal(M.dueOn(ord({})), 8000);
+  assert.equal(M.dueOn(ord({ fee: 0 })), 10000);
+  assert.equal(M.paidOn(ord({ remitted: 3000 })), 3000);
+  assert.equal(M.paidOn(ord({ paid: true })), 8000);
+});
+
+test("due dates and aging", () => {
+  assert.equal(M.dueDate("2026-12-02", false), "2026-12-04");
+  assert.equal(M.dueDate("2026-11-20", true), "2026-12-05");
+  assert.equal(M.agingOf(0), "Not yet due");
+  assert.equal(M.agingOf(5), "4–7 days");
+  assert.equal(M.agingOf(20), "15+ days");
+  // Delivered 2 Dec, due 4 Dec: on 6 Dec it is 2 days late.
+  assert.equal(M.daysLate(ord({ owed: 8000 }), false, "2026-12-06"), 2);
+});
+
+test("agent table: holding, overdue, remittance rate and status", () => {
+  const orders = [ord({ id: "1", owed: 8000 }), ord({ id: "2", paid: true }), ord({ id: "3", status: "Dispatched", deliveredKey: "" })];
+  const rows = M.agentTable({ orders, agents: [{ id: "g1", name: "Hub" }], stock: null, period: { kind: "week", from: "2026-11-29", to: "2026-12-05" }, filter: {}, today: "2026-12-06", unitCost: () => 0 });
+  const r = rows[0];
+  assert.equal(r.holding, 8000);
+  assert.equal(r.overdue, 8000);
+  assert.equal(r.remitRate, 50);
+  assert.equal(r.pending, 1);
+  assert.equal(r.status, "Critical"); // overdue and remittance rate below 60%
+});
+
+test("decisions never scale on thin or immature data", () => {
+  const base = { productId: "A", name: "A", placed: 30, delivered: 22, rate: 75, units: 22, revenue: 500000, cogs: 150000, adSpend: 80000, net: 100000, margin: 20, stockLeft: 400,
+    failed: 4, pending: 4, delivery: 60000, bonus: 10000, otherDirect: 0, contribution: 200000, cpo: 2667, cpd: 3636, roas: 6.25, breakEvenCpd: 12727, matureRate: 75, matureDelivered: 20, daysOfStock: 60 };
+  const money = (v) => String(Math.round(v));
+  assert.equal(M.decide(base, money).verdict, "Scale");
+  assert.equal(M.decide({ ...base, placed: 3, delivered: 2 }, money).verdict, "Insufficient Data");
+  assert.equal(M.decide({ ...base, pending: 20 }, money).verdict, "Awaiting Delivery Outcomes");
+  assert.equal(M.decide({ ...base, contribution: -5000, cpd: 15000 }, money).verdict, "Pause");
+  assert.equal(M.decide({ ...base, daysOfStock: 3 }, money).verdict, "Restock");
+  assert.equal(M.decide({ ...base, cpd: 13000 }, money).verdict, "Optimize");
+});
+
+test("forecast states its scenarios", () => {
+  const base = M.forecast({ today: "2026-12-06", recentIn: [100, 100], recentOut: [50, 50], opening: 1000, scenario: "base" });
+  assert.equal(base.length, 7);
+  assert.equal(base[6].closing, 1000 + 7 * 50);
+  const low = M.forecast({ today: "2026-12-06", recentIn: [100], recentOut: [50], opening: 0, scenario: "conservative" });
+  assert.equal(Math.round(low[0].inflow), 80);
+});

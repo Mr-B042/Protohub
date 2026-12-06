@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CalendarRange, ChevronDown, FolderOpen } from "lucide-react";
-import { INTEL_TABS, isIntelTab, PURPLE } from "./context";
+import { CalendarRange, ChevronDown, FolderOpen, Layers, Megaphone, RefreshCcw, Users, Zap } from "lucide-react";
+import { INTEL_TABS, isIntelTab, PURPLE, type IntelTab } from "./context";
+
+const ICON: Record<IntelTab, typeof CalendarRange> = {
+  "Daily Financial Intelligence": CalendarRange, "Product Money Recovery": Layers, "Agent Money & Stock": Users,
+  "Advertising Profitability": Megaphone, "Cash Flow & Receivables": RefreshCcw, "Financial Decision Center": Zap
+};
 
 /**
  * Finance & Accounting's top row: the intelligence tabs in front, every older
@@ -35,11 +40,11 @@ export default function WorkspaceTabs({ active, opsTabs, onPick }: { active: str
   return (
     <div className="-mx-1 overflow-x-auto px-1 pb-1 no-scrollbar">
       <nav className="flex min-w-max items-center gap-2" role="tablist" aria-label="Finance & Accounting">
-        {INTEL_TABS.map((tab) => (
+        {INTEL_TABS.map((tab) => { const I = ICON[tab]; return (
           <button key={tab} type="button" role="tab" aria-selected={active === tab} onClick={() => onPick(tab)} className={tabClass(active === tab)} style={active === tab ? { background: PURPLE } : undefined}>
-            <CalendarRange className="h-4 w-4" />{tab}
+            <I className="h-4 w-4" />{tab}
           </button>
-        ))}
+        ); })}
         <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={tabClass(onOps)} style={onOps ? { background: PURPLE } : undefined}>
           <FolderOpen className="h-4 w-4" />Operations &amp; Reports{onOps ? <span className="font-semibold opacity-90">· {active}</span> : null}<ChevronDown className="h-4 w-4" />
         </button>

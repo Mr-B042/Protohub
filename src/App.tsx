@@ -376,7 +376,7 @@ type AgentZone = string;
 type AgentStatus = "All Status" | "Active" | "Order in Progress" | "Inactive";
 type PayrollTab = "Pay Rates" | "Run Payroll" | "History";
 type CustomerSource = "Source: All" | "TikTok" | "Facebook" | "WhatsApp" | "Website";
-type FinanceTab = "Daily Financial Intelligence" | "Cash Flow" | "Financial Overview" | "Reports" | "Weekly Accounting" | "Sales Rep Finance" | "Agent Costs" | "Delivery Fee Audit" | "Remittance" | "Profit & Loss" | "Product Profitability" | "Package Performance" | "State Performance" | "Profitability";
+type FinanceTab = "Daily Financial Intelligence" | "Product Money Recovery" | "Agent Money & Stock" | "Advertising Profitability" | "Cash Flow & Receivables" | "Financial Decision Center" | "Cash Flow" | "Financial Overview" | "Reports" | "Weekly Accounting" | "Sales Rep Finance" | "Agent Costs" | "Delivery Fee Audit" | "Remittance" | "Profit & Loss" | "Product Profitability" | "Package Performance" | "State Performance" | "Profitability";
 type ManagerDashboardTab = "Overview" | "Targets" | "Bonus" | "Upsell Bonus" | "Upsell Performance" | "Rep Product Performance" | "Team Challenges" | "Weekly Reports" | "Inventory" | "Needs Attention";
 type RecoveryRepDashboardTab = "Overview" | "Work Queue" | "Activity Sheet" | "Customer Retention";
 // One screen of recovery cards. Big enough to be a real batch of calls,
@@ -2608,7 +2608,7 @@ type CustomerTypeFilter = (typeof customerTypeFilters)[number];
 const customerDeliveryFilters = ["Delivery History: All", "Has Delivered", "No Delivered Yet", "Has Cancelled", "Needs Attention"] as const;
 type CustomerDeliveryFilter = (typeof customerDeliveryFilters)[number];
 // The intelligence tabs come first; the rest sit under "Operations & Reports" (Bright, 6 Dec 2026).
-const financeTabs: FinanceTab[] = ["Daily Financial Intelligence", "Cash Flow", "Financial Overview", "Reports", "Weekly Accounting", "Sales Rep Finance", "Agent Costs", "Delivery Fee Audit", "Remittance", "Profit & Loss", "Product Profitability", "Package Performance", "State Performance", "Profitability"];
+const financeTabs: FinanceTab[] = ["Daily Financial Intelligence", "Product Money Recovery", "Agent Money & Stock", "Advertising Profitability", "Cash Flow & Receivables", "Financial Decision Center", "Cash Flow", "Financial Overview", "Reports", "Weekly Accounting", "Sales Rep Finance", "Agent Costs", "Delivery Fee Audit", "Remittance", "Profit & Loss", "Product Profitability", "Package Performance", "State Performance", "Profitability"];
 type FinanceLens = "Accounting" | "Performance" | "Cash Flow" | "Operational";
 const financeTabMeta: Record<FinanceTab, {
   primaryLens: FinanceLens;
@@ -2622,6 +2622,11 @@ const financeTabMeta: Record<FinanceTab, {
     summary: "What happened financially on any day or period: revenue, profit, cost, stock, agents and ads, read in plain English.",
     caution: "Revenue is not cash: cash remitted by agents is shown on its own."
   },
+  "Product Money Recovery": { primaryLens: "Accounting", lenses: ["Accounting", "Cash Flow"], summary: "Money put into each product's stock, how much has come back, and what is still tied up.", caution: "Recovered cost is not cash: cash collected is shown on its own." },
+  "Agent Money & Stock": { primaryLens: "Operational", lenses: ["Operational", "Cash Flow"], summary: "Which agents hold our stock and our money, and who is late.", caution: "Transfers between hubs are not sales." },
+  "Advertising Profitability": { primaryLens: "Performance", lenses: ["Performance"], summary: "Which products and campaigns turn ad money into profitable delivered orders.", caution: "Judge ads on the orders they brought in, once deliveries are in." },
+  "Cash Flow & Receivables": { primaryLens: "Cash Flow", lenses: ["Cash Flow"], summary: "Real money in and out, money owed by agents, and the next 7 days.", caution: "Revenue is not cash; expected collections are not guaranteed." },
+  "Financial Decision Center": { primaryLens: "Performance", lenses: ["Performance", "Accounting", "Cash Flow"], summary: "What to do next, from the other five tabs.", caution: "Recommendations show their evidence; nothing changes until someone acts." },
   "Cash Flow": {
     primaryLens: "Cash Flow",
     lenses: ["Cash Flow"],
@@ -23261,11 +23266,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       states.add(state);
       // agent-receivables rule: only a RECORDED fee nets off; Paid is settled.
       const owed = delivered && o.remittanceStatus !== "Paid" ? Math.max(0, o.amount - (o.logisticsCost ?? 0) - (o.amountRemitted ?? 0)) : 0;
+      const fee = o.logisticsCost ?? 0;
       return {
         id: o.id, status, amount: o.amount, productId: o.productId ?? null, productName: o.productName ?? "",
         createdKey: orderCreatedKey(o), deliveredKey: delivered ? orderDeliveredKey(o) : "", state,
         agentId: o.agentId ?? null, agentName: (o.agentId && agentNames.get(o.agentId)) || "",
-        lines, units: lines.reduce((t, l) => t + l.qty, 0), cogs: delivered ? costForOrder(o) : 0, owed
+        lines, units: lines.reduce((t, l) => t + l.qty, 0), cogs: delivered ? costForOrder(o) : 0, owed,
+        fee, remitted: o.amountRemitted ?? 0, paid: o.remittanceStatus === "Paid"
       };
     });
     return {
@@ -23275,18 +23282,26 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       orders,
       expenses: expenses.map((e) => ({ id: e.id, type: e.type, amount: e.amount, date: normalizeDateKey(e.date), productId: e.productId ?? null, productName: e.productName ?? "", description: e.description ?? "" })),
       products: products.map((pr) => ({
-        id: pr.id, name: pr.name, image: null,
+        id: pr.id, name: pr.name, image: packageCarouselImages(pr.packages?.[0] ?? { imageUrl: "", imageUrls: [] } as any)[0] ?? null,
         onForm: pr.active !== false && (pr.catalogType ?? "standard") !== "combo_only" && (pr.packages ?? []).some((pkg) => pkg.active)
       })).sort((a, b) => a.name.localeCompare(b.name)),
-      agents: agents.map((a) => ({ id: a.id, name: a.name })).sort((a, b) => a.name.localeCompare(b.name)),
+      agents: agents.map((a) => ({ id: a.id, name: a.name, phone: a.phone ?? "", whatsapp: a.whatsappPhone ?? "", state: agentPrimaryBaseState(a) ?? "", monthly: Boolean(a.monthlyRemittance) })).sort((a, b) => a.name.localeCompare(b.name)),
       states: [...states].filter((x) => x && x !== "Unknown").sort(),
       unitCost: (productId, day) => unitCostForProductInCurrency(productId, "NGN", day),
       profit: financeIntelProfit,
       money: formatMoney,
-      onAddExpense: () => openAdminExpenseCreateRoute()
+      onAddExpense: () => openAdminExpenseCreateRoute(),
+      openOrders: () => setActivePage("Orders"),
+      openStock: () => setActivePage("Products & Stock"),
+      openExpenses: () => setActivePage("Expenses"),
+      openAdSpend: () => setActivePage("Tracking Hub"),
+      openRemittance: () => openFinanceTab("Remittance"),
+      openWaybills: () => setActivePage("Waybill"),
+      userName: currentManagedUser?.name ?? "",
+      toast: (message: string) => showToast(message)
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackedOrders, expenses, products, agents, currentRole, ordersHistoryComplete, approvedPayoutChanges]);
+  }, [trackedOrders, expenses, products, agents, currentRole, ordersHistoryComplete, approvedPayoutChanges, currentManagedUser?.name]);
   const financeOpsTabs = visibleFinanceTabs.filter((tab) => !isIntelTab(tab));
 
   const expenseIntelCtx = useMemo<EiCtx>(() => ({
