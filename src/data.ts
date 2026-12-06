@@ -43,7 +43,7 @@ import {
   ShieldAlert,
   Rocket,
   Send,
-  Mail, MessagesSquare, PackagePlus } from "lucide-react";
+  Mail, MessagesSquare, PackagePlus, Mic } from "lucide-react";
 
 export const navItems = [
   // Our Store (Bright, 9 Nov 2026): first, gold, for every role.
@@ -85,6 +85,8 @@ export const navItems = [
   { label: "Expenses", icon: CreditCard },
   { label: "Finance & Accounting", icon: WalletCards },
   { label: "Stock Buying", icon: PackagePlus },
+  // Call Recording (6 Dec 2026): Android call recording test, Owner + granted reps.
+  { label: "Call Recording", icon: Mic },
   { label: "Product Trend", icon: TrendingUp },
   // Product Launch (1 Nov 2026): Owner-only Silent Test / Soft Launch controls.
   { label: "Product Launch", icon: Rocket },
