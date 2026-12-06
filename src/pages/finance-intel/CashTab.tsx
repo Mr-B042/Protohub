@@ -166,7 +166,7 @@ export default function CashTab({ ctx, stock, exporter, view, setView }: TabProp
         </Panel>
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.8fr)_minmax(0,1.15fr)]">
+      <div className="grid gap-4 xl:grid-cols-2 xl:[&>*:nth-child(3)]:col-span-2 min-[1900px]:[&>*:nth-child(3)]:col-span-1 min-[1900px]:grid-cols-[minmax(0,1.15fr)_minmax(0,0.8fr)_minmax(0,1.15fr)]">
         <Panel title={<>Receivables by Agent <span className="font-semibold text-gray-500">(money with agents)</span></>} action={<button type="button" onClick={ctx.openRemittance} className={linkBtn}>View All Agents →</button>}>
           {topHolders.length || agents.some((a) => a.delivered) ? (
             <div className="overflow-x-auto">
@@ -219,7 +219,7 @@ export default function CashTab({ ctx, stock, exporter, view, setView }: TabProp
                 <tbody>
                   {byProduct.slice(0, 8).map((r) => (
                     <tr key={r.id} className="border-t border-gray-100 dark:border-slate-800">
-                      <td className={td}><span className="flex items-center gap-2">{names.get(r.id)?.image ? <img src={names.get(r.id)!.image!} alt="" className="h-6 w-6 rounded object-cover" /> : null}<b className="max-w-[10rem] truncate">{names.get(r.id)?.name ?? "Product"}</b></span></td>
+                      <td className={td}><span className="flex items-center gap-2">{names.get(r.id)?.image ? <img src={names.get(r.id)!.image!} alt="" className="h-6 w-6 rounded object-cover" /> : null}<b className="min-w-[9rem] max-w-[16rem] whitespace-normal leading-snug">{names.get(r.id)?.name ?? "Product"}</b></span></td>
                       <td className={`${td} font-bold !text-emerald-700`}>{money(r.received)}</td><td className={td}>{money(r.withAgents)}</td><td className={td}>{money(r.pending)}</td><td className={td}>{money(r.revenue)}</td>
                     </tr>
                   ))}

@@ -164,7 +164,7 @@ export default function DecisionsTab({ ctx, stock, exporter, view, setView, deci
         <Stat icon={Rocket} tone="#7C3AED" label="Overall Action" value={overall.title} sub={overall.sub} />
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Panel title={<>Product Decision Matrix <span className="font-semibold text-gray-500">({basis === "cohort" ? "by order date" : "by delivery date"})</span></>} sub="Never decided on ROAS alone: enough orders, outcomes in, contribution, cost per delivered vs break-even, then delivery rate.">
           {products.length ? (
             <div className="overflow-x-auto">
@@ -172,7 +172,7 @@ export default function DecisionsTab({ ctx, stock, exporter, view, setView, deci
                 <thead><tr><th className={th}>Product</th><th className={th}>DR</th><th className={th}>Net Profit</th><th className={th}>ROAS</th><th className={th}>Cost/Del.</th><th className={th}>Status</th><th className={th}>Recommended Action</th></tr></thead>
                 <tbody>{products.map((r) => { const d = verdicts.get(r.productId)!; return (
                   <tr key={r.productId} className="border-t border-gray-100 dark:border-slate-800" title={d.reason}>
-                    <td className={td}><span className="flex items-center gap-2">{images.get(r.productId) ? <img src={images.get(r.productId)!} alt="" className="h-7 w-7 rounded-md object-cover" /> : null}<b className="max-w-[11rem] truncate">{r.name}</b></span></td>
+                    <td className={td}><span className="flex items-center gap-2">{images.get(r.productId) ? <img src={images.get(r.productId)!} alt="" className="h-7 w-7 rounded-md object-cover" /> : null}<b className="min-w-[9rem] max-w-[16rem] whitespace-normal leading-snug">{r.name}</b></span></td>
                     <td className={td}><RatePill rate={r.matureRate ?? r.rate} /></td>
                     <td className={`${td} font-bold ${r.net >= 0 ? "!text-emerald-700" : "!text-rose-700"}`}>{money(r.net)}</td>
                     <td className={td}>{roasText(r.roas)}</td><td className={td}>{r.cpd === null ? "—" : money(r.cpd)}</td>
@@ -241,7 +241,7 @@ export default function DecisionsTab({ ctx, stock, exporter, view, setView, deci
         </Panel>
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.2fr)]">
+      <div className="grid gap-4 xl:grid-cols-2 xl:[&>*:nth-child(3)]:col-span-2 min-[1900px]:[&>*:nth-child(3)]:col-span-1 min-[1900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.2fr)]">
         <Panel title="Daily Financial Breakdown" action={<button type="button" onClick={() => onPickTab("Daily Financial Intelligence")} className={linkBtn}>View Details →</button>}>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem]">

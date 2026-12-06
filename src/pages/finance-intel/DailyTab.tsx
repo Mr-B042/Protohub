@@ -209,7 +209,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       </div>
 
       {/* Row 2 */}
-      <div className="grid gap-3 lg:grid-cols-2 min-[1500px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.95fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-2 min-[1900px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.95fr)_minmax(0,1fr)]">
         <Panel title={<>Daily Financial Summary <span className="font-semibold text-gray-500">– {shortLabel}</span></>} sub="Complete money flow and performance for the selected dates.">
           <div className="space-y-2.5">
             {summaryBars.map((b) => (
@@ -281,8 +281,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       </div>
 
       {/* Row 3 */}
-      <div className="grid gap-3 min-[1500px]:grid-cols-[minmax(0,2.45fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] lg:grid-cols-2">
-        <Panel className="lg:col-span-2 min-[1500px]:col-span-1" title={<>Product Performance <span className="font-semibold text-gray-500">– {shortLabel}</span></>} sub="Sales, delivery, cost, profitability and stock position by product."
+      <div className="grid gap-3 lg:grid-cols-2 min-[1900px]:grid-cols-[minmax(0,2.45fr)_minmax(0,0.9fr)_minmax(0,0.9fr)]">
+        <Panel className="lg:col-span-2 min-[1900px]:col-span-1" title={<>Product Performance <span className="font-semibold text-gray-500">– {shortLabel}</span></>} sub="Sales, delivery, cost, profitability and stock position by product."
           action={productRows.length > 6 ? <button type="button" className={linkBtn} onClick={() => setProductsOpen((v) => !v)}>{productsOpen ? "Show fewer" : `All ${productRows.length}`}<ArrowRight className="h-3.5 w-3.5" /></button> : undefined}>
           {productRows.length === 0 ? <Empty>No orders in these dates.</Empty> : (
             <div className="overflow-x-auto">
@@ -358,8 +358,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       </div>
 
       {/* Row 4 */}
-      <div className="grid gap-3 lg:grid-cols-2 min-[1500px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,0.95fr)]">
-        <Panel className="lg:col-span-2 min-[1500px]:col-span-1" title={<>Agent Performance <span className="font-semibold text-gray-500">– {shortLabel}</span></>}
+      <div className="grid gap-3 lg:grid-cols-2 min-[1900px]:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,0.95fr)]">
+        <Panel className="lg:col-span-2 min-[1900px]:col-span-1" title={<>Agent Performance <span className="font-semibold text-gray-500">– {shortLabel}</span></>}
           action={agentRows.length > 5 ? <button type="button" className={linkBtn} onClick={() => setAgentsOpen((v) => !v)}>{agentsOpen ? "Show fewer" : `View All (${agentRows.length})`}<ArrowRight className="h-3.5 w-3.5" /></button> : undefined}>
           {agentRows.length === 0 ? <Empty>No agent activity in these dates.</Empty> : (
             <div className="overflow-x-auto">

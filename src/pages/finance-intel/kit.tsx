@@ -52,16 +52,19 @@ export function Panel({ title, sub, action, children, className = "" }: { title:
 }
 
 export function Stat({ icon: I, tone, label, value, sub, onClick }: { icon: Icon; tone: string; label: string; value: string; sub?: ReactNode; onClick?: () => void }) {
+  // Icon + label on top, the figure full width underneath: nothing is squeezed beside the icon (Bright, 6 Dec 2026).
   return (
-    <button type="button" onClick={onClick} title={onClick ? `${label}: ${value} · click to see how it is worked out` : `${label}: ${value}`} className={`${card} !min-h-0 flex min-w-0 items-start gap-2 p-3 text-left sm:gap-3 sm:p-3.5 hover:border-violet-300`}>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11" style={{ background: `${tone}1A`, color: tone }}><I className="h-5 w-5" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] font-semibold text-gray-600 dark:text-slate-400">{label}</span>
-        {/\d/.test(value)
-          ? <FitText max={20} className="font-black leading-tight text-gray-900 dark:text-slate-50">{value}</FitText>
-          : <b className="block text-[16px] font-black leading-tight text-gray-900 sm:text-[18px] dark:text-slate-50">{value}</b>}
-        {sub && <span className="mt-0.5 block text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{sub}</span>}
+    <button type="button" onClick={onClick} title={onClick ? `${label}: ${value} · click to see how it is worked out` : `${label}: ${value}`}
+      className={`${card} !min-h-0 group relative flex min-w-0 flex-col gap-2 overflow-hidden p-3.5 text-left transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md`}>
+      <span className="absolute inset-x-0 top-0 h-1" style={{ background: tone, opacity: 0.85 }} />
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: `${tone}1A`, color: tone }}><I className="h-4 w-4" /></span>
+        <span className="min-w-0 text-[12px] font-bold leading-tight text-gray-600 dark:text-slate-400">{label}</span>
       </span>
+      {/\d/.test(value)
+        ? <FitText max={22} className="font-black leading-tight tracking-tight text-gray-900 dark:text-slate-50">{value}</FitText>
+        : <b className="block text-[17px] font-black leading-tight text-gray-900 dark:text-slate-50">{value}</b>}
+      {sub && <span className="block min-w-0 text-[11.5px] font-semibold leading-snug text-gray-500 dark:text-slate-400">{sub}</span>}
     </button>
   );
 }
@@ -102,7 +105,7 @@ const TONE: Record<string, string> = {
 };
 export type Tone = keyof typeof TONE;
 export function Tag({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] font-bold ${TONE[tone]}`}>{children}</span>;
+  return <span className={`inline-block max-w-full whitespace-normal rounded-md px-2 py-0.5 text-[11.5px] font-bold leading-snug ${TONE[tone]}`}>{children}</span>;
 }
 
 /** A small boxed figure (Ad Spend & Returns style). */
@@ -119,7 +122,7 @@ export function Box({ icon: I, label, value, tip, tone }: { icon: Icon; label: s
 export function BarRow({ label, value, max, color, text }: { label: ReactNode; value: number; max: number; color: string; text: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_auto] items-center gap-2 text-[13px]">
-      <span className="truncate text-gray-700 dark:text-slate-300">{label}</span>
+      <span className="break-words leading-tight text-gray-700 dark:text-slate-300">{label}</span>
       <span className="block h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><span className="block h-full rounded-full" style={{ width: `${max > 0 ? Math.min(100, (Math.max(0, value) / max) * 100) : 0}%`, background: color }} /></span>
       <b className="text-right text-gray-900 dark:text-slate-50">{text}</b>
     </div>
