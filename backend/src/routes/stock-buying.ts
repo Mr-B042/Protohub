@@ -11,6 +11,7 @@ import { loadFund, loadFundBalance, loadWeekSplit } from "../lib/stock-fund-data
 import { addDays, splitBuy, sundayOf } from "../lib/stock-fund-model.js";
 import { loadStockHealth } from "../lib/stock-health-data.js";
 import { loadStockProductDetail } from "../lib/stock-product-detail.js";
+import { loadAutoFund } from "../lib/stock-fund-auto.js";
 
 // ── Stock Buying (Owner) ────────────────────────────────────────────────────
 // GET    /api/stock-buying/plan          Buy Plan: safe to buy per product
@@ -23,6 +24,7 @@ import { loadStockProductDetail } from "../lib/stock-product-detail.js";
 // PUT    /api/stock-buying/fund/setup    start the fund: account + amount in it today
 // POST   /api/stock-buying/fund/moves    "I have moved it" for one finished week
 // DELETE /api/stock-buying/fund/moves/:weekStart   undo a move ticked by mistake
+// GET    /api/stock-buying/fund/auto     automatic Stock Fund: stock money in − warehouse waybills out, by week
 // GET    /api/stock-buying/health?month= Stock Health: month profit split, capital, months held
 // GET    /api/stock-buying/health/product?productId=&month=  one product in detail (hubs, months, money)
 //
@@ -186,6 +188,17 @@ router.get("/fund", async (req, res) => {
   } catch (error: any) {
     console.error("[stock-buying fund]", error?.message ?? error);
     res.status(500).json({ error: error?.message ?? "Could not load the Stock Fund." });
+  }
+});
+
+router.get("/fund/auto", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    res.json(await loadAutoFund(req.user!.orgId, branchId));
+  } catch (error: any) {
+    console.error("[stock-buying fund auto]", error?.message ?? error);
+    res.status(500).json({ error: error?.message ?? "Could not work out the Stock Fund." });
   }
 });
 

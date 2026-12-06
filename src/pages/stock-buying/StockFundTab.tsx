@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, Info, Landmark, Layers, Lock, X } from "lucide-react";
-import { stockBuyingApi, type StockFundData } from "../../lib/api";
+import { AlertTriangle, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Landmark, Layers, Lock, Truck, X } from "lucide-react";
+import { stockBuyingApi, type StockAutoFund, type StockFundData } from "../../lib/api";
 import { currencySymbol, money } from "../../lib/money-privacy";
 
 // Stock Fund (Bright, 5 Dec 2026, design 2). Money kept only for buying stock.
@@ -16,6 +16,83 @@ function addDays(key: string, days: number) { const d = new Date(`${key}T12:00:0
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 const parseMoney = (text: string) => { const c = text.replace(/[^\d.]/g, ""); return c ? Number(c) : NaN; };
 const todayLagos = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+
+/**
+ * Automatic Stock Fund (Bright, 6 Dec 2026: "should be auto"; any waybill an
+ * agent receives from the warehouse is stock money spent). Read only.
+ */
+export function AutoFundPanel() {
+  const [d, setD] = useState<StockAutoFund | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const load = useCallback(() => {
+    setError(null);
+    stockBuyingApi.fundAuto().then(setD).catch((err: Error) => setError(err.message || "Could not work out the Stock Fund. Check your connection and try again."));
+  }, []);
+  useEffect(() => load(), [load]);
+  if (error) return (
+    <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+      <button type="button" onClick={load} className="ml-auto font-semibold underline">Try again</button>
+    </div>
+  );
+  if (!d) return <div className="rounded-xl border border-gray-200 bg-white px-5 py-8 text-center text-sm text-gray-500">Working out the Stock Fund…</div>;
+  const weeks = [...d.weeks].reverse();
+  const shown = showAll ? weeks : weeks.slice(0, 6);
+  const negative = d.balance < 0;
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-[#1F8FE0]"><Layers className="h-5 w-5" /></div>
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">Stock Fund (automatic)</h2>
+          <p className="text-sm text-gray-600">Since {dayLabel(d.start)}: stock money agents paid in, minus stock agents received from the warehouse (at cost).</p>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl bg-emerald-50 p-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-800"><ArrowDownLeft className="h-4 w-4" /> Stock money in</p>
+          <p className="mt-1 text-2xl font-bold text-emerald-800">{money(d.totalIn)}</p>
+          <p className="text-xs text-emerald-700">product cost inside agents' payments</p>
+        </div>
+        <div className="rounded-xl bg-amber-50 p-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-800"><ArrowUpRight className="h-4 w-4" /> Stock sent to agents</p>
+          <p className="mt-1 text-2xl font-bold text-amber-800">{money(d.totalOut)}</p>
+          <p className="text-xs text-amber-700">warehouse waybills received, at cost</p>
+        </div>
+        <div className={`rounded-xl border-2 p-4 ${negative ? "border-rose-300 bg-rose-50" : "border-[#1F8FE0] bg-sky-50"}`}>
+          <p className={`text-sm font-semibold ${negative ? "text-rose-800" : "text-[#1F8FE0]"}`}>Fund balance</p>
+          <p className={`mt-1 text-2xl font-bold ${negative ? "text-rose-700" : "text-gray-900"}`}>{money(d.balance)}</p>
+          <p className={`text-xs ${negative ? "text-rose-700" : "text-gray-600"}`}>{negative ? "More stock went out than stock money came back: the rest came from profit or old stock." : "Stock money not yet used for stock."}</p>
+        </div>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-600">
+            <tr><th className="px-3 py-2">Week</th><th className="px-3 py-2">Stock money in</th><th className="px-3 py-2">Sent to agents</th><th className="px-3 py-2">Waybills</th><th className="px-3 py-2">Balance</th></tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {shown.map((w) => (
+              <tr key={w.weekStart}>
+                <td className="whitespace-nowrap px-3 py-2 font-semibold text-gray-800">{weekLabel(w.weekStart, w.weekEnd)}</td>
+                <td className="px-3 py-2 text-emerald-700">{w.stockIn > 0 ? `+ ${money(w.stockIn)}` : "—"}</td>
+                <td className="px-3 py-2 text-amber-700">{w.stockOut > 0 ? `− ${money(w.stockOut)}` : "—"}</td>
+                <td className="px-3 py-2 text-gray-600">{w.waybills > 0 ? <span className="inline-flex items-center gap-1"><Truck className="h-3.5 w-3.5" /> {w.waybills} · {w.pieces.toLocaleString("en-NG")} pcs</span> : "—"}</td>
+                <td className={`px-3 py-2 font-bold ${w.balance < 0 ? "text-rose-700" : "text-gray-900"}`}>{money(w.balance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-500">
+        {weeks.length > 6 && <button type="button" onClick={() => setShowAll((v) => !v)} className="font-semibold text-[#1F8FE0] hover:underline">{showAll ? "Show fewer weeks" : `Show all ${weeks.length} weeks`}</button>}
+        <span>Worked out from agent payments and waybills each time: nothing to tick.</span>
+        {d.waybillsMissingCost > 0 && <span className="text-amber-700">{d.waybillsMissingCost} waybill{d.waybillsMissingCost === 1 ? " has" : "s have"} a product with no cost set, so stock sent out is too low.</span>}
+      </div>
+    </div>
+  );
+}
 
 export function StockFundTab({ onToast, onChanged }: { onToast: (m: string) => void; onChanged?: () => void }) {
   const [data, setData] = useState<StockFundData | null>(null);
@@ -57,11 +134,12 @@ export function StockFundTab({ onToast, onChanged }: { onToast: (m: string) => v
 
   return (
     <div className="space-y-5">
+      <AutoFundPanel />
       {!data.setup && (
         <div className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-[#1F8FE0]/40 bg-sky-50/60 p-5">
           <Landmark className="h-10 w-10 shrink-0 text-[#1F8FE0]" />
           <div className="min-w-[240px] flex-1">
-            <p className="text-lg font-bold text-gray-900">Start the Stock Fund</p>
+            <p className="text-lg font-bold text-gray-900">Optional: track a Stock bank account too</p>
             <p className="text-sm text-gray-700">Pick the bank account you keep only for buying stock, and type how much is in it today. From then on, stock buys come out of it, and each week's stock money goes into it.</p>
           </div>
           <button type="button" onClick={() => setDialog("setup")} className="rounded-lg bg-[#1F8FE0] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1a7cc4]">Start the Stock Fund</button>

@@ -49,7 +49,9 @@ export function profitSplit(profit: number, extraBought: number): { profit: numb
 export type CapitalWeek = { weekStart: string; stockValue: number; fund: number; withAgents: number; total: number };
 
 export function capitalOf(parts: { stockValue: number; fund: number; withAgents: number }): number {
-  return round(Math.max(0, num(parts.stockValue)) + Math.max(0, num(parts.fund)) + Math.max(0, num(parts.withAgents)));
+  // The automatic fund can be below zero (more stock sent to agents than stock
+  // money came back); that stock already sits in stockValue, so count it signed.
+  return round(Math.max(0, num(parts.stockValue)) + num(parts.fund) + Math.max(0, num(parts.withAgents)));
 }
 
 /** Change against the week before this one (null when there is no earlier week saved). */
