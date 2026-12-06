@@ -103,7 +103,12 @@ export function StockHealthTab() {
             ) : (
               <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">No profit to split: running costs and stock money were more than the cash agents paid in.</p>
             )}
-            <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-600"><Info className="h-4 w-4" /> Extra stock = pieces bought this month above the Buy Plan's safe amount.</p>
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-600">
+              <Info className="h-4 w-4 shrink-0" />
+              {p.inExtraStock > 0
+                ? "Extra stock = pieces bought this month above the Buy Plan's safe amount."
+                : "No stock bought above the Buy Plan this month. Only buys saved in Stock Buys count here."}
+            </p>
           </div>
         </div>
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
@@ -111,6 +116,10 @@ export function StockHealthTab() {
           <div className="rounded-lg bg-gray-50 px-3 py-2">Stock money (product cost): <b>{money(p.stockMoney)}</b></div>
           <div className="rounded-lg bg-gray-50 px-3 py-2">Running costs: <b>{money(p.runningCosts)}</b></div>
         </div>
+        <p className="mt-2 text-xs text-gray-500">
+          {money(p.cashIn)} − {money(p.stockMoney)} − {money(p.runningCosts)} = {money(p.profit)}.
+          {(p.deliveryFeesKept ?? 0) > 0 && <> Delivery fees agents kept ({money(p.deliveryFeesKept ?? 0)}) are not in running costs: the cash came in without them.</>}
+        </p>
         {p.extraStockNow > 0 && (
           <p className="mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800">
             Right now <b>{money(p.extraStockNow)}</b> of stock is more than {over} months of sales. That is money that could be cash.
@@ -136,7 +145,7 @@ export function StockHealthTab() {
                 </ResponsiveContainer>
               </div>
             ) : (
-              <div className="flex h-56 flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-6 text-center text-sm text-gray-600">
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-6 py-6 text-center text-sm text-gray-600">
                 <p className="text-2xl font-bold text-[#1F8FE0]">{millions(c.total)}</p>
                 <p className="mt-1">This week is saved. The line fills in week by week from here, so check back next week.</p>
               </div>

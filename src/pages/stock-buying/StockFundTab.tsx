@@ -157,7 +157,7 @@ export function StockFundTab({ onToast, onChanged }: { onToast: (m: string) => v
           </>
         )}
         <p className="mt-3 text-xs text-gray-500">
-          Stock money = the product cost inside each agent payment ({w.payments.toLocaleString("en-NG")} payments). Running costs = this week's expenses.
+          Stock money = the product cost inside each agent payment ({w.payments.toLocaleString("en-NG")} payments). Running costs = this week's expenses.{(w.deliveryFeesKept ?? 0) > 0 && <> Delivery fees agents kept ({money(w.deliveryFeesKept ?? 0)}) are left out: the cash came in without them.</>}
           {w.paymentsMissingCost > 0 && <span className="text-amber-700"> {w.paymentsMissingCost} payments are on orders with a product that has no cost set, so stock money may be too low.</span>}
         </p>
       </div>

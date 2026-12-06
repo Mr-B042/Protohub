@@ -30,7 +30,7 @@ export async function loadCashSplit(orgId: string, branchId: string, from: strin
       .gte("received_at", lagosStart(from)).lt("received_at", lagosStart(addDays(to, 1)))
       .order("id", { ascending: true }) as any),
     fetchAllRowsOrThrow<any>(() => supabase.from("expenses")
-      .select("id, category, amount")
+      .select("id, category, amount, bank_account_id")
       .eq("org_id", orgId).eq("branch_id", branchId)
       .gte("date", from).lte("date", to)
       .order("id", { ascending: true }) as any)
@@ -39,29 +39,34 @@ export async function loadCashSplit(orgId: string, branchId: string, from: strin
   // launch-safe: Owner-only page; ids come from this branch's agent payments, and
   // every paid order's product cost is stock money, Silent Test included.
   const orders = await selectByIdBatches<any>(orderIds, (batch) => supabase.from("orders")
-    .select("id, amount, cogs_snapshot, cogs_snapshot_at, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
+    .select("id, amount, logistics_cost, cogs_snapshot, cogs_snapshot_at, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
     .in("id", batch));
   const productIds = [...new Set(orders.flatMap((o) => orderInventoryLinesFromRow(o).map((l) => l.productId)).filter(Boolean))] as string[];
   const costs = await loadUnitCosts(productIds);
-  const orderInfo = new Map<string, { amount: number; cogs: number; missingCost: boolean }>();
+  const orderInfo = new Map<string, { amount: number; fee: number; cogs: number; missingCost: boolean }>();
   for (const order of orders) {
     const lines = orderInventoryLinesFromRow(order);
     const live = lines.reduce((sum, line) => sum + num(line.quantity) * (costs.get(line.productId) ?? 0), 0);
     const cogs = resolveOrderCogs(order, live);
     orderInfo.set(String(order.id), {
-      amount: num(order.amount), cogs: cogs.amount,
+      amount: num(order.amount), fee: num(order.logistics_cost), cogs: cogs.amount,
       missingCost: cogs.source === "live" && lines.some((line) => (costs.get(line.productId) ?? 0) <= 0)
     });
   }
   const payments: WeekPayment[] = remits.map((r) => {
     const info = orderInfo.get(String(r.order_id ?? ""));
-    return { delta: num(r.delta_amount), orderAmount: info?.amount ?? 0, orderCogs: info?.cogs ?? 0, missingCost: !info || info.missingCost };
+    return { delta: num(r.delta_amount), orderAmount: info?.amount ?? 0, orderCogs: info?.cogs ?? 0, agentFee: info?.fee ?? 0, missingCost: !info || info.missingCost };
   });
   // A stock purchase is the fund's job, never a running cost.
-  const runningCosts = expenses
-    .filter((e) => !/^stock purchases?$/i.test(String(e.category ?? "").trim()))
-    .reduce((sum, e) => sum + num(e.amount), 0);
-  return splitWeek(payments, runningCosts);
+  // An order's own delivery fee (EXP-DEL-<order>, category Delivery) is kept by
+  // the agent out of the cash, so cash in is already short of it: counting it
+  // again took it out twice (1,792 of 1,793 paid orders, checked 6 Dec 2026).
+  // Wallet-paid fees (bank_account_id set) were real cash out and stay.
+  const agentKept = (e: any) => /^EXP-DEL-/.test(String(e.id ?? "")) && String(e.category ?? "").trim() === "Delivery" && !e.bank_account_id;
+  const spends = expenses.filter((e) => !/^stock purchases?$/i.test(String(e.category ?? "").trim()));
+  const runningCosts = spends.filter((e) => !agentKept(e)).reduce((sum, e) => sum + num(e.amount), 0);
+  const deliveryFeesKept = spends.filter(agentKept).reduce((sum, e) => sum + num(e.amount), 0);
+  return { ...splitWeek(payments, runningCosts), deliveryFeesKept: Math.round(deliveryFeesKept * 100) / 100 };
 }
 
 export async function loadFundSetup(branchId: string): Promise<{ ready: boolean; setup: FundSetup | null }> {

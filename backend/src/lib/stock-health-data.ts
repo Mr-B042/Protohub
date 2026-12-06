@@ -92,7 +92,7 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
       const d = new Date(`${thisMonth}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - i); return d.toISOString().slice(0, 7);
     }),
     settings: plan.settings,
-    profit: { ...split, cashIn: cash.cashIn, stockMoney: cash.stockMoney, runningCosts: cash.runningCosts, extraBought, extraStockNow, monthFinished: month !== thisMonth },
+    profit: { ...split, cashIn: cash.cashIn, stockMoney: cash.stockMoney, runningCosts: cash.runningCosts, deliveryFeesKept: cash.deliveryFeesKept, extraBought, extraStockNow, monthFinished: month !== thisMonth },
     capital: { weekStart, stockValue, fund: fundNow, fundStarted: Boolean(fund.setup), withAgents, total, change: changeVsLastWeek(weeks, weekStart), weeks },
     products
   };

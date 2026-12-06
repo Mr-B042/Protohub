@@ -15,19 +15,24 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const shortDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** The stock money inside one payment (negative for a correction that takes cash back). */
-export function stockShareOfPayment(args: { delta: number; orderAmount: number; orderCogs: number }): number {
+export function stockShareOfPayment(args: { delta: number; orderAmount: number; orderCogs: number; agentFee?: number }): number {
   const delta = num(args.delta);
   const cogs = Math.max(0, num(args.orderCogs));
   const amount = num(args.orderAmount);
   if (delta === 0 || cogs === 0) return 0;
   // An order with no price: the payment can't carry more than the goods cost.
   if (amount <= 0) return Math.sign(delta) * Math.min(Math.abs(delta), cogs);
-  const share = (delta / amount) * cogs;
-  // Never more than the payment itself (an order sold below cost).
-  return Math.sign(delta) * Math.min(Math.abs(share), Math.abs(delta));
+  // The agent keeps the delivery fee and pays in the rest (agent-receivables.ts),
+  // so a full payment is amount − fee, not amount. Dividing by the whole amount
+  // read every full payment as a part payment: Dec 2026 stock money ₦413k short.
+  const fee = Math.max(0, num(args.agentFee));
+  const expected = fee > 0 && fee < amount ? amount - fee : amount;
+  const share = (delta / expected) * cogs;
+  // Never more than the payment itself (an order sold below cost), nor the goods' cost.
+  return Math.sign(delta) * Math.min(Math.abs(share), Math.abs(delta), cogs);
 }
 
-export type WeekPayment = { delta: number; orderAmount: number; orderCogs: number; missingCost: boolean };
+export type WeekPayment = { delta: number; orderAmount: number; orderCogs: number; agentFee?: number; missingCost: boolean };
 
 export type WeekSplit = {
   cashIn: number;
