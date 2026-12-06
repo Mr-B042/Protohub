@@ -38,8 +38,8 @@ export default function WorkspaceTabs({ active, opsTabs, onPick }: { active: str
     : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"}`;
 
   return (
-    <div className="-mx-1 overflow-x-auto px-1 pb-1 no-scrollbar">
-      <nav className="flex min-w-max items-center gap-2" role="tablist" aria-label="Finance & Accounting">
+    <div className="-mx-1 overflow-x-auto px-1 pb-1 no-scrollbar md:overflow-visible">
+      <nav className="flex min-w-max items-center gap-2 md:min-w-0 md:flex-wrap" role="tablist" aria-label="Finance & Accounting">
         {INTEL_TABS.map((tab) => { const I = ICON[tab]; return (
           <button key={tab} type="button" role="tab" aria-selected={active === tab} onClick={() => onPick(tab)} className={tabClass(active === tab)} style={active === tab ? { background: PURPLE } : undefined}>
             <I className="h-4 w-4" />{tab}

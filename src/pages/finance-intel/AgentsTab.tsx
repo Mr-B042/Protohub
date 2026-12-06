@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Donut, Empty, downloadCsv, select } from "../expense-intel/ui";
 import PeriodBar, { type TabProps } from "./PeriodBar";
-import { Panel, RatePill, Stat, SubTabs, Tag, card, linkBtn, n0, p1, td, th, waLink, type Tone } from "./kit";
+import { FitText, Panel, RatePill, Stat, Tag, card, linkBtn, n0, p1, td, th, waLink, type Tone } from "./kit";
 import {
   AGING, REMIT_DAYS, MONTHLY_GRACE_DAYS, STATUS_RULES, agentTable, counted, dayLabel, inRange, isDelivered, isFailed, isOpen, sum,
   type AgentFull, type AgentStatus
@@ -64,11 +64,11 @@ export default function AgentsTab({ ctx, stock, exporter, view, setView }: TabPr
         <Stat icon={Wallet} tone="#16A34A" label="Cash Received" value={money(T.cash)} sub="remitted in these dates" />
         <Stat icon={Clock} tone="#7C3AED" label="Cash with Agents" value={money(T.holding)} sub="delivered, not yet handed over" />
         <Stat icon={AlertTriangle} tone="#DC2626" label="Overdue Remittance" value={money(T.overdue)} sub={`${overdueAgents} agent${overdueAgents === 1 ? "" : "s"} past the due date`} />
-        <Stat icon={Package} tone="#7C3AED" label="Pending Deliveries" value={`${n0(T.pending)} orders`} sub={`${money(T.pendingValue)} order value, not cash owed`} />
+        <Stat icon={Package} tone="#7C3AED" label="Pending Deliveries" value={`${n0(T.pending)} order${T.pending === 1 ? "" : "s"}`} sub={`${money(T.pendingValue)} order value, not cash owed`} />
         <Stat icon={CheckCircle2} tone="#16A34A" label="Remittance Rate" value={p1(remitRate)} sub="cash in ÷ cash due on these deliveries" />
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1fr)_28rem]">
         <Panel title={<>Agent Performance <span className="font-semibold text-gray-500">(these dates)</span></>} action={
           <label className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search agent…" aria-label="Search agent" className={`${select} !h-9 w-44 pl-8`} /></label>
@@ -103,7 +103,7 @@ export default function AgentsTab({ ctx, stock, exporter, view, setView }: TabPr
         {sel ? <AgentDetail key={sel.agentId} a={sel} ctx={ctx} stock={stock} cp={cp} detail={detail} setDetail={setDetail} productName={productName} remits={remits.filter((r) => r.agentId === sel.agentId)} /> : <Empty>Pick an agent to see their details.</Empty>}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 min-[1900px]:grid-cols-4">
         <Panel title={<>Stock by Agent <span className="font-semibold text-gray-500">({filter.productId ? productName.get(filter.productId) : "All Products"})</span></>} action={<button type="button" onClick={ctx.openStock} className={linkBtn}>View Details →</button>}>
           <table className="w-full !min-w-0">
             <thead><tr><th className={th}>Agent</th><th className={th}>Given</th><th className={th}>Delivered</th><th className={th}>Returned</th><th className={th}>Left</th></tr></thead>
@@ -194,21 +194,22 @@ function AgentDetail({ a, ctx, stock, cp, detail, setDetail, productName, remits
           <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-[12.5px] text-gray-600"><span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{a.state || "—"}</span>{phone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phone}</span>}{a.monthly && <Tag tone="blue">Pays monthly</Tag>}</p>
         </div>
       </div>
-      <div className="my-3"><SubTabs tabs={DETAIL} value={detail} onChange={setDetail} /></div>
+      <div className="my-3 flex flex-wrap gap-1.5">{DETAIL.map((t) => <button key={t} type="button" onClick={() => setDetail(t)} className={`!min-h-0 h-8 rounded-lg px-3 text-[12.5px] font-bold ${detail === t ? "bg-violet-600 text-white" : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"}`}>{t}</button>)}</div>
       {detail === "Overview" && (
-        <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_11rem]">
-          <Donut size={140} center={p1(a.remitRate)} sub="Remittance Rate" data={[{ name: "Remitted", value: a.paidInPeriod, color: "#16A34A" }, { name: "Not yet", value: Math.max(0, a.dueInPeriod - a.paidInPeriod), color: "#E5E7EB" }]} />
-          <dl className="m-0 space-y-2 text-[13px]">
-            {([["Orders", n0(a.placed)], ["Delivered", n0(a.delivered)], ["Revenue (Delivered)", money(a.revenue)], ["Cash Received", money(a.remitted)], ["Cash with Agent", money(a.holding)], ["Stock Given", `${n0(a.given)} pcs`], ["Stock Left", `${n0(a.stockLeft + a.inTransit)} pcs`]] as const).map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2"><dt className="text-gray-600">{k}</dt><dd className={`m-0 font-bold ${k === "Cash with Agent" && a.holding ? "text-rose-600" : k === "Cash Received" ? "text-emerald-700" : ""}`}>{v}</dd></div>
-            ))}
-          </dl>
-          <div className="space-y-2 rounded-xl bg-violet-50/60 p-2.5 dark:bg-violet-500/10">
-            <b className="block text-[13px]">Actions</b>
-            {phone ? <a href={`tel:${phone}`} className={action}><Phone className="h-4 w-4" />Call Agent</a> : <button type="button" disabled className={action}><Phone className="h-4 w-4" />No phone saved</button>}
-            <a href={remind || undefined} target="_blank" rel="noreferrer" aria-disabled={!remind} className={`${action} ${remind ? "" : "pointer-events-none opacity-50"}`}><MessageCircle className="h-4 w-4" />Send Reminder</a>
-            <a href={request || undefined} target="_blank" rel="noreferrer" aria-disabled={!request || !a.holding} className={`${action} ${request && a.holding ? "" : "pointer-events-none opacity-50"}`}><Send className="h-4 w-4" />Request Remittance</a>
-            <button type="button" onClick={ctx.openWaybills} className={action}><CalendarClock className="h-4 w-4" />Schedule Pickup</button>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-4">
+            <Donut size={128} center={p1(a.remitRate)} sub="Remitted" data={[{ name: "Remitted", value: a.paidInPeriod, color: "#16A34A" }, { name: "Not yet", value: Math.max(0, a.dueInPeriod - a.paidInPeriod), color: "#E5E7EB" }]} />
+            <dl className="m-0 grid min-w-[13rem] flex-1 grid-cols-2 gap-2 md:grid-cols-4">
+              {([["Orders", n0(a.placed), ""], ["Delivered", n0(a.delivered), ""], ["Revenue (Delivered)", money(a.revenue), ""], ["Cash Received", money(a.remitted), "text-emerald-700"], ["Cash with Agent", money(a.holding), a.holding ? "text-rose-600" : ""], ["Overdue", money(a.overdue), a.overdue ? "text-rose-600" : ""], ["Stock Given", `${n0(a.given)} pcs`, ""], ["Stock Left", `${n0(a.stockLeft + a.inTransit)} pcs`, ""]] as const).map(([k, v, tone]) => (
+                <div key={k} className="min-w-0 rounded-xl bg-gray-50 px-2.5 py-2 dark:bg-slate-800/60"><dt className="text-[11px] font-semibold text-gray-500">{k}</dt><dd className="m-0"><FitText max={15} className={`font-black text-gray-900 dark:text-slate-50 ${tone}`}>{v}</FitText></dd></div>
+              ))}
+            </dl>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {phone ? <a href={`tel:${phone}`} className={action}><Phone className="h-4 w-4 shrink-0" />Call Agent</a> : <button type="button" disabled className={action}><Phone className="h-4 w-4 shrink-0" />No phone saved</button>}
+            <a href={remind || undefined} target="_blank" rel="noreferrer" aria-disabled={!remind} className={`${action} ${remind ? "" : "pointer-events-none opacity-50"}`}><MessageCircle className="h-4 w-4 shrink-0" />Send Reminder</a>
+            <a href={request || undefined} target="_blank" rel="noreferrer" aria-disabled={!request || !a.holding} className={`${action} ${request && a.holding ? "" : "pointer-events-none opacity-50"}`}><Send className="h-4 w-4 shrink-0" />Request Remittance</a>
+            <button type="button" onClick={ctx.openWaybills} className={action}><CalendarClock className="h-4 w-4 shrink-0" />Schedule Pickup</button>
           </div>
         </div>
       )}

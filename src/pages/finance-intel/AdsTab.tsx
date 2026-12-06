@@ -129,14 +129,14 @@ export default function AdsTab({ ctx, stock, exporter, view, setView }: TabProps
         <Panel title="Delivery Funnel" sub="Orders placed in these dates and what became of them">
           <Funnel rows={[
             { icon: ShoppingCart, n: coh.placed, label: "Orders Placed", w: 100 },
-            { icon: Truck, n: coh.delivered, label: `Delivered (${p1(coh.rate)})`, w: 88 },
-            { icon: PackageCheck, n: coh.pending, label: `Still Pending (${p1(coh.placed ? (coh.pending / coh.placed) * 100 : null)})`, w: 76 },
-            { icon: X, n: coh.failed, label: `Failed / Cancelled (${p1(coh.placed ? (coh.failed / coh.placed) * 100 : null)})`, w: 64 }
+            { icon: Truck, n: coh.delivered, label: `Delivered (${p1(coh.rate)})`, w: 94 },
+            { icon: PackageCheck, n: coh.pending, label: `Still Pending (${p1(coh.placed ? (coh.pending / coh.placed) * 100 : null)})`, w: 88 },
+            { icon: X, n: coh.failed, label: `Failed / Cancelled (${p1(coh.placed ? (coh.failed / coh.placed) * 100 : null)})`, w: 82 }
           ]} />
         </Panel>
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_30rem]">
+      <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1fr)_30rem]">
         <Panel title={<>Product Ad Performance <span className="font-semibold text-gray-500">({basis === "cohort" ? "by order date" : "by delivery date"})</span></>} sub={`Figures follow ${basisWord}. Decisions use cost per delivered order against break-even, never ROAS alone.`}>
           {products.length ? (
             <div className="overflow-x-auto">
@@ -147,7 +147,7 @@ export default function AdsTab({ ctx, stock, exporter, view, setView }: TabProps
                     const d = decisions.get(r.productId)!;
                     return (
                       <tr key={r.productId} className="border-t border-gray-100 dark:border-slate-800">
-                        <td className={td}><span className="flex items-center gap-2">{images.get(r.productId) ? <img src={images.get(r.productId)!} alt="" className="h-7 w-7 rounded-md object-cover" /> : null}<b className="max-w-[12rem] truncate">{r.name}</b></span></td>
+                        <td className={td}><span className="flex items-center gap-2">{images.get(r.productId) ? <img src={images.get(r.productId)!} alt="" className="h-7 w-7 rounded-md object-cover" /> : null}<b className="min-w-[9rem] max-w-[16rem] whitespace-normal leading-snug">{r.name}</b></span></td>
                         <td className={td}>{money(r.adSpend)}</td><td className={td}>{n0(r.placed)}</td><td className={td}>{n0(r.delivered)}</td><td className={td}><RatePill rate={r.rate} /></td>
                         <td className={td}>{money(r.revenue)}</td><td className={td}>{money(r.cogs)}</td><td className={td}>{money(r.revenue - r.cogs - r.delivery)}</td>
                         <td className={`${td} font-bold ${r.net >= 0 ? "!text-emerald-700" : "!text-rose-700"}`}>{money(r.net)}</td>
@@ -182,7 +182,7 @@ export default function AdsTab({ ctx, stock, exporter, view, setView }: TabProps
                   <thead><tr><th className={th}>{campLevel === "campaign" ? "Campaign" : "Ad Set"}</th><th className={th}>Spend</th><th className={th}>Delivered</th><th className={th}>DR</th><th className={th}>ROAS</th><th className={th}>CPD</th></tr></thead>
                   <tbody>{campaigns.rows.slice(0, 12).map((r) => (
                     <tr key={r.id} className="border-t border-gray-100 dark:border-slate-800">
-                      <td className={`${td} max-w-[14rem] truncate`} title={r.name}>{r.name}</td><td className={td}>{money(r.spend)}</td><td className={td}>{n0(r.delivered)}</td>
+                      <td className={`${td} min-w-[10rem] max-w-[16rem] !whitespace-normal leading-snug`}>{r.name}</td><td className={td}>{money(r.spend)}</td><td className={td}>{n0(r.delivered)}</td>
                       <td className={td}><RatePill rate={r.deliveryRate ?? (r.orders ? (r.delivered / r.orders) * 100 : null)} /></td><td className={td}>{roasText(r.roas)}</td><td className={td}>{r.cpdo === null ? "—" : money(r.cpdo)}</td>
                     </tr>
                   ))}</tbody>
@@ -239,8 +239,8 @@ function Funnel({ rows }: { rows: Array<{ icon: typeof ShoppingCart; n: number; 
   return (
     <div className="space-y-1.5">
       {rows.map((r, i) => { const I = r.icon; return (
-        <div key={r.label} className="mx-auto flex h-11 items-center gap-3 rounded-lg px-4 text-white" style={{ width: `${r.w}%`, background: shades[i], clipPath: "polygon(0 0,100% 0,97% 100%,3% 100%)" }}>
-          <I className="h-4 w-4 shrink-0" /><b className="text-[17px]">{n0(r.n)}</b><span className="truncate text-[12.5px] font-semibold">{r.label}</span>
+        <div key={r.label} className="mx-auto flex min-h-11 items-center gap-3 rounded-lg px-4 py-1.5 text-white" style={{ width: `${r.w}%`, background: shades[i], clipPath: "polygon(0 0,100% 0,97% 100%,3% 100%)" }}>
+          <I className="h-4 w-4 shrink-0" /><b className="text-[17px]">{n0(r.n)}</b><span className="text-[12px] font-semibold leading-tight">{r.label}</span>
         </div>
       ); })}
     </div>

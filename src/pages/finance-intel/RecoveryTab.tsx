@@ -146,8 +146,8 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
                     className={`!min-h-0 flex w-full items-center gap-3 rounded-xl border p-2 text-left ${x.p.id === selectedId ? "border-violet-400 bg-violet-50/60 dark:bg-violet-500/10" : "border-gray-100 hover:bg-gray-50 dark:border-slate-800 dark:hover:bg-slate-800"}`}>
                     {x.p.image ? <img src={x.p.image} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-slate-800"><Boxes className="h-5 w-5 text-gray-400" /></span>}
                     <span className="min-w-0 flex-1">
-                      <b className="block truncate text-[13px] text-gray-900 dark:text-slate-50">{x.p.name}</b>
-                      <span className="block truncate text-[11.5px]"><b className="text-emerald-700">{p1(x.r.recoveredPct)} recovered</b> <span className="text-gray-500">· {compact(x.r.investment)} in · {compact(x.r.unrecovered)} left</span></span>
+                      <b className="block text-[13px] leading-snug text-gray-900 dark:text-slate-50">{x.p.name}</b>
+                      <span className="block text-[11.5px] leading-snug"><b className="text-emerald-700">{p1(x.r.recoveredPct)} recovered</b> <span className="text-gray-500">· {compact(x.r.investment)} in · {compact(x.r.unrecovered)} left</span></span>
                       <span className="mt-0.5 block"><Tag tone={RECOVERY_TONE[x.label]}>{x.label}</Tag></span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
@@ -174,18 +174,20 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
                   <p className="m-0 text-[12.5px] text-gray-500">Investment, recovery, profit and stock for this product.</p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 min-[1900px]:grid-cols-6">
                 <Stat icon={Layers} tone="#7C3AED" label="Stock Investment" value={money(sel.r.investment)} />
                 <Stat icon={CheckCircle2} tone={GREEN} label="Cost Recovered" value={money(sel.r.recovered)} />
                 <Stat icon={Layers} tone="#EF4444" label="Unrecovered Cost" value={money(sel.r.unrecovered)} />
                 <Stat icon={Percent} tone="#7C3AED" label="Recovery Rate" value={p1(sel.r.recoveredPct)} />
-                <div className={`${card} min-w-0 p-3`}>
-                  <span className="block text-[12px] font-semibold text-gray-600">Break-even Progress</span>
+                <div className={`${card} relative min-w-0 overflow-hidden p-3.5`}>
+                  <span className="absolute inset-x-0 top-0 h-1 bg-emerald-500" />
+                  <span className="block text-[12px] font-bold text-gray-600">Break-even Progress</span>
                   <FitText max={13} className="text-gray-900 dark:text-slate-50">{compact(Math.max(0, sel.left))} / {compact(sel.r.investment)}</FitText>
                   <span className="mt-1.5 flex items-center gap-2"><span className="block h-2 flex-1 overflow-hidden rounded-full bg-gray-100"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, breakPct ?? 0))}%` }} /></span><b className="text-[12px] text-emerald-700">{p1(breakPct)}</b></span>
                 </div>
-                <div className={`${card} min-w-0 p-3`}>
-                  <span className="block text-[12px] font-semibold text-gray-600">Status</span>
+                <div className={`${card} relative min-w-0 overflow-hidden p-3.5`}>
+                  <span className="absolute inset-x-0 top-0 h-1 bg-violet-500" />
+                  <span className="mb-1 block text-[12px] font-bold text-gray-600">Status</span>
                   <Tag tone={RECOVERY_TONE[sel.label]}>{sel.label}</Tag>
                   <span className="mt-1 block text-[11.5px] text-gray-500">{sel.r.weeksToRecover === null ? "no deliveries in the last 4 weeks" : sel.r.weeksToRecover === 0 ? "all money put in is back" : `about ${Math.ceil(sel.r.weeksToRecover)} weeks left at the last 4 weeks' pace`}</span>
                 </div>
@@ -200,7 +202,7 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
               </div>
             </Panel>
 
-            <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="grid gap-4 xl:grid-cols-2 xl:[&>*:nth-child(3)]:col-span-2 min-[1900px]:[&>*:nth-child(3)]:col-span-1 min-[1900px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <Panel title="Cumulative Cost Recovery" sub={`Since ${dayLabel(stock.start)}, to the end of each ${table.length && table[0].b.from !== table[0].b.to ? "week" : "day"}`}>
                 {table.length ? (
                   <div className="h-56">
@@ -235,7 +237,7 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
               <Panel title="Recovery Status">
                 <div className="flex flex-wrap items-center gap-4">
                   <Donut size={150} center={p1(sel.r.recoveredPct)} sub="Recovered" data={[{ name: "Recovered", value: sel.r.recovered, color: GREEN }, { name: "Unrecovered", value: sel.r.unrecovered, color: "#E5E7EB" }]} />
-                  <dl className="m-0 min-w-0 flex-1 space-y-2 text-[13px]">
+                  <dl className="m-0 min-w-0 max-w-md flex-1 space-y-2 text-[13px]">
                     <div className="flex justify-between gap-2"><dt>● Recovered Cost</dt><dd className="m-0 font-bold">{money(sel.r.recovered)}</dd></div>
                     <div className="flex justify-between gap-2"><dt className="text-gray-500">● Unrecovered</dt><dd className="m-0 font-bold">{money(sel.r.unrecovered)}</dd></div>
                     <div className="flex justify-between gap-2"><dt>Total Investment</dt><dd className="m-0 font-bold">{money(sel.r.investment)}</dd></div>
@@ -244,7 +246,7 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
               </Panel>
             </div>
 
-            <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1fr)_20rem]">
               <section className={`${card} min-w-0 p-4`}>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <SubTabs tabs={SUB} value={sub} onChange={setSub} />
@@ -274,7 +276,7 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
                         <tr className="border-t-2 border-violet-200 bg-violet-50/60 font-bold dark:bg-violet-500/10">
                           <td className={`${td} font-black`}>Total</td><td className={td}>{n0(tableTotal.orders)}</td><td className={td}>{n0(tableTotal.delivered)}</td><td className={td}>{n0(tableTotal.units)}</td>
                           <td className={td}>{money(tableTotal.revenue)}</td><td className={td}>{money(tableTotal.cogs)}</td><td className={td}>{money(tableTotal.ad)}</td><td className={td}>{money(tableTotal.other)}</td>
-                          <td className={`${td} !text-emerald-700`}>{money(tableTotal.net)}</td><td className={td}>{money(tableTotal.cash)}</td><td className={td} colSpan={3}>{measure === "cost" ? "Product cost recovered" : "Cash received"} to date: {money(measure === "cost" ? sel.r.recovered : sel.cash)}</td>
+                          <td className={`${td} !text-emerald-700`}>{money(tableTotal.net)}</td><td className={td}>{money(tableTotal.cash)}</td><td className={`${td} !whitespace-normal`} colSpan={3}>{measure === "cost" ? "Product cost recovered" : "Cash received"} to date: {money(measure === "cost" ? sel.r.recovered : sel.cash)}</td>
                         </tr>
                       </tbody>
                     </table>
@@ -318,11 +320,11 @@ export default function RecoveryTab({ ctx, stock, stockError, stockLoading, relo
 
               <div className="space-y-4">
                 <Panel title={<>Inventory &amp; Stock <span className="font-semibold text-gray-500">({sel.p.name})</span></>}>
-                  <dl className="m-0 space-y-1.5 text-[13px]">
+                  <dl className="m-0 grid gap-x-8 gap-y-1.5 text-[13px] min-[700px]:grid-cols-2 min-[1900px]:grid-cols-1">
                     {([["Total units purchased", pieces.purchased], ["Held on day one", pieces.opening], ["Received since", pieces.received], ["On the way from suppliers", pieces.onTheWay], ["Units sold (delivered)", pieces.sold], ["Out for delivery now", pieces.pending], ["Stock corrections", pieces.corrections], ["In the warehouse", pieces.warehouse], ["With agents", pieces.hubs], ["On the road to agents", pieces.inTransit]] as const).map(([k, v]) => (
                       <div key={k} className="flex justify-between gap-2"><dt className="text-gray-600">{k}</dt><dd className="m-0 font-bold">{n0(v)} pcs</dd></div>
                     ))}
-                    <div className="flex justify-between rounded-lg bg-violet-50 px-2 py-1.5 dark:bg-violet-500/10"><dt className="font-bold">Remaining Stock</dt><dd className="m-0 font-black">{n0(pieces.remaining)} pcs</dd></div>
+                    <div className="col-span-full flex justify-between rounded-lg bg-violet-50 px-2 py-1.5 dark:bg-violet-500/10"><dt className="font-bold">Remaining Stock</dt><dd className="m-0 font-black">{n0(pieces.remaining)} pcs</dd></div>
                   </dl>
                   <p className="m-0 mt-2 text-[11px] text-gray-500">Moving goods between the warehouse and agents is not a sale. Damaged or lost pieces show as stock corrections.</p>
                 </Panel>
