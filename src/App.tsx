@@ -80238,16 +80238,40 @@ ${waybillLineItems(w).length > 1
                                 <span className="min-w-0 break-words">{location}</span>
                               </span>
                             </div>
-                            <div className="grid grid-cols-[1fr_auto] gap-2">
-                              <span className={`inline-flex min-w-0 items-center gap-2 rounded-2xl border border-gray-200 bg-white/80 px-3 py-2 text-xs font-bold shadow-sm dark:border-slate-700/80 dark:bg-white/5 ${orderMutedTextClass}`}>
-                                <CalendarDays className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
-                                <span className="min-w-0 break-words">{formatOrderCreatedAt(order)}</span>
-                              </span>
-                              {!sendOutCard && (
-                                <span title={rt.title || undefined} className={`inline-flex items-center justify-center rounded-2xl px-3 py-2 text-xs font-black shadow-sm ${rt.cls}`}>
-                                  <Clock className="mr-1.5 h-3.5 w-3.5" /> {rt.label}
+                            {/* Ordered + Confirmed stacked, full width each (Bright, 6 Dec 2026):
+                                side by side squeezed the date into a one-letter column on phones. */}
+                            <div className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200 bg-white/80 shadow-sm dark:divide-slate-700/60 dark:border-slate-700/80 dark:bg-white/5">
+                              <div className="flex items-center gap-3 px-3 py-2.5">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                                  <CalendarDays className="h-4 w-4" />
                                 </span>
-                              )}
+                                <div className="min-w-0">
+                                  <p className="m-0 text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Ordered</p>
+                                  <p className={`m-0 text-[13px] font-bold leading-5 ${orderTitleTextClass}`}>{formatOrderCreatedAt(order)}</p>
+                                </div>
+                              </div>
+                              {!sendOutCard && rt.label !== "-" && (() => {
+                                const late = rt.cls.includes("rose") || rt.cls.includes("red");
+                                const word = rt.label.split(" ")[0];
+                                const rest = rt.label.slice(word.length + 1);
+                                const [when, took] = rest.includes(" · ") ? rest.split(" · ") : [rest, ""];
+                                return (
+                                  <div title={rt.title || undefined} className="flex items-center gap-3 px-3 py-2.5">
+                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${rt.cls}`}>
+                                      <Clock className="h-4 w-4" />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="m-0 text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">{word}</p>
+                                      <p className={`m-0 text-[13px] font-bold leading-5 ${orderTitleTextClass}`}>{when}</p>
+                                    </div>
+                                    {took && (
+                                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-black ${rt.cls}`}>
+                                        {late ? "Late · " : ""}{took}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                             {groupSentText(order) && (
                               <span className="flex items-center justify-end text-[11px] font-semibold text-slate-500 dark:text-slate-400">
