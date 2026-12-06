@@ -2,6 +2,10 @@ import OurStorePage from "./pages/OurStorePage";
 import { type Dispatch, type ReactNode, type SetStateAction, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mergeWaybillWeeks } from "./lib/waybill-expense-lines";
 import ExpenseIntelPage from "./pages/expense-intel/ExpenseIntelPage";
+import FinanceIntelPage from "./pages/finance-intel/FinanceIntelPage";
+import FinanceWorkspaceTabs from "./pages/finance-intel/WorkspaceTabs";
+import { isIntelTab, type FiCtx } from "./pages/finance-intel/context";
+import type { ProfitFn as FiProfitFn } from "./pages/finance-intel/model";
 import type { EiCtx } from "./pages/expense-intel/context";
 import { isCompleteOrderChunk, isCompleteWorkspaceHistory, mergeOlderRows, settleBootstrapResource } from "./lib/bootstrap-resource";
 import { createPortal } from "react-dom";
@@ -372,7 +376,7 @@ type AgentZone = string;
 type AgentStatus = "All Status" | "Active" | "Order in Progress" | "Inactive";
 type PayrollTab = "Pay Rates" | "Run Payroll" | "History";
 type CustomerSource = "Source: All" | "TikTok" | "Facebook" | "WhatsApp" | "Website";
-type FinanceTab = "Cash Flow" | "Financial Overview" | "Reports" | "Weekly Accounting" | "Sales Rep Finance" | "Agent Costs" | "Delivery Fee Audit" | "Remittance" | "Profit & Loss" | "Product Profitability" | "Package Performance" | "State Performance" | "Profitability";
+type FinanceTab = "Daily Financial Intelligence" | "Cash Flow" | "Financial Overview" | "Reports" | "Weekly Accounting" | "Sales Rep Finance" | "Agent Costs" | "Delivery Fee Audit" | "Remittance" | "Profit & Loss" | "Product Profitability" | "Package Performance" | "State Performance" | "Profitability";
 type ManagerDashboardTab = "Overview" | "Targets" | "Bonus" | "Upsell Bonus" | "Upsell Performance" | "Rep Product Performance" | "Team Challenges" | "Weekly Reports" | "Inventory" | "Needs Attention";
 type RecoveryRepDashboardTab = "Overview" | "Work Queue" | "Activity Sheet" | "Customer Retention";
 // One screen of recovery cards. Big enough to be a real batch of calls,
@@ -2603,7 +2607,8 @@ const customerTypeFilters = ["Customer Type: All", "New Customers", "Repeat Buye
 type CustomerTypeFilter = (typeof customerTypeFilters)[number];
 const customerDeliveryFilters = ["Delivery History: All", "Has Delivered", "No Delivered Yet", "Has Cancelled", "Needs Attention"] as const;
 type CustomerDeliveryFilter = (typeof customerDeliveryFilters)[number];
-const financeTabs: FinanceTab[] = ["Cash Flow", "Financial Overview", "Reports", "Weekly Accounting", "Sales Rep Finance", "Agent Costs", "Delivery Fee Audit", "Remittance", "Profit & Loss", "Product Profitability", "Package Performance", "State Performance", "Profitability"];
+// The intelligence tabs come first; the rest sit under "Operations & Reports" (Bright, 6 Dec 2026).
+const financeTabs: FinanceTab[] = ["Daily Financial Intelligence", "Cash Flow", "Financial Overview", "Reports", "Weekly Accounting", "Sales Rep Finance", "Agent Costs", "Delivery Fee Audit", "Remittance", "Profit & Loss", "Product Profitability", "Package Performance", "State Performance", "Profitability"];
 type FinanceLens = "Accounting" | "Performance" | "Cash Flow" | "Operational";
 const financeTabMeta: Record<FinanceTab, {
   primaryLens: FinanceLens;
@@ -2611,6 +2616,12 @@ const financeTabMeta: Record<FinanceTab, {
   summary: string;
   caution: string;
 }> = {
+  "Daily Financial Intelligence": {
+    primaryLens: "Performance",
+    lenses: ["Performance", "Accounting", "Cash Flow"],
+    summary: "What happened financially on any day or period: revenue, profit, cost, stock, agents and ads, read in plain English.",
+    caution: "Revenue is not cash: cash remitted by agents is shown on its own."
+  },
   "Cash Flow": {
     primaryLens: "Cash Flow",
     lenses: ["Cash Flow"],
@@ -10989,7 +11000,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [showCampaignProductFilter, setShowCampaignProductFilter] = useState(false);
   const [showFinanceDateRange, setShowFinanceDateRange] = useState(false);
   const [financeDateRange, setFinanceDateRange] = useState<DateRange>({ start: "", end: "" });
-  const [financeTab, setFinanceTab] = useState<FinanceTab>("Financial Overview");
+  const [financeTab, setFinanceTab] = useState<FinanceTab>("Daily Financial Intelligence");
   const [cashFlowView, setCashFlowView] = useState<CashFlowView | null>(null);
   const [cashFlowLoading, setCashFlowLoading] = useState(false);
   const [cashFlowError, setCashFlowError] = useState("");
@@ -11866,7 +11877,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // Switching to "view as Manager" while on Cash Flow used to render nothing
   // at all - every tab body is gated, and none of them matched.
   useEffect(() => {
-    if (!visibleFinanceTabs.includes(financeTab)) setFinanceTab("Financial Overview");
+    if (!visibleFinanceTabs.includes(financeTab)) setFinanceTab("Daily Financial Intelligence");
   }, [visibleFinanceTabs, financeTab]);
 
   useEffect(() => { writePref(PREVIEW_ROLE_STORAGE_KEY, previewRole ?? ""); }, [previewRole]);
@@ -14854,7 +14865,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   useEffect(() => {
     if (!auth.getAccessToken()) return;
     if (activePage !== "Finance & Accounting") return;
-    if (financeTab === "Weekly Accounting") return;
+    if (financeTab === "Weekly Accounting" || isIntelTab(financeTab)) return;
     void loadFinanceSummaryData({ quiet: !!financeSummaryData });
   }, [activePage, financeTab, financePeriod, financeDateRange.start, financeDateRange.end, financeProductFilterKey, authUser?.id]);
   useEffect(() => {
@@ -23212,6 +23223,72 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   };
   // Memoised on the data it reads: rebuilt on every App render it would
   // re-run every profit sum on the page each time anything else changed.
+  // Finance & Accounting › financial intelligence tabs (Bright's spec + designs,
+  // 6 Dec 2026): the app's own orders, expenses and profit helper, so every
+  // figure matches the Dashboard and the older finance tabs.
+  const financeIntelProfit: FiProfitFn = ({ period, basis, filter }) => {
+    const { from, to, kind } = period;
+    const inR = (key?: string) => { const v = normalizeDateKey(key); return Boolean(v) && v >= from && v <= to; };
+    const fits = (o: TrackedOrder) => (!filter.productId || o.productId === filter.productId)
+      && (!filter.agentId || o.agentId === filter.agentId)
+      && (!filter.state || financeStateNameForOrder(o) === filter.state);
+    const placed = trackedOrders.filter((o) => !o.reviewHold && inR(orderCreatedKey(o)) && fits(o));
+    const delivered = basis === "cohort"
+      ? placed.filter((o) => (o.status ?? "New") === "Delivered")
+      : deliveredOrderRows.filter((o) => !o.reviewHold && inR(orderDeliveredKey(o)) && fits(o));
+    // Ad spend and shared costs belong to no agent or state: left out, and said so.
+    const sharedCostsLeftOut = Boolean(filter.agentId || filter.state);
+    const rows = sharedCostsLeftOut ? [] : expenses.filter((e) => inR(e.date) && (!filter.productId || e.productId === filter.productId));
+    const company = !filter.productId && !sharedCostsLeftOut;
+    // A day carries no manager bonus; a week its own; a month the weeks it owns.
+    const last = to < todayKey() ? to : todayKey();
+    const weeks = kind === "day" ? [] : kind === "week" ? [weekFromAnchor(sundayAnchorForKey(from))]
+      : kind === "month" ? monthWeekAnchors(from.slice(0, 7)).filter((a) => a <= last).map(weekFromAnchor)
+      : sundayWeeksForExplicitRange({ start: from, end: to });
+    const r = company
+      ? summarizeRecognizedProfit(delivered, rows, { placedRows: placed, includeManagerBonus: true, managerBonusWeeks: weeks })
+      : summarizeRecognizedProfit(delivered, rows, { placedRows: placed });
+    return { ...r, sharedCostsLeftOut };
+  };
+  const financeIntelCtx = useMemo<FiCtx>(() => {
+    const agentNames = new Map(agents.map((a) => [a.id, a.name]));
+    const states = new Set<string>();
+    const orders = trackedOrders.filter((o) => !o.reviewHold).map((o) => {
+      const status = o.status ?? "New";
+      const delivered = status === "Delivered";
+      const lines = demandLinesForOrder(o).map((line) => ({ productId: line.productId, qty: line.quantity }));
+      const state = financeStateNameForOrder(o);
+      states.add(state);
+      // agent-receivables rule: only a RECORDED fee nets off; Paid is settled.
+      const owed = delivered && o.remittanceStatus !== "Paid" ? Math.max(0, o.amount - (o.logisticsCost ?? 0) - (o.amountRemitted ?? 0)) : 0;
+      return {
+        id: o.id, status, amount: o.amount, productId: o.productId ?? null, productName: o.productName ?? "",
+        createdKey: orderCreatedKey(o), deliveredKey: delivered ? orderDeliveredKey(o) : "", state,
+        agentId: o.agentId ?? null, agentName: (o.agentId && agentNames.get(o.agentId)) || "",
+        lines, units: lines.reduce((t, l) => t + l.qty, 0), cogs: delivered ? costForOrder(o) : 0, owed
+      };
+    });
+    return {
+      role: currentRole,
+      today: todayKey(),
+      ordersComplete: ordersHistoryComplete,
+      orders,
+      expenses: expenses.map((e) => ({ id: e.id, type: e.type, amount: e.amount, date: normalizeDateKey(e.date), productId: e.productId ?? null, productName: e.productName ?? "", description: e.description ?? "" })),
+      products: products.map((pr) => ({
+        id: pr.id, name: pr.name, image: null,
+        onForm: pr.active !== false && (pr.catalogType ?? "standard") !== "combo_only" && (pr.packages ?? []).some((pkg) => pkg.active)
+      })).sort((a, b) => a.name.localeCompare(b.name)),
+      agents: agents.map((a) => ({ id: a.id, name: a.name })).sort((a, b) => a.name.localeCompare(b.name)),
+      states: [...states].filter((x) => x && x !== "Unknown").sort(),
+      unitCost: (productId, day) => unitCostForProductInCurrency(productId, "NGN", day),
+      profit: financeIntelProfit,
+      money: formatMoney,
+      onAddExpense: () => openAdminExpenseCreateRoute()
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackedOrders, expenses, products, agents, currentRole, ordersHistoryComplete, approvedPayoutChanges]);
+  const financeOpsTabs = visibleFinanceTabs.filter((tab) => !isIntelTab(tab));
+
   const expenseIntelCtx = useMemo<EiCtx>(() => ({
     role: currentRole,
     userName: currentManagedUser?.name ?? "",
@@ -29759,7 +29836,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         // ?tab=cash-flow link cannot drop a non-Owner onto an empty page.
         const allowedTabs = financeTabs.filter((tab) => tab !== "Cash Flow" || currentRole === "Owner");
         const financeTabFromRoute = allowedTabs.find((tab) => slugify(tab) === financeTabSlug);
-        setFinanceTab(financeTabFromRoute ?? "Financial Overview");
+        setFinanceTab(financeTabFromRoute ?? "Daily Financial Intelligence");
       }
       if (nextPage === "Call Rep Console") {
         setCallQueueIndex(0);
@@ -48670,7 +48747,7 @@ ${waybillLineItems(w).length > 1
     if (tab === "Remittance") {
       return "#/dashboard/admin/finance-accounting/remittance";
     }
-    if (tab === "Financial Overview") {
+    if (tab === "Daily Financial Intelligence") {
       return "#/dashboard/admin/finance-accounting";
     }
     return `#/dashboard/admin/finance-accounting?tab=${slugify(tab)}`;
@@ -88528,8 +88605,11 @@ ${waybillLineItems(w).length > 1
           ) : activePage === "Expenses" ? (
             // Expense & Cost Intelligence (Bright's 10 designs, 16 Nov 2026) replaced the old Expenses page.
             <ExpenseIntelPage ctx={expenseIntelCtx} />
+          ) : activePage === "Finance & Accounting" && isIntelTab(financeTab) ? (
+            <FinanceIntelPage ctx={financeIntelCtx} tab={financeTab} opsTabs={financeOpsTabs} onPickTab={(tab) => openFinanceTab(tab as FinanceTab)} />
           ) : activePage === "Finance & Accounting" ? (
             <div className="space-y-6">
+              <FinanceWorkspaceTabs active={financeTab} opsTabs={financeOpsTabs} onPick={(tab) => openFinanceTab(tab as FinanceTab)} />
               <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div className="flex flex-col gap-1">
                   <h1 className="text-2xl font-bold text-[#1F8FE0]">Finance &amp; Accounting</h1>
@@ -88580,7 +88660,7 @@ ${waybillLineItems(w).length > 1
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:hidden" role="tablist" aria-label="Financial report sections">
-                {visibleFinanceTabs.map((tab) => (
+                {financeOpsTabs.map((tab) => (
                   <button
                     role="tab"
                     aria-selected={financeTab === tab}
@@ -88597,7 +88677,7 @@ ${waybillLineItems(w).length > 1
               </div>
               <div className="hidden sm:block w-full overflow-x-auto no-scrollbar -mx-1 px-1">
                 <nav className="inline-flex items-center gap-1 bg-gray-100 p-1 rounded-lg min-w-max" role="tablist" aria-label="Financial report sections">
-                  {visibleFinanceTabs.map((tab) => (
+                  {financeOpsTabs.map((tab) => (
                     <button
                       role="tab"
                       aria-selected={financeTab === tab}
