@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Donut, Empty, downloadCsv, select } from "../expense-intel/ui";
 import PeriodBar, { type TabProps } from "./PeriodBar";
-import { FitText, Panel, RatePill, Stat, Tag, card, linkBtn, n0, p1, td, th, waLink, type Tone } from "./kit";
+import { CopyButton, FitText, Panel, RatePill, Stat, Tag, card, linkBtn, n0, p1, td, th, waLink, type Tone } from "./kit";
 import {
   AGING, REMIT_DAYS, MONTHLY_GRACE_DAYS, STATUS_RULES, agentTable, counted, dayLabel, inRange, isDelivered, isFailed, isOpen, sum,
   type AgentFull, type AgentStatus
@@ -191,7 +191,7 @@ function AgentDetail({ a, ctx, stock, cp, detail, setDetail, productName, remits
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2"><h3 className="m-0 text-[16px] font-extrabold text-gray-900 dark:text-slate-50">Agent Details – {a.name}</h3><Tag tone={STATUS_TONE[a.status]}>{STATUS_TEXT[a.status]}</Tag></div>
-          <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-[12.5px] text-gray-600"><span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{a.state || "—"}</span>{phone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phone}</span>}{a.monthly && <Tag tone="blue">Pays monthly</Tag>}</p>
+          <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-[12.5px] text-gray-600"><span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{a.state || "—"}</span>{phone && <span className="inline-flex select-text items-center gap-1"><Phone className="h-3.5 w-3.5" />{phone}<CopyButton raw value={phone.replace(/\s/g, "")} label="phone number" className="ml-1 !h-6" /></span>}{a.monthly && <Tag tone="blue">Pays monthly</Tag>}</p>
         </div>
       </div>
       <div className="my-3 flex flex-wrap gap-1.5">{DETAIL.map((t) => <button key={t} type="button" onClick={() => setDetail(t)} className={`!min-h-0 h-8 rounded-lg px-3 text-[12.5px] font-bold ${detail === t ? "bg-violet-600 text-white" : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"}`}>{t}</button>)}</div>
