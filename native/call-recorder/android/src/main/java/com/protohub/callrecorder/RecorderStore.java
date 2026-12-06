@@ -1,0 +1,79 @@
+package com.protohub.callrecorder;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.media.MediaRecorder;
+
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/** Small shared helpers: the on-screen event log, settings and the recordings folder. */
+final class RecorderStore {
+    private static final String PREFS = "protohub_call_recorder";
+    private static final int MAX_CHARS = 6000;
+
+    private RecorderStore() {}
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Newest line first, so the tester sees what just happened at the top. */
+    static synchronized void add(Context c, String line) {
+        String stamp = new SimpleDateFormat("dd MMM HH:mm:ss", Locale.UK).format(new Date());
+        String old = prefs(c).getString("log", "");
+        String next = stamp + "  " + line + "\n" + old;
+        if (next.length() > MAX_CHARS) next = next.substring(0, MAX_CHARS);
+        prefs(c).edit().putString("log", next).apply();
+    }
+
+    static String read(Context c) {
+        return prefs(c).getString("log", "");
+    }
+
+    static void clear(Context c) {
+        prefs(c).edit().remove("log").apply();
+    }
+
+    /** A plain recording file name from our own folder: no paths, no "..". */
+    static boolean isSafeName(String name) {
+        return name != null && name.endsWith(".m4a") && !name.contains("/") && !name.contains("\\") && !name.contains("..");
+    }
+
+    static File folder(Context c) {
+        File base = c.getExternalFilesDir(null);
+        if (base == null) base = c.getFilesDir();
+        File dir = new File(base, "recordings");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    // ---- audio source choice (the main thing this test compares across phones) ----
+
+    static final String[] SOURCE_NAMES = {"VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"};
+    static final int[] SOURCE_VALUES = {
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_CALL
+    };
+
+    static int sourceIndex(Context c) {
+        int i = prefs(c).getInt("source", 0);
+        return (i >= 0 && i < SOURCE_NAMES.length) ? i : 0;
+    }
+
+    static void setSourceIndex(Context c, int i) {
+        prefs(c).edit().putInt("source", i).apply();
+    }
+
+    static boolean enabled(Context c) {
+        return prefs(c).getBoolean("enabled", true);
+    }
+
+    static void setEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean("enabled", on).apply();
+    }
+}
