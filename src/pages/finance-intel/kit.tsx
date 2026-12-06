@@ -1,0 +1,124 @@
+import { type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { td as tdBase, th as thBase } from "../expense-intel/ui";
+
+/** Building blocks shared by the Finance & Accounting intelligence tabs. */
+
+export type Icon = ComponentType<{ className?: string; style?: CSSProperties }>;
+export const td = `${tdBase} whitespace-nowrap !px-2`;
+export const th = `${thBase} whitespace-nowrap !px-2`;
+export const card = "rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900";
+export const linkBtn = "!min-h-0 inline-flex items-center gap-1 text-[12.5px] font-bold text-violet-700 hover:underline dark:text-violet-300";
+export const p1 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v.toFixed(1)}%`);
+export const n0 = (v: number) => Math.round(v).toLocaleString("en-NG");
+export const compact = (v: number) => (Math.abs(v) >= 1e6 ? `₦${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `₦${Math.round(v / 1e3)}K` : `₦${Math.round(v)}`);
+
+export function Panel({ title, sub, action, children, className = "" }: { title: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`${card} min-w-0 p-4 ${className}`}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="m-0 text-[15.5px] font-extrabold text-gray-900 dark:text-slate-50">{title}</h3>
+          {sub && <p className="m-0 mt-0.5 text-[12px] text-gray-500 dark:text-slate-400">{sub}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function Stat({ icon: I, tone, label, value, sub, onClick }: { icon: Icon; tone: string; label: string; value: string; sub?: ReactNode; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="How this is worked out" className={`${card} !min-h-0 flex min-w-0 items-start gap-2 p-3 text-left sm:gap-3 sm:p-3.5 hover:border-violet-300`}>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11" style={{ background: `${tone}1A`, color: tone }}><I className="h-5 w-5" /></span>
+      <span className="min-w-0">
+        <span className="block text-[12px] font-semibold text-gray-600 dark:text-slate-400">{label}</span>
+        <b title={value} className={`block truncate font-black leading-tight text-gray-900 dark:text-slate-50 ${value.length >= 10 ? "text-[14px] sm:text-[16px]" : "text-[16px] sm:text-[20px]"}`}>{value}</b>
+        {sub && <span className="mt-0.5 block text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{sub}</span>}
+      </span>
+    </button>
+  );
+}
+
+export function Change({ now, before, label, lowerIsBetter }: { now: number; before: number; label: string; lowerIsBetter?: boolean }) {
+  if (!before) return <span>no figure for {label}</span>;
+  const change = ((now - before) / Math.abs(before)) * 100;
+  const good = Math.abs(change) < 0.05 ? null : (change > 0) !== Boolean(lowerIsBetter);
+  return (
+    <span className={`inline-flex items-center gap-0.5 ${good === null ? "text-gray-500" : good ? "text-emerald-600" : "text-rose-600"}`}>
+      {change >= 0 ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}{change >= 0 ? "+" : ""}{change.toFixed(0)}% vs {label}
+    </span>
+  );
+}
+
+export const rateTone = (r: number | null) => (r === null ? "bg-gray-100 text-gray-600" : r >= 70 ? "bg-emerald-50 text-emerald-700" : r >= 55 ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700");
+export function RatePill({ rate }: { rate: number | null }) {
+  return <span className={`inline-block rounded-md px-1.5 py-0.5 text-[11.5px] font-bold ${rateTone(rate)}`}>{p1(rate)}</span>;
+}
+
+
+export function StockState({ loading, error, retry }: { loading: boolean; error: string; retry: () => void }) {
+  if (error) return (
+    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12.5px] text-rose-800">
+      <b>The stock figures did not load.</b> {error} <button type="button" onClick={retry} className="!min-h-0 font-bold underline">Try again</button>
+    </div>
+  );
+  return <p className="m-0 animate-pulse py-6 text-center text-[12.5px] text-gray-500">{loading ? "Loading the stock log…" : "No stock figures yet."}</p>;
+}
+
+const TONE: Record<string, string> = {
+  green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  amber: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  red: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  blue: "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
+  purple: "bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
+  grey: "bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300"
+};
+export type Tone = keyof typeof TONE;
+export function Tag({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] font-bold ${TONE[tone]}`}>{children}</span>;
+}
+
+/** A small boxed figure (Ad Spend & Returns style). */
+export function Box({ icon: I, label, value, tip, tone }: { icon: Icon; label: string; value: string; tip?: string; tone?: string }) {
+  return (
+    <div title={tip} className="min-w-0 rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
+      <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-600 dark:text-slate-400"><I className="h-3.5 w-3.5 text-violet-500" />{label}</span>
+      <b className="mt-0.5 block truncate text-[16px] font-black text-gray-900 dark:text-slate-50" style={tone ? { color: tone } : undefined}>{value}</b>
+    </div>
+  );
+}
+
+/** Label · bar · value row. */
+export function BarRow({ label, value, max, color, text }: { label: ReactNode; value: number; max: number; color: string; text: string }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_auto] items-center gap-2 text-[13px]">
+      <span className="truncate text-gray-700 dark:text-slate-300">{label}</span>
+      <span className="block h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><span className="block h-full rounded-full" style={{ width: `${max > 0 ? Math.min(100, (Math.max(0, value) / max) * 100) : 0}%`, background: color }} /></span>
+      <b className="text-right text-gray-900 dark:text-slate-50">{text}</b>
+    </div>
+  );
+}
+
+/** Small segmented tabs inside a panel. */
+export function SubTabs<T extends string>({ tabs, value, onChange }: { tabs: readonly T[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="flex max-w-full gap-1.5 overflow-x-auto no-scrollbar">
+      {tabs.map((t) => (
+        <button key={t} type="button" onClick={() => onChange(t)} className={`!min-h-0 h-9 shrink-0 rounded-xl px-3.5 text-[13px] font-bold ${value === t ? "bg-violet-600 text-white" : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"}`}>{t}</button>
+      ))}
+    </div>
+  );
+}
+
+/** One plain-English line with a tick / warning mark. */
+export function Say({ tone, children }: { tone: "good" | "warn" | "bad" | "info"; children: ReactNode }) {
+  const c = tone === "good" ? "bg-emerald-500" : tone === "warn" ? "bg-amber-500" : tone === "bad" ? "bg-rose-500" : "bg-blue-500";
+  return <li className="flex gap-2 text-[12.5px] leading-snug text-gray-700 dark:text-slate-300"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${c}`} /><span>{children}</span></li>;
+}
+
+export const waLink = (phone: string, text: string) => {
+  const digits = phone.replace(/\D/g, "").replace(/^0/, "234");
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : "";
+};

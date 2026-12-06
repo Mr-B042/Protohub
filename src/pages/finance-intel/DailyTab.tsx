@@ -7,79 +7,26 @@ import { Bar as ChartBar, CartesianGrid, ComposedChart, Line, ResponsiveContaine
 import type { FinanceIntelStock } from "../../lib/api";
 import { Donut, Empty, Modal, downloadCsv, select, td as tdBase, th as thBase } from "../expense-intel/ui";
 import { PURPLE, type FiCtx } from "./context";
+import PeriodBar, { type SetView, type View } from "./PeriodBar";
 import {
   PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
   inRange, insights as buildInsights, isDelivered, matches, pct, periodLabel, presetOf, presetPeriod, recovery, shiftPeriod, shortDay,
-  stockAtEnd, stockSnapshot, sum, sundayOf, weekday, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
+  stockAtEnd, stockSnapshot, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
 } from "./model";
 
 /** Tab 1 of Finance & Accounting (Bright's design + spec §4, 6 Dec 2026). */
 
-type Icon = ComponentType<{ className?: string; style?: React.CSSProperties }>;
-const td = `${tdBase} whitespace-nowrap !px-2`;
-const th = `${thBase} whitespace-nowrap !px-2`;
-const card = "rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900";
-const linkBtn = "!min-h-0 inline-flex items-center gap-1 text-[12.5px] font-bold text-violet-700 hover:underline dark:text-violet-300";
-const p1 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v.toFixed(1)}%`);
-const n0 = (v: number) => Math.round(v).toLocaleString("en-NG");
-const compact = (v: number) => (Math.abs(v) >= 1e6 ? `₦${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `₦${Math.round(v / 1e3)}K` : `₦${Math.round(v)}`);
-
-function Panel({ title, sub, action, children, className = "" }: { title: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={`${card} min-w-0 p-4 ${className}`}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="m-0 text-[15.5px] font-extrabold text-gray-900 dark:text-slate-50">{title}</h3>
-          {sub && <p className="m-0 mt-0.5 text-[12px] text-gray-500 dark:text-slate-400">{sub}</p>}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Stat({ icon: I, tone, label, value, sub, onClick }: { icon: Icon; tone: string; label: string; value: string; sub?: ReactNode; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} title="How this is worked out" className={`${card} !min-h-0 flex min-w-0 items-start gap-2 p-3 text-left sm:gap-3 sm:p-3.5 hover:border-violet-300`}>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11" style={{ background: `${tone}1A`, color: tone }}><I className="h-5 w-5" /></span>
-      <span className="min-w-0">
-        <span className="block text-[12px] font-semibold text-gray-600 dark:text-slate-400">{label}</span>
-        <b className="block truncate text-[16px] font-black leading-tight text-gray-900 sm:text-[20px] dark:text-slate-50">{value}</b>
-        {sub && <span className="mt-0.5 block text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{sub}</span>}
-      </span>
-    </button>
-  );
-}
-
-function Change({ now, before, label, lowerIsBetter }: { now: number; before: number; label: string; lowerIsBetter?: boolean }) {
-  if (!before) return <span>no figure for {label}</span>;
-  const change = ((now - before) / Math.abs(before)) * 100;
-  const good = Math.abs(change) < 0.05 ? null : (change > 0) !== Boolean(lowerIsBetter);
-  return (
-    <span className={`inline-flex items-center gap-0.5 ${good === null ? "text-gray-500" : good ? "text-emerald-600" : "text-rose-600"}`}>
-      {change >= 0 ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}{change >= 0 ? "+" : ""}{change.toFixed(0)}% vs {label}
-    </span>
-  );
-}
-
-const rateTone = (r: number | null) => (r === null ? "bg-gray-100 text-gray-600" : r >= 70 ? "bg-emerald-50 text-emerald-700" : r >= 55 ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700");
-function RatePill({ rate }: { rate: number | null }) {
-  return <span className={`inline-block rounded-md px-1.5 py-0.5 text-[11.5px] font-bold ${rateTone(rate)}`}>{p1(rate)}</span>;
-}
-
+import { Change, Panel, RatePill, Stat, StockState, card, compact, linkBtn, n0, p1, rateTone, td, th, type Icon } from "./kit";
 type Explain = { title: string; lines: Array<[string, string]>; note: string };
 
-export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadStock, exporter }: {
+export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadStock, exporter, view, setView }: {
   ctx: FiCtx; stock: FinanceIntelStock | null; stockError: string; stockLoading: boolean; reloadStock: () => void;
-  exporter: MutableRefObject<(() => void) | null>;
+  exporter: MutableRefObject<(() => void) | null>; view: View; setView: SetView;
 }) {
   const { today, money } = ctx;
-  const [period, setPeriod] = useState<Period>(() => presetPeriod("today", today));
-  const [basis, setBasis] = useState<Basis>("calendar");
-  const [filter, setFilter] = useState<FiFilter>({});
-  const [customOpen, setCustomOpen] = useState(false);
-  const [custom, setCustom] = useState({ from: addDays(today, -6), to: today });
+  const { period, basis, filter } = view;
+  const setPeriod = (p: Period) => setView({ period: p });
+  const setFilter = (fn: (f: FiFilter) => FiFilter) => setView((v) => ({ filter: fn(v.filter) }));
   const [explain, setExplain] = useState<Explain | null>(null);
   const [daysOpen, setDaysOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
@@ -139,33 +86,9 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     }).sort((a, b) => b.revenue - a.revenue || b.placed - a.placed);
   }, [ctx, cp.from, cp.to, cp.kind, basis, filter, productName, stockEnd, peopleFilter]);
 
-  // ── Agents ──
-  const agentRows = useMemo<AgentRow[]>(() => {
-    const rows = new Map<string, AgentRow>();
-    const row = (id: string, name: string) => {
-      const r = rows.get(id) ?? { agentId: id, name: agentName.get(id) || name || "Agent", placed: 0, delivered: 0, rate: null, revenue: 0, remitted: 0, holding: 0, holdingOrders: 0 };
-      rows.set(id, r);
-      return r;
-    };
-    const f = { ...filter, agentId: undefined };
-    const placedDelivered = new Map<string, number>();
-    for (const o of ctx.orders) {
-      if (!o.agentId || !matches(o, f)) continue;
-      if (inRange(o.createdKey, cp.from, cp.to)) {
-        const r = row(o.agentId, o.agentName); r.placed += 1;
-        if (isDelivered(o)) placedDelivered.set(o.agentId, (placedDelivered.get(o.agentId) ?? 0) + 1);
-      }
-      if (isDelivered(o) && inRange(o.deliveredKey, cp.from, cp.to)) { const r = row(o.agentId, o.agentName); r.delivered += 1; r.revenue += o.amount; }
-      if (o.owed > 0) { const r = rows.get(o.agentId) ?? row(o.agentId, o.agentName); r.holding += o.owed; r.holdingOrders += 1; }
-    }
-    if (stock && !filter.productId && !filter.state) {
-      for (const m of stock.remitted) if (m.agentId && inRange(m.date, cp.from, cp.to)) row(m.agentId, "").remitted += m.amount;
-    }
-    for (const r of rows.values()) r.rate = pct(placedDelivered.get(r.agentId) ?? 0, r.placed);
-    return [...rows.values()].filter((r) => !filter.agentId || r.agentId === filter.agentId)
-      .filter((r) => r.placed || r.delivered || r.remitted || r.holding)
-      .sort((a, b) => b.placed - a.placed || b.holding - a.holding);
-  }, [ctx.orders, cp.from, cp.to, filter, stock, agentName]);
+  // ── Agents (shared with Agent Money & Stock) ──
+  const agentRows = useMemo<AgentRow[]>(() => agentTable({ orders: ctx.orders, agents: ctx.agents, stock, period: cp, filter, today, unitCost: ctx.unitCost }),
+    [ctx.orders, ctx.agents, ctx.unitCost, stock, cp.from, cp.to, filter, today]);
   const cashIn = sum(agentRows, (a) => a.remitted);
 
   // ── Stock and money put into it ──
@@ -207,8 +130,6 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     setExplain(map[key]);
   };
 
-  const pickPreset = (key: (typeof PRESETS)[number]["key"]) => { setPeriod(presetPeriod(key, today)); setCustomOpen(false); };
-  const active = presetOf(period, today);
   const pickDay = (day: string) => setPeriod({ kind: "day", from: day, to: day });
 
   // ── Day-by-day table ──
@@ -271,58 +192,10 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     ]);
   };
 
-  const chip = (on: boolean) => `!min-h-0 h-9 shrink-0 rounded-full border px-3 text-[12.5px] font-semibold ${on ? "border-transparent text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"}`;
 
   return (
     <div className="space-y-4">
-      {/* Date bar + filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" aria-label="Previous" onClick={() => setPeriod((p) => shiftPeriod(p, -1))} className={chip(false) + " !px-2.5"}><ChevronLeft className="h-4 w-4" /></button>
-        <label className="relative">
-          <span className={`${chip(false)} inline-flex items-center gap-2 font-bold`}><CalendarDays className="h-4 w-4 text-gray-500" />{periodLabel(period, today)}</span>
-          <input type="date" aria-label="Pick a day" value={cp.to} max={today} onChange={(e) => e.target.value && pickDay(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
-        </label>
-        <button type="button" aria-label="Next" disabled={period.to >= today} onClick={() => setPeriod((p) => shiftPeriod(p, 1))} className={chip(false) + " !px-2.5 disabled:opacity-40"}><ChevronRight className="h-4 w-4" /></button>
-        <div className="flex max-w-full gap-1.5 overflow-x-auto no-scrollbar">
-          {PRESETS.map((p) => <button key={p.key} type="button" onClick={() => pickPreset(p.key)} className={chip(active === p.key)} style={active === p.key ? { background: PURPLE } : undefined}>{p.label}</button>)}
-          <button type="button" onClick={() => setCustomOpen((v) => !v)} className={chip(period.kind === "custom")} style={period.kind === "custom" ? { background: PURPLE } : undefined}>Custom Range</button>
-        </div>
-        <div className="flex flex-wrap gap-2 min-[1500px]:ml-auto">
-          <select aria-label="Product" className={`${select} max-w-[11rem]`} value={filter.productId ?? ""} onChange={(e) => setFilter((f) => ({ ...f, productId: e.target.value || undefined }))}>
-            <option value="">All Products</option>
-            {ctx.products.filter((p) => p.onForm).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <optgroup label="Not on the order form">{ctx.products.filter((p) => !p.onForm).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
-          </select>
-          <select aria-label="Agent" className={`${select} max-w-[10rem]`} value={filter.agentId ?? ""} onChange={(e) => setFilter((f) => ({ ...f, agentId: e.target.value || undefined }))}>
-            <option value="">All Agents</option>
-            {ctx.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-          <select aria-label="State" className={`${select} max-w-[9rem]`} value={filter.state ?? ""} onChange={(e) => setFilter((f) => ({ ...f, state: e.target.value || undefined }))}>
-            <option value="">All States</option>
-            {ctx.states.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-      </div>
-      {customOpen && (
-        <div className={`${card} flex flex-wrap items-end gap-3 p-3`}>
-          <label className="text-[12px] font-bold text-gray-600">From<input type="date" value={custom.from} max={today} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} className={`${select} mt-1 block`} /></label>
-          <label className="text-[12px] font-bold text-gray-600">To<input type="date" value={custom.to} max={today} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} className={`${select} mt-1 block`} /></label>
-          <button type="button" disabled={!custom.from || !custom.to || custom.from > custom.to || daysBetween(custom.from, custom.to) > 366} onClick={() => { setPeriod({ kind: "custom", ...custom }); setCustomOpen(false); }} className="!min-h-0 h-10 rounded-xl px-4 text-[13px] font-bold text-white disabled:opacity-50" style={{ background: PURPLE }}>Show these dates</button>
-          <span className="text-[12px] text-gray-500">Up to one year.</span>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <div className="inline-flex h-8 items-center rounded-lg border border-gray-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900" role="group" aria-label="Count by" title="Delivery date = money on the day it was delivered. Order date = orders placed in these dates and what became of them (best for judging ads).">
-        {([["calendar", "By delivery date"], ["cohort", "By order date"]] as const).map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setBasis(k)} className={`!min-h-0 h-7 rounded-md px-2.5 text-[12px] font-bold ${basis === k ? "text-white" : "text-gray-600 dark:text-slate-300"}`} style={basis === k ? { background: PURPLE } : undefined}>{l}</button>
-        ))}
-      </div>
-      <p className="m-0 text-[12px] text-gray-500 dark:text-slate-400">
-        {dayLabel(cp.from)}{cp.to !== cp.from ? ` – ${dayLabel(cp.to)}` : ""} · Lagos time · weeks run Sunday to Saturday · {basis === "calendar" ? "money counted on the day it was delivered" : "orders placed in these dates and what became of them"}
-        {!ctx.ordersComplete && <b className="text-amber-700"> · Older orders are still loading: totals can be short for a moment.</b>}
-      </p>
-      </div>
-      {future && <Empty>These dates have not happened yet.</Empty>}
+      <PeriodBar ctx={ctx} view={view} setView={setView} show={{ agents: true, states: true, basis: true }} />
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 min-[1500px]:grid-cols-7">
@@ -597,13 +470,4 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       )}
     </div>
   );
-}
-
-function StockState({ loading, error, retry }: { loading: boolean; error: string; retry: () => void }) {
-  if (error) return (
-    <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12.5px] text-rose-800">
-      <b>The stock figures did not load.</b> {error} <button type="button" onClick={retry} className="!min-h-0 font-bold underline">Try again</button>
-    </div>
-  );
-  return <p className="m-0 animate-pulse py-6 text-center text-[12.5px] text-gray-500">{loading ? "Loading the stock log…" : "No stock figures yet."}</p>;
 }

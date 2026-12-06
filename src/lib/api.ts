@@ -6577,12 +6577,25 @@ export type FinanceIntelStock = {
   start: string;
   today: string;
   now: Array<{ productId: string; name: string; warehouse: number; hubs: number; inTransit: number }>;
+  hubs: Array<{ locationId: string; agentId: string; state: string; productId: string; quantity: number; inTransit: number }>;
   moves: FinanceIntelMove[];
+  agentMoves: Array<{ date: string; agentId: string; productId: string; received: number; delivered: number; returned: number; sentOut: number; adjust: number }>;
   openBuys: Array<{ productId: string; pieces: number; cost: number; boughtOn: string }>;
+  buys: Array<{ productId: string; pieces: number; cost: number; boughtOn: string; status: string; receivedOn: string | null; supplier: string }>;
   remitted: Array<{ date: string; agentId: string | null; amount: number }>;
+  remittedByProduct: Array<{ date: string; productId: string | null; amount: number }>;
+  recentRemits: Array<{ at: string; agentId: string | null; orderId: string; amount: number; by: string; expected: number }>;
+};
+export type FinanceDecisionStatus = "new" | "under_review" | "approved" | "in_progress" | "completed" | "dismissed";
+export type FinanceDecisionPriority = "critical" | "high" | "medium" | "low";
+export type FinanceDecision = {
+  key: string; title: string; subject: string; priority: FinanceDecisionPriority; status: FinanceDecisionStatus; reason: string;
+  expectedOutcome: string; actualOutcome: string; evidence: string; decidedByName: string; decidedAt: string;
 };
 export const financeIntelApi = {
-  stock: () => get<FinanceIntelStock>("/api/finance-intel/stock")
+  stock: () => get<FinanceIntelStock>("/api/finance-intel/stock"),
+  decisions: () => get<{ decisions: FinanceDecision[] }>("/api/finance-intel/decisions"),
+  saveDecision: (body: Omit<FinanceDecision, "decidedByName" | "decidedAt">) => put<{ decision: FinanceDecision }>("/api/finance-intel/decisions", body)
 };
 
 export const stockBuyingApi = {

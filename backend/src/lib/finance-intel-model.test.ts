@@ -32,3 +32,18 @@ test("only warehouse waybills count as sent to agents", () => {
   assert.equal(moveEffect(row("Waybill Out", 12, { sourceScope: "warehouse" })).toAgents, 12);
   assert.equal(moveEffect(row("Waybill Out", 5, { sourceScope: "agent_location", fromAgentLocationId: "hub-1" })).toAgents, 0);
 });
+
+import { hubEffects } from "./finance-intel-model.js";
+const hub = (type: string, qty: number, from: string | null, to: string | null) => ({ type, qty, sourceScope: null, destinationScope: null, fromAgentLocationId: from, toAgentLocationId: to });
+
+test("a hub-to-hub waybill leaves one hub and arrives at the other, no sale", () => {
+  assert.deepEqual(hubEffects(hub("Waybill Out", 20, "abuja", null)).map(([h, e]) => [h, e.sentOut, e.delivered]), [["abuja", 20, 0]]);
+  assert.deepEqual(hubEffects(hub("Waybill In", 20, null, "kano")).map(([h, e]) => [h, e.received, e.delivered]), [["kano", 20, 0]]);
+});
+
+test("deliveries, returns and corrections land on the right hub", () => {
+  assert.equal(hubEffects(hub("Order Fulfilled", 3, "lagos", null))[0][1].delivered, 3);
+  assert.equal(hubEffects(hub("Return", 30, "ogun", null))[0][1].returned, 30);
+  assert.equal(hubEffects(hub("Correction", -2, null, "imo"))[0][1].adjust, -2);
+  assert.deepEqual(hubEffects(hub("Stock Added", 300, null, null)), []);
+});
