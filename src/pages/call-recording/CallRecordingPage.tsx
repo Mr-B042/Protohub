@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility, AlertTriangle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
+  Accessibility, AlertTriangle, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
 import { CallRecorder, callRecorderAvailable, inAndroidApp, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
@@ -37,7 +37,7 @@ const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.max(0, M
 
 /** call_20261206_215032_VOICE_RECOGNITION.m4a -> date + method */
 function describe(rec: CallRecording) {
-  const m = /^call_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_([A-Z_]+)\.m4a$/.exec(rec.name);
+  const m = /^(?:call|wa)_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_([A-Z_]+)\.m4a$/.exec(rec.name);
   const date = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date(rec.savedAt);
   return {
     day: date.toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" }),
@@ -56,12 +56,12 @@ function base64ToBlobUrl(base64: string, mimeType: string) {
 // The phone writes its log in its own words; show them in plain ones.
 function plainLogText(raw: string) {
   let text = raw.replace(/^PROBLEM: /, "");
-  text = text.replace(/^Saved call_\S+\.m4a \((\d+)s, (\d+) KB\)$/, (_m, s, k) => `Recording saved (${clock(+s)}, ${kb(+k * 1024)})`);
+  text = text.replace(/^Saved (call|wa)_\S+\.m4a \((\d+)s, (\d+) KB\)$/, (_m, kind, s, k) => `${kind === "wa" ? "WhatsApp recording" : "Recording"} saved (${clock(+s)}, ${kb(+k * 1024)})`);
   text = text.replace(/ refused: .*$/, " did not work on this phone");
   text = text.replace(/^Recorder switched on \(.*\)$/, "Recorder switched on");
   text = text.replace(/^Falling back to /, "Switched to ");
   for (const [key, m] of Object.entries(METHODS)) text = text.split(key).join(`"${m.title}"`);
-  return text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // "06 Dec 21:50:45  Saved call_... (10s, 42 KB)" -> time + text + tone
@@ -72,7 +72,7 @@ function parseLog(log: string) {
     const text = m ? m[4] : line;
     const tone: LogTone = /PROBLEM|NOT recorded|NOT allowed/i.test(text) ? "bad"
       : /^Saved|allowed$|switched on|Recording with/i.test(text) ? "good"
-      : /^Call |ringing/i.test(text) ? "call" : "plain";
+      : /^Call |ringing|^WhatsApp( Business)? call/i.test(text) ? "call" : "plain";
     const hour = m ? +m[2] : 0;
     const time = m ? `${m[1]}, ${((hour + 11) % 12) + 1}:${m[3]} ${hour < 12 ? "am" : "pm"}` : "";
     return { time, text: plainLogText(text), tone };
@@ -116,7 +116,7 @@ function PageHeader() {
           Call Recording
           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800">Test</span>
         </h1>
-        <p className="mt-1 text-sm text-gray-600">Customer calls are recorded and added to their order or cart. Calls to anyone else stay on this phone.</p>
+        <p className="mt-1 text-sm text-gray-600">Customer calls, phone and WhatsApp, are recorded and added to their order or cart. Calls to anyone else stay on this phone.</p>
       </div>
     </div>
   );
@@ -172,14 +172,51 @@ const REAL_ACCOUNT: Account = {
 
 const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
 
+/**
+ * WhatsApp holds the microphone in a private mode, so some phones record WhatsApp
+ * calls silent. The recorder checks the loudness; this card says what it found.
+ */
+function WhatsAppCheck({ ok, silent }: { ok?: number; silent?: number }) {
+  if (ok === undefined || silent === undefined) return null; // app 1.3 or older
+  const tone = ok > 0 && silent === 0 ? "good" : silent > 0 && ok === 0 ? "bad" : silent > 0 ? "mixed" : "none";
+  const text = {
+    none: { title: "Not checked yet", body: "Make a WhatsApp call to someone and talk for 30 seconds. Protohub then shows here whether this phone records WhatsApp calls." },
+    good: { title: "Recorded with sound", body: `${ok} WhatsApp ${ok === 1 ? "call" : "calls"} recorded with sound on this phone.` },
+    mixed: { title: "Some came out silent", body: `${ok} with sound, ${silent} silent. Pick "Call mode" below, then make another WhatsApp call.` },
+    bad: { title: "Silent on this phone", body: "This phone blocks recording WhatsApp calls with this method. Pick \"Call mode\" or \"Microphone\" below and try one more WhatsApp call. Still silent? Call customers by normal phone call; those are recorded." }
+  }[tone];
+  const colours = { good: "bg-emerald-50 text-emerald-700", bad: "bg-rose-50 text-rose-700", mixed: "bg-amber-50 text-amber-700", none: "bg-gray-100 text-gray-600" }[tone];
+  return (
+    <Card>
+      <div className="flex items-start gap-4 p-4 sm:p-5">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><MessageCircle className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[15px] font-bold text-gray-900">WhatsApp calls</p>
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${colours}`}>{text.title}</span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-gray-600">{text.body}</p>
+          <p className="mt-1.5 text-[11px] text-gray-500">Open WhatsApp from the customer's order in Protohub before calling, so the call is added to that order.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 /** Where this recording is: in Protohub (on which order/cart), kept on the phone, or waiting. */
 function UploadChip({ rec, callLogAllowed }: { rec: CallRecording; callLogAllowed: boolean }) {
+  if (rec.silent || rec.upload?.state === "silent") {
+    return <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-rose-700"><AlertTriangle className="h-3 w-3" />Silent · not sent</span>;
+  }
   if (rec.upload?.state === "uploaded") {
     const where = rec.upload.orderId ? `Order ${rec.upload.orderId}` : rec.upload.cartId ? "Cart" : "";
     return <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700"><Check className="h-3 w-3" />In Protohub{where ? ` · ${where}` : ""}</span>;
   }
   if (rec.upload?.state === "not_customer") {
     return <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-500"><Lock className="h-3 w-3" />Not a customer · stays on phone</span>;
+  }
+  if (rec.app === "whatsapp" && !rec.phone) {
+    return <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-gray-500"><Lock className="h-3 w-3" />No number shown · stays on phone</span>;
   }
   if (rec.phone === undefined && !callLogAllowed) {
     return <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-amber-700">Allow call history to send</span>;
@@ -371,7 +408,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
   const entries = useMemo(() => parseLog(log), [log]);
   const problems = entries.filter((e) => e.tone === "bad").length;
   const sentCount = recordings.filter((r) => r.upload?.state === "uploaded").length;
-  const waitingCount = recordings.filter((r) => !r.upload).length;
+  const waitingCount = recordings.filter((r) => !r.upload && !r.silent).length;
   const leader = me?.leader ?? false;
 
   if (!available) {
@@ -512,6 +549,9 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
             </div>
           </Card>
 
+          {/* ── WhatsApp calls ───────────────────────── */}
+          <WhatsAppCheck ok={status?.whatsAppOk} silent={status?.whatsAppSilent} />
+
           {/* ── Method ───────────────────────────────── */}
           <Card>
             <CardHead icon={Ear} title="How to record" sub="Can't hear the customer well? Pick the next one and call again." />
@@ -583,6 +623,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-gray-500">
                             <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5"><Clock className="h-3 w-3" />{clock(rec.seconds)}</span>
                             <span className="rounded-md bg-gray-100 px-1.5 py-0.5">{kb(rec.bytes)}</span>
+                            {rec.app === "whatsapp" && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700">WhatsApp</span>}
                             {d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
                             <UploadChip rec={rec} callLogAllowed={!!status?.callLog} />
                           </div>
@@ -665,7 +706,8 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                 "Make a second call on speaker.",
                 "Play both. Can you hear both people clearly?",
                 "Customer quiet? Pick the next way to record and try again.",
-                "Call a customer: a minute after you hang up, the recording shows \"In Protohub\" and is on their order."
+                "Call a customer: a minute after you hang up, the recording shows \"In Protohub\" and is on their order.",
+                "Open WhatsApp from a customer's order and make a WhatsApp call. Check the WhatsApp calls card says \"Recorded with sound\"."
               ].map((text, i) => (
                 <li key={text} className="flex gap-3 text-sm text-gray-700">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#1F8FE0]">{i + 1}</span>

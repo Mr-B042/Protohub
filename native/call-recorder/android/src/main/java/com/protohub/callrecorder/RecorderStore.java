@@ -39,7 +39,7 @@ final class RecorderStore {
 
     /** A plain recording file name from our own folder: no paths, no "..". */
     static boolean isSafeName(String name) {
-        return name != null && name.endsWith(".m4a") && !name.contains("/") && !name.contains("\\") && !name.contains("..");
+        return name != null && name.endsWith(".m4a") && (name.startsWith("call_") || name.startsWith("wa_")) && !name.contains("/") && !name.contains("\\") && !name.contains("..");
     }
 
     static File folder(Context c) {
@@ -97,6 +97,38 @@ final class RecorderStore {
     }
 
     static void forget(Context c, String name) {
-        prefs(c).edit().remove("up_" + name).remove("call_" + name).apply();
+        prefs(c).edit().remove("up_" + name).remove("call_" + name).remove("silent_" + name).apply();
     }
+
+    // ---- WhatsApp: number handed over by Protohub when the rep opened WhatsApp from an order ----
+
+    static void setPendingPhone(Context c, String phone) {
+        prefs(c).edit().putString("pending_phone", phone).putLong("pending_at", System.currentTimeMillis()).apply();
+    }
+
+    /** The handed-over number if it is fresh enough, else null. */
+    static String pendingPhone(Context c, long maxAgeMs) {
+        String p = prefs(c).getString("pending_phone", null);
+        long at = prefs(c).getLong("pending_at", 0);
+        return p != null && System.currentTimeMillis() - at <= maxAgeMs ? p : null;
+    }
+
+    // ---- loudness: was the recording silent? (per file, plus a running tally for WhatsApp) ----
+
+    static void markLoudness(Context c, String name, boolean whatsApp, boolean silent) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (silent) e.putBoolean("silent_" + name, true);
+        if (whatsApp) {
+            String key = silent ? "wa_silent" : "wa_ok";
+            e.putInt(key, prefs(c).getInt(key, 0) + 1);
+        }
+        e.apply();
+    }
+
+    static boolean isSilent(Context c, String name) {
+        return prefs(c).getBoolean("silent_" + name, false);
+    }
+
+    static int whatsAppOk(Context c) { return prefs(c).getInt("wa_ok", 0); }
+    static int whatsAppSilent(Context c) { return prefs(c).getInt("wa_silent", 0); }
 }

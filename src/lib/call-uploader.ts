@@ -30,7 +30,9 @@ async function putFile(url: string, blob: Blob) {
 
 function methodOf(name: string) {
   const m = name.match(/_([A-Z_]+)\.m4a$/);
-  return m ? m[1] : undefined;
+  if (!m) return undefined;
+  // WhatsApp calls are marked so the order shows "WhatsApp call".
+  return name.startsWith("wa_") ? `WHATSAPP_${m[1]}` : m[1];
 }
 
 async function sendOne(recorder: Recorder, rec: CallRecording, device: string): Promise<"uploaded" | "kept"> {
@@ -81,6 +83,12 @@ async function run(recorder: Recorder): Promise<CallSyncResult> {
   const now = Date.now();
   for (const rec of recordings) {
     if (rec.upload) continue;
+    // A silent file has nothing to hear: keep it off Protohub (the page says why).
+    if (rec.silent) {
+      try { await recorder.markUploaded({ name: rec.name, state: "silent" }); } catch { /* next pass */ }
+      result.kept += 1;
+      continue;
+    }
     if (now - rec.savedAt < SETTLE_MS) { result.waiting += 1; continue; }
     // No number yet: call history not allowed, or not written yet. Try again later.
     if (rec.phone === undefined) { result.waiting += 1; continue; }

@@ -118,7 +118,7 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
       </div>
       {(
         <p className={`text-xs text-slate-500 ${rows.length ? "mb-2" : ""}`}>
-          {rows.length === 0 ? "No recorded calls yet. Android records calls by itself. On an iPhone, record the call, then add it here. " : "On an iPhone? "}
+          {rows.length === 0 ? "No recorded calls yet. Android records phone and WhatsApp calls by itself. On an iPhone, record the call, then add it here. " : "On an iPhone? "}
           <button type="button" className="!min-h-0 font-bold text-[#1F8FE0]" onClick={() => setShowHow((v) => !v)}>{showHow ? "Hide steps" : "How to record"}</button>
         </p>
       )}
@@ -140,7 +140,7 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
                     {row.direction === "out" ? <PhoneOutgoing className="h-3.5 w-3.5 text-slate-400" /> : row.direction === "in" ? <PhoneIncoming className="h-3.5 w-3.5 text-slate-400" /> : null}
                     <span className="truncate">{row.repName || "A rep"} · {when(row.startedAt)}</span>
                   </p>
-                  <p className="text-[11px] text-slate-500">{row.direction === "out" ? "Rep called the customer" : row.direction === "in" ? "Customer called" : row.matchedBy === "added" ? "Added from an iPhone" : "Call"}{row.seconds ? ` · ${clock(row.seconds)}` : ""}</p>
+                  <p className="text-[11px] text-slate-500">{row.method?.startsWith("WHATSAPP") ? "WhatsApp call" : row.direction === "out" ? "Rep called the customer" : row.direction === "in" ? "Customer called" : row.matchedBy === "added" ? "Added from an iPhone" : "Call"}{row.seconds ? ` · ${clock(row.seconds)}` : ""}</p>
                 </div>
               </div>
               {active && (

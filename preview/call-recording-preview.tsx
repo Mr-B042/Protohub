@@ -11,9 +11,11 @@ const real = params.get("real") === "1";
 const setupDone = params.get("setup") !== "0";
 let status = {
   microphone: true, phone: true, callLog: true, notifications: setupDone, accessibility: setupDone, enabled: true, source: 0,
-  sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14"
+  sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14", whatsAppOk: Number(params.get("waok") ?? 2), whatsAppSilent: Number(params.get("wasilent") ?? 0)
 };
 let recordings: any[] = params.get("empty") === "1" ? [] : [
+  { name: "wa_20261207_093010_VOICE_RECOGNITION.m4a", bytes: 640_000, seconds: 158, savedAt: 0, phone: "+2348031234567", direction: "", app: "whatsapp", upload: { state: "uploaded", orderId: "6021" } },
+  { name: "wa_20261207_090244_VOICE_RECOGNITION.m4a", bytes: 90_000, seconds: 22, savedAt: 0, phone: "", direction: "", app: "whatsapp", silent: true },
   { name: "call_20261206_151502_VOICE_RECOGNITION.m4a", bytes: 220_000, seconds: 52, savedAt: Date.now() - 5000, phone: "08031234567", direction: "out" },
   { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0, phone: "08168580493", direction: "out", upload: { state: "uploaded", orderId: "5918" } },
   { name: "call_20261206_112045_MIC.m4a", bytes: 402_000, seconds: 97, savedAt: 0, phone: "07012345678", direction: "in", upload: { state: "uploaded", cartId: "c1" } },
@@ -45,6 +47,7 @@ const sample: any = {
   deleteRecording: ({ name }: any) => { recordings = recordings.filter((r) => r.name !== name); return ok(undefined); },
   getLog: () => ok({ log }),
   clearLog: () => ok(undefined),
+  setPendingCall: () => ok(undefined),
   markUploaded: () => ok(undefined)
 };
 // ?rep=1 shows what a rep sees (no switch, no team panel).
