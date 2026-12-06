@@ -3,6 +3,7 @@ import { BadgeCheck, ChevronDown, Clock, Gift, Headphones, Megaphone, MapPin, Pa
 import type { CdDayOrder } from "../../lib/api";
 import { money } from "../../lib/money-privacy";
 import { responseResult, sentOutTimeText } from "../../lib/late-send-clock";
+import { CopyPhoneButton } from "../CopyPhoneButton";
 
 // One order inside Campaign Decisions › Daily performance (Bright, 21 Nov
 // 2026: "well detailed breakdown ... sales rep ... beautiful ... all info
@@ -53,6 +54,7 @@ export default function CampaignOrderCard({ order, adCostShare, today, index }: 
           <p className="m-0 flex flex-wrap items-center gap-x-2 text-[14.5px] font-extrabold text-gray-900 dark:text-slate-50">{order.customer || "Customer"}<span className="text-[11.5px] font-semibold text-gray-400">#{order.id}</span></p>
           <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-gray-600 dark:text-slate-400">
             {order.phone ? <a href={`tel:${order.phone}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-indigo-700 hover:underline dark:text-indigo-300"><Phone className="h-3 w-3" />{order.phone}</a> : null}
+            {order.phone ? <CopyPhoneButton phone={order.phone} who="customer" size="xs" /> : null}
             <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" />{[order.city, order.state].filter(Boolean).join(", ") || "—"}</span>
             <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />Placed {time(order.createdAt)}</span>
             {order.source ? <span>via {order.source}</span> : null}

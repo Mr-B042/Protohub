@@ -4,6 +4,7 @@ import {
   ShieldAlert, ShieldCheck, ShoppingBag, Timer, Zap
 } from "lucide-react";
 import { cartsApi, type CartIntegrityRep, type CartIntegrityView, type CartInterestedRow, type CartSpotCheck } from "../../lib/api";
+import { CopyPhoneButton } from "../../components/CopyPhoneButton";
 
 // ── Cart follow-up "Check this" panel (Bright, 24 Nov 2026 audit) ───────────
 // Shown above the cart charges so the Owner sees HOW the logs were made before
@@ -393,7 +394,7 @@ function InterestedNotOrdered({ onViewCart }: { onViewCart: (cartId: string) => 
                 <tbody>
                   {shown.map((r) => (
                     <tr key={r.cartId} className="border-t border-gray-100 align-top dark:border-slate-800">
-                      <td className="px-2.5 py-1.5"><span className="font-semibold text-gray-900 dark:text-slate-100">{r.customer || "No name"}</span>{r.phone && <a href={`tel:${r.phone}`} className="block text-[#1F8FE0]">{r.phone}</a>}</td>
+                      <td className="px-2.5 py-1.5"><span className="font-semibold text-gray-900 dark:text-slate-100">{r.customer || "No name"}</span>{r.phone && <span className="flex items-center gap-1"><a href={`tel:${r.phone}`} className="!min-h-0 text-[#1F8FE0]">{r.phone}</a><CopyPhoneButton phone={r.phone} who="customer" size="xs" /></span>}</td>
                       <td className="px-2 py-1.5 text-gray-700">{r.product || "—"}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">₦{Math.round(r.amount).toLocaleString("en-NG")}</td>
                       <td className="px-2 py-1.5 text-gray-700">{r.repName}</td>

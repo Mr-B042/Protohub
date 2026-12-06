@@ -298,6 +298,7 @@ const RepProductPerformancePage = lazyPage(() => import("./pages/RepProductPerfo
 const RepWeeklyReportPage = lazyPage(() => import("./pages/RepWeeklyReportPage"));
 const TrackingHubPage = lazyPage(() => import("./pages/TrackingHubPage"));
 import SmartSticky from "./components/SmartSticky";
+import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
@@ -50907,12 +50908,12 @@ ${waybillLineItems(w).length > 1
               <div className="space-y-3">
                 <h3 className={`text-lg font-bold ${orderTitleTextClass}`}>{order.customer}</h3>
                 <div className="flex flex-wrap gap-2">
-                  <a
+                  <><a
                     href={`tel:${order.phone}`}
                     className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 transition-colors shadow-sm"
                   >
                     <Phone className="w-4 h-4" /> {order.phone}
-                  </a>
+                  </a><CopyPhoneButton phone={order.phone} who="customer" className="!h-10 !w-10" /></>
                   <button
                     type="button"
                     onClick={() => openWhatsAppForOrder(order)}
@@ -54447,8 +54448,8 @@ ${waybillLineItems(w).length > 1
               <p className="mt-0.5 truncate">Last outcome: <strong className="text-gray-700">{pipelineLastOutcome(row)}</strong></p>
             </div>
           </button>
-          <div className="mt-3 grid grid-cols-4 gap-1.5">
-            <a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "pipeline_board")} title={`Call ${row.customerName}`} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-8 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a>
+          <div className="mt-3 grid grid-cols-5 gap-1.5">
+            <><a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "pipeline_board")} title={`Call ${row.customerName}`} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-8 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-8 !w-full" /></>
             <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(row.orderId, "whatsapp", "pipeline_board")} title={`WhatsApp ${row.customerName}`} aria-label={`WhatsApp ${row.customerName}`} className="!min-h-0 inline-flex h-8 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
             <button type="button" onClick={() => setRetentionDrawerPhone(row.phone)} title="Open customer history" aria-label={`Open ${row.customerName} history`} className="!min-h-0 inline-flex h-8 items-center justify-center rounded-md border border-gray-200 text-sky-700 hover:bg-sky-50"><Eye className="h-3.5 w-3.5" /></button>
             <button type="button" onClick={() => toggleLogging(row.orderId, row.dueStage)} title="Log outcome" aria-label={`Log outcome for ${row.customerName}`} className="!min-h-0 inline-flex h-8 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700"><FileText className="h-3.5 w-3.5" /></button>
@@ -54563,7 +54564,7 @@ ${waybillLineItems(w).length > 1
                         <td className="px-3 py-3 text-gray-700">{row.assignedRepName ?? "Unassigned"}</td>
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-1">
-                            <a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "pipeline_table")} title="Call" className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-emerald-700"><Phone className="h-3.5 w-3.5" /></a>
+                            <><a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "pipeline_table")} title="Call" className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-emerald-700"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-7 !w-7" /></>
                             <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(row.orderId, "whatsapp", "pipeline_table")} title="WhatsApp" className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-emerald-700"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                             <button type="button" onClick={() => setRetentionDrawerPhone(row.phone)} title="Customer history" className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 text-sky-700"><Eye className="h-3.5 w-3.5" /></button>
                             <button type="button" onClick={() => toggleLogging(row.orderId, row.dueStage)} title="Log outcome" className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-md bg-emerald-600 text-white"><FileText className="h-3.5 w-3.5" /></button>
@@ -54937,7 +54938,7 @@ ${waybillLineItems(w).length > 1
                             <span><span className="block text-gray-400">Due</span><strong className={row.overdueBy > 0 ? "text-rose-600" : "text-gray-800"}>{overviewDueLabel(row)}</strong></span>
                           </div>
                           <div className="mt-3 flex items-center gap-2">
-                            <a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "overview_mobile")} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 text-emerald-700"><Phone className="h-4 w-4" /></a>
+                            <><a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "overview_mobile")} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 text-emerald-700"><Phone className="h-4 w-4" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-9 !w-9 rounded-full" /></>
                             <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(row.orderId, "whatsapp", "overview_mobile")} aria-label={`WhatsApp ${row.customerName}`} className="!min-h-0 inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 text-emerald-700"><WhatsAppIcon className="h-4 w-4" /></a>
                             <button type="button" onClick={() => toggleLogging(row.orderId, row.dueStage)} className="!min-h-0 ml-auto rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white">Log outcome</button>
                           </div>
@@ -54981,7 +54982,7 @@ ${waybillLineItems(w).length > 1
                               <td className="px-3 py-2.5 font-black text-gray-800">{formatMoney(row.orderAmount)}</td>
                               <td className="px-3 py-2.5">
                                 <div className="flex justify-end gap-1.5">
-                                  <a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "overview_desktop")} title={`Call ${row.customerName}`} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a>
+                                  <><a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.orderId, "call", "overview_desktop")} title={`Call ${row.customerName}`} aria-label={`Call ${row.customerName}`} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-8 !w-8 rounded-full" /></>
                                   <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(row.orderId, "whatsapp", "overview_desktop")} title={`WhatsApp ${row.customerName}`} aria-label={`WhatsApp ${row.customerName}`} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-emerald-700 hover:bg-emerald-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                   <button type="button" onClick={() => toggleLogging(row.orderId, row.dueStage)} title="Log outcome" aria-label={`Log outcome for ${row.customerName}`} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-full border border-gray-200 text-emerald-700 hover:bg-emerald-50"><FileText className="h-3.5 w-3.5" /></button>
                                 </div>
@@ -55434,7 +55435,7 @@ ${waybillLineItems(w).length > 1
                               <span className={`text-xs font-bold ${due.tone}`}>{due.relative}</span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <a href={`tel:${task.phone}`} onClick={() => task.orderId && trackRetentionAction(task.orderId, "call", "tasks")} className="!min-h-0 inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 text-xs font-bold text-gray-700"><Phone className="h-3.5 w-3.5" /> Call</a>
+                              <><a href={`tel:${task.phone}`} onClick={() => task.orderId && trackRetentionAction(task.orderId, "call", "tasks")} className="!min-h-0 inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 text-xs font-bold text-gray-700"><Phone className="h-3.5 w-3.5" /> Call</a><CopyPhoneButton phone={task.phone} who="customer" className="!h-8 !w-8" /></>
                               <a href={buildWhatsAppTargets(task.phone, `Hello ${task.customerName}, this is Protohub following up on your order.`).normalUrl ?? undefined} target="_blank" rel="noreferrer" onClick={() => task.orderId && trackRetentionAction(task.orderId, "whatsapp", "tasks")} className="!min-h-0 inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 text-xs font-bold text-gray-700"><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</a>
                               {task.source === "derived" && task.worklistRow ? (
                                 <button type="button" onClick={() => toggleLogging(task.worklistRow!.orderId, task.worklistRow!.dueStage)} className="!min-h-0 inline-flex h-8 flex-1 items-center justify-center rounded-lg bg-[#1F8FE0] text-xs font-black text-white">Log</button>
@@ -55501,7 +55502,7 @@ ${waybillLineItems(w).length > 1
                                 <td className="px-4 py-3 text-xs font-semibold text-gray-700">{task.assignedRepName ?? <span className="text-gray-400">Unassigned</span>}</td>
                                 <td className="px-4 py-3">
                                   <div className="flex items-center gap-1.5">
-                                    <a href={`tel:${task.phone}`} onClick={() => task.orderId && trackRetentionAction(task.orderId, "call", "tasks")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a>
+                                    <><a href={`tel:${task.phone}`} onClick={() => task.orderId && trackRetentionAction(task.orderId, "call", "tasks")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={task.phone} who="customer" className="!h-7 !w-7" /></>
                                     <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => task.orderId && trackRetentionAction(task.orderId, "whatsapp", "tasks")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                     <div className="relative">
                                       <button type="button" onClick={() => setRetentionTaskMenuKey(retentionTaskMenuKey === task.key ? null : task.key)} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50" aria-label="More actions"><MoreVertical className="h-3.5 w-3.5" /></button>
@@ -55875,7 +55876,7 @@ ${waybillLineItems(w).length > 1
                                     <td className="px-3 py-3 text-xs font-semibold text-gray-700">{c.assignedRepName ?? <span className="text-gray-400">Unassigned</span>}</td>
                                     <td className="px-3 py-3">
                                       <div className="flex items-center gap-1.5">
-                                        <a href={`tel:${c.phone}`} onClick={() => trackRetentionAction(c.lastOrderId, "call", "win_back")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a>
+                                        <><a href={`tel:${c.phone}`} onClick={() => trackRetentionAction(c.lastOrderId, "call", "win_back")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={c.phone} who="customer" className="!h-7 !w-7" /></>
                                         <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(c.lastOrderId, "whatsapp", "win_back")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                         <button type="button" onClick={() => toggleLogging(c.nextActionOrderId || c.lastOrderId, "win_back")} className="!min-h-0 inline-flex items-center whitespace-nowrap rounded-md bg-[#1F8FE0] px-2 py-1.5 text-[11px] font-bold text-white hover:bg-[#1560a8]">Log</button>
                                       </div>
@@ -56124,7 +56125,7 @@ ${waybillLineItems(w).length > 1
             <div className={`flex items-center ${compact ? "gap-1" : "gap-2"}`}>
               {!row.doNotContact && (
                 <>
-                  <a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.nextActionOrderId, "call", "customers_directory")} title={`Call ${row.name}`} aria-label={`Call ${row.name}`} className="!min-h-0 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a>
+                  <><a href={`tel:${row.phone}`} onClick={() => trackRetentionAction(row.nextActionOrderId, "call", "customers_directory")} title={`Call ${row.name}`} aria-label={`Call ${row.name}`} className="!min-h-0 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-8 !w-8" /></>
                   <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(row.nextActionOrderId, "whatsapp", "customers_directory")} title={`WhatsApp ${row.name}`} aria-label={`WhatsApp ${row.name}`} className="!min-h-0 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-gray-200 text-emerald-700 hover:bg-emerald-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                 </>
               )}
@@ -56734,7 +56735,7 @@ ${waybillLineItems(w).length > 1
                                 <td className="px-3 py-3 whitespace-nowrap text-xs font-semibold text-gray-700">{row.loggedByName}</td>
                                 <td className="px-3 py-3">
                                   <div className="flex items-center gap-1.5">
-                                    <a href={`tel:${row.phone}`} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a>
+                                    <><a href={`tel:${row.phone}`} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={row.phone} who="customer" className="!h-7 !w-7" /></>
                                     <a href={whatsappUrl} target="_blank" rel="noreferrer" className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                     <div className="relative">
                                       <button type="button" onClick={() => setRetentionCallsMenuId(retentionCallsMenuId === row.id ? null : row.id)} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50" aria-label="More actions"><MoreVertical className="h-3.5 w-3.5" /></button>
@@ -57541,7 +57542,7 @@ ${waybillLineItems(w).length > 1
                                 <td className="px-3 py-3 text-xs font-semibold text-gray-700">{r.assignedRepName ?? <span className="text-gray-400">Unassigned</span>}</td>
                                 <td className="px-3 py-3">
                                   <div className="flex items-center gap-1.5">
-                                    <a href={`tel:${r.refereePhone}`} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a>
+                                    <><a href={`tel:${r.refereePhone}`} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={r.refereePhone} who="customer" className="!h-7 !w-7" /></>
                                     <a href={whatsappUrl} target="_blank" rel="noreferrer" className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                     <div className="relative">
                                       <button type="button" onClick={() => setRetentionReferralMenuId(retentionReferralMenuId === r.id ? null : r.id)} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50" aria-label="Referral actions"><MoreVertical className="h-3.5 w-3.5" /></button>
@@ -57929,7 +57930,7 @@ ${waybillLineItems(w).length > 1
                                     <td className="px-3 py-3 text-xs font-semibold text-gray-700">{c.assignedRepName ?? <span className="text-gray-400">Unassigned</span>}</td>
                                     <td className="px-3 py-3">
                                       <div className="flex items-center gap-1.5">
-                                        <a href={`tel:${c.phone}`} onClick={() => trackRetentionAction(c.lastOrderId, "call", "repeat_sales")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a>
+                                        <><a href={`tel:${c.phone}`} onClick={() => trackRetentionAction(c.lastOrderId, "call", "repeat_sales")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><Phone className="h-3.5 w-3.5" /></a><CopyPhoneButton phone={c.phone} who="customer" className="!h-7 !w-7" /></>
                                         <a href={whatsappUrl} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(c.lastOrderId, "whatsapp", "repeat_sales")} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-emerald-600 hover:bg-gray-50"><WhatsAppIcon className="h-3.5 w-3.5" /></a>
                                         <button type="button" onClick={() => setRetentionDrawerPhone(c.phone)} className="!min-h-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white p-1.5 text-gray-500 hover:bg-gray-50" aria-label="View customer"><Eye className="h-3.5 w-3.5" /></button>
                                       </div>
@@ -59373,7 +59374,7 @@ ${waybillLineItems(w).length > 1
                       </p>
                     )}
                     <div className="mt-3 flex gap-2">
-                      <a href={`tel:${detail.customer.phone}`} onClick={() => trackRetentionAction(detail.nextAction.orderId ?? detail.latestOrder?.orderId, "call", "customer_drawer")} className="!min-h-0 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1F8FE0] px-3 py-2 text-xs font-bold text-white hover:bg-[#1560a8]"><Phone className="w-3.5 h-3.5" /> Call Customer</a>
+                      <><a href={`tel:${detail.customer.phone}`} onClick={() => trackRetentionAction(detail.nextAction.orderId ?? detail.latestOrder?.orderId, "call", "customer_drawer")} className="!min-h-0 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1F8FE0] px-3 py-2 text-xs font-bold text-white hover:bg-[#1560a8]"><Phone className="w-3.5 h-3.5" /> Call Customer</a><CopyPhoneButton phone={detail.customer.phone} who="customer" className="!h-8 !w-8" /></>
                       <a href={buildWhatsAppTargets(detail.customer.phone, `Hello ${detail.customer.name}, this is Protohub following up on your order.`).normalUrl ?? undefined} target="_blank" rel="noreferrer" onClick={() => trackRetentionAction(detail.nextAction.orderId ?? detail.latestOrder?.orderId, "whatsapp", "customer_drawer")} className="!min-h-0 flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50"><WhatsAppIcon className="w-3.5 h-3.5" /> WhatsApp</a>
                     </div>
                     {detail.nextAction.orderId && (
@@ -59588,7 +59589,7 @@ ${waybillLineItems(w).length > 1
                     ) : (
                       <>
                         {row.order?.phone && (
-                          <a href={`tel:${row.order.phone}`} className="!min-h-0 flex-1 rounded-xl border border-gray-200 px-3 py-3 text-center text-sm font-black text-gray-700">Call</a>
+                          <><a href={`tel:${row.order.phone}`} className="!min-h-0 flex-1 rounded-xl border border-gray-200 px-3 py-3 text-center text-sm font-black text-gray-700">Call</a><CopyPhoneButton phone={row.order.phone} who="customer" className="!h-auto !w-12 rounded-xl" /></>
                         )}
                         <button type="button" disabled={readOnly} onClick={() => pdaOpenContactSheet(row)}
                           className="!min-h-0 flex-1 rounded-xl border border-gray-200 px-3 py-3 text-sm font-black text-gray-700 disabled:opacity-40">Update customer</button>
@@ -61127,10 +61128,10 @@ ${waybillLineItems(w).length > 1
                     <td className="px-3 py-3 font-bold text-gray-900">{formatMoney(row.earningsThisMonth)}</td>
                     <td className="px-3 py-3">
                       <div className="flex items-center justify-end gap-1.5">
-                        <a href={`tel:${row.phone}`} title="Call"
+                        <><a href={`tel:${row.phone}`} title="Call"
                           className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
                           <Phone className="h-3.5 w-3.5" />
-                        </a>
+                        </a><CopyPhoneButton phone={row.phone} className="!h-8 !w-8 rounded-lg" /></>
                         <button type="button" title="Open stock" onClick={() => { setPdaSubPage("Inventory"); void openPdaStock(row.id); }}
                           className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
                           <Eye className="h-3.5 w-3.5" />
@@ -61345,10 +61346,10 @@ ${waybillLineItems(w).length > 1
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-1.5">
                           {row.agentPhone && (
-                            <a href={`tel:${row.agentPhone}`} title="Call agent"
+                            <><a href={`tel:${row.agentPhone}`} title="Call agent"
                               className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
                               <Phone className="h-3.5 w-3.5" />
-                            </a>
+                            </a><CopyPhoneButton phone={row.agentPhone} who="agent" className="!h-8 !w-8 rounded-lg" /></>
                           )}
                           <button type="button" title="Open order" onClick={() => openOrderDetailPopup(row.orderId)}
                             className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
@@ -61642,7 +61643,7 @@ ${waybillLineItems(w).length > 1
                       )}
                       {row.agentPhone && (
                         <div className="flex gap-1.5">
-                          <a href={`tel:${row.agentPhone}`} className="!min-h-0 rounded-md border border-gray-200 px-2 py-1 text-[11px] font-bold text-gray-700">Call agent</a>
+                          <><a href={`tel:${row.agentPhone}`} className="!min-h-0 rounded-md border border-gray-200 px-2 py-1 text-[11px] font-bold text-gray-700">Call agent</a><CopyPhoneButton phone={row.agentPhone} who="agent" className="!h-6 !w-6" /></>
                           {buildWhatsAppTargets(row.agentPhone, `Hello, following up on order ${row.orderId}.`).normalUrl && (
                             <a href={buildWhatsAppTargets(row.agentPhone, `Hello, following up on order ${row.orderId}.`).normalUrl ?? undefined}
                               target="_blank" rel="noreferrer"
@@ -64695,10 +64696,10 @@ ${waybillLineItems(w).length > 1
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t border-gray-200 px-5 py-4">
-                  <a href={`tel:${detail.guarantor.phone}`}
+                  <><a href={`tel:${detail.guarantor.phone}`}
                     className="!min-h-0 inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">
                     <Phone className="h-4 w-4" /> Call Now
-                  </a>
+                  </a><CopyPhoneButton phone={detail.guarantor.phone} who="guarantor" className="!h-auto !w-11 rounded-lg" /></>
                   <button type="button" onClick={() => void pdaLogGuarantorCall(detail.guarantor.id, false)}
                     className="!min-h-0 inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-700 hover:bg-gray-50">
                     <CalendarClock className="h-4 w-4" /> Couldn't reach them
@@ -66690,7 +66691,7 @@ ${waybillLineItems(w).length > 1
                         {row.id}
                       </button>
                       {" · "}
-                      <a href={`tel:${row.phone}`} className="hover:text-[#1F8FE0] hover:underline">{row.phone}</a>
+                      <a href={`tel:${row.phone}`} className="!min-h-0 hover:text-[#1F8FE0] hover:underline">{row.phone}</a><CopyPhoneButton phone={row.phone} who="customer" size="xs" className="ml-1" />
                       {" · "}{cartRowMoney(row.amount, row.currency)}
                     </div>
                     {/* When it arrived, and how many pieces they were trying to
@@ -66989,9 +66990,12 @@ ${waybillLineItems(w).length > 1
                       </span>
                     )}
                   </div>
-                  <a href={`tel:${row.phone}`} className="mt-0.5 block text-[11px] font-semibold text-gray-500 hover:text-[#1F8FE0]">
-                    {row.phone}
-                  </a>
+                  <span className="mt-0.5 flex items-center gap-1">
+                    <a href={`tel:${row.phone}`} className="!min-h-0 text-[11px] font-semibold text-gray-500 hover:text-[#1F8FE0]">
+                      {row.phone}
+                    </a>
+                    <CopyPhoneButton phone={row.phone} who="customer" size="xs" />
+                  </span>
                   <div className="mt-1 text-[11px] text-gray-500">
                     {row.productName || "No product"}
                     {row.quantity ? ` · ${row.quantity} pcs` : ""} · {cartRowMoney(row.amount, row.currency)}
@@ -67289,7 +67293,8 @@ ${waybillLineItems(w).length > 1
                         <div className="mt-1 space-y-0.5 text-[11px] text-gray-500">
                           <div className="flex items-center gap-1.5">
                             <Phone className="h-3 w-3 shrink-0 text-gray-400" />
-                            <a href={`tel:${row.phone}`} className="font-semibold text-gray-700 hover:text-[#1F8FE0] hover:underline">{row.phone}</a>
+                            <a href={`tel:${row.phone}`} className="!min-h-0 font-semibold text-gray-700 hover:text-[#1F8FE0] hover:underline">{row.phone}</a>
+                            <CopyPhoneButton phone={row.phone} who="customer" size="xs" />
                           </div>
                           {altWhatsapp && (
                             <div className="flex items-center gap-1.5">
@@ -67730,9 +67735,9 @@ ${waybillLineItems(w).length > 1
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex items-center justify-end gap-1.5">
-                            <a href={`tel:${agent.phone}`} title="Call" className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
+                            <><a href={`tel:${agent.phone}`} title="Call" className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50">
                               <Phone className="h-3.5 w-3.5" />
-                            </a>
+                            </a><CopyPhoneButton phone={agent.phone} who="agent" className="!h-8 !w-8 rounded-lg" /></>
                             {buildWhatsAppTargets(agent.phone ?? "", `Hello ${agent.fullName},`).normalUrl && (
                               <a href={buildWhatsAppTargets(agent.phone ?? "", `Hello ${agent.fullName},`).normalUrl ?? undefined}
                                 target="_blank" rel="noreferrer" title="WhatsApp"
@@ -70894,10 +70899,10 @@ ${waybillLineItems(w).length > 1
                                   <WhatsAppIcon className="h-3.5 w-3.5" />
                                 </a>
                               )}
-                              <a className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 text-blue-600 ring-1 ring-blue-100 hover:bg-blue-100"
+                              <><a className="!min-h-0 inline-flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 text-blue-600 ring-1 ring-blue-100 hover:bg-blue-100"
                                 href={`tel:${row.phone}`} title={`Call ${row.customer}`}>
                                 <Phone className="h-3.5 w-3.5" />
-                              </a>
+                              </a><CopyPhoneButton phone={row.phone} who="customer" className="!h-7 !w-7 rounded-full" /></>
                               <button
                                 type="button"
                                 className="!min-h-0 ml-auto rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#1F8FE0] hover:bg-blue-50"
@@ -71597,7 +71602,7 @@ ${waybillLineItems(w).length > 1
                                 className="!min-h-0 block truncate text-left text-sm font-bold text-slate-900">
                                 {row.customer || "No name given"}
                               </button>
-                              <a href={`tel:${row.phone}`} className="block text-xs font-semibold text-slate-500">{row.phone || "No phone"}</a>
+                              <span className="flex items-center gap-1"><a href={`tel:${row.phone}`} className="!min-h-0 text-xs font-semibold text-slate-500">{row.phone || "No phone"}</a><CopyPhoneButton phone={row.phone} who="customer" size="xs" /></span>
                             </div>
                           </div>
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${orderStatusPillClass(row.order.status, row.order.callOutcome)}`}>
@@ -71645,9 +71650,12 @@ ${waybillLineItems(w).length > 1
                                     className="!min-h-0 block max-w-[180px] truncate text-left text-sm font-bold text-slate-900 hover:text-[#1F8FE0] hover:underline">
                                     {row.customer || "No name given"}
                                   </button>
-                                  <a href={`tel:${row.phone}`} className="block text-xs font-semibold text-slate-500 hover:text-[#1F8FE0]">
-                                    {row.phone || "No phone"}
-                                  </a>
+                                  <span className="flex items-center gap-1">
+                                    <a href={`tel:${row.phone}`} className="!min-h-0 text-xs font-semibold text-slate-500 hover:text-[#1F8FE0]">
+                                      {row.phone || "No phone"}
+                                    </a>
+                                    <CopyPhoneButton phone={row.phone} who="customer" size="xs" />
+                                  </span>
                                 </span>
                               </div>
                             </td>
@@ -72986,7 +72994,7 @@ ${waybillLineItems(w).length > 1
                             className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50">
                             <Eye className="h-3 w-3" /> History
                           </button>
-                          <a href={`tel:${order.phone}`} className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"><Phone className="h-3 w-3" /> Call</a>
+                          <><a href={`tel:${order.phone}`} className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"><Phone className="h-3 w-3" /> Call</a><CopyPhoneButton phone={order.phone} who="customer" className="!h-7 !w-7 rounded-lg" /></>
                           {buildWhatsAppTargets(order.phone ?? "", `Hello ${order.customer}, this is Protohub following up on your order.`).normalUrl && (
                             <a href={buildWhatsAppTargets(order.phone ?? "", `Hello ${order.customer}, this is Protohub following up on your order.`).normalUrl ?? undefined} target="_blank" rel="noreferrer"
                               className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-50"><WhatsAppIcon className="h-3 w-3" /> WhatsApp</a>
@@ -83038,10 +83046,10 @@ ${waybillLineItems(w).length > 1
                                     </button>
                                   )}
                                   {phoneClean && (
-                                    <a href={`tel:${phoneClean}`} title="Call customer"
+                                    <><a href={`tel:${phoneClean}`} title="Call customer"
                                       className="!min-h-0 p-1.5 rounded text-gray-500 hover:bg-blue-50 hover:text-[#1F8FE0] transition-colors">
                                       <Phone className="w-4 h-4" />
-                                    </a>
+                                    </a><CopyPhoneButton phone={phoneClean} who="customer" className="!h-7 !w-7 rounded border-transparent" /></>
                                   )}
                                   <button className="!min-h-0 p-1.5 rounded text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors" title="Open order details" onClick={() => openOrderDetailPopup(order.id)}>
                                     <Eye className="w-4 h-4" />
@@ -104159,10 +104167,10 @@ ${waybillLineItems(w).length > 1
 	                        <p className={`m-0 text-lg font-black leading-6 truncate ${orderTitleTextClass}`}>{selectedOrder.customer || "No name given"}</p>
 	                        <div className={`mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-semibold ${orderMutedTextClass}`}>
 	                          {selectedOrder.phone && (
-	                            <a href={`tel:${selectedOrder.phone}`} className="inline-flex items-center gap-1 text-[#1F8FE0] hover:underline"><Phone className="w-3.5 h-3.5" />{selectedOrder.phone}</a>
+	                            <span className="inline-flex items-center gap-1.5"><a href={`tel:${selectedOrder.phone}`} className="!min-h-0 inline-flex items-center gap-1 text-[#1F8FE0] hover:underline"><Phone className="w-3.5 h-3.5" />{selectedOrder.phone}</a><CopyPhoneButton phone={selectedOrder.phone} who="customer" /></span>
 	                          )}
 	                          {selectedOrder.whatsapp && selectedOrder.whatsapp !== selectedOrder.phone && (
-	                            <span className="inline-flex items-center gap-1"><WhatsAppIcon className="w-3.5 h-3.5" />{selectedOrder.whatsapp}</span>
+	                            <span className="inline-flex items-center gap-1"><WhatsAppIcon className="w-3.5 h-3.5" />{selectedOrder.whatsapp}<CopyPhoneButton phone={selectedOrder.whatsapp} who="WhatsApp" className="ml-0.5" /></span>
 	                          )}
 	                          <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{selectedOrder.location ?? orderLocationFromFields(selectedOrder.city ?? "", selectedOrder.state ?? "")}</span>
 	                        </div>
@@ -107057,10 +107065,10 @@ ${waybillLineItems(w).length > 1
                           <Copy className="w-3.5 h-3.5" /> Copy Order To WhatsApp Group
                         </button>
 	                      {phoneClean && (
-	                        <a href={`tel:${phoneClean}`}
+	                        <><a href={`tel:${phoneClean}`}
 	                          className="!min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-50">
 	                          <Phone className="w-3.5 h-3.5" /> Call
-	                        </a>
+	                        </a><CopyPhoneButton phone={phoneClean} who="customer" className="!h-7 !w-7" /></>
 	                      )}
 	                    </div>
 	                  </div>
@@ -110167,8 +110175,8 @@ ${waybillLineItems(w).length > 1
 	                <section className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
 	                  <div className="grid gap-x-5 gap-y-3 sm:grid-cols-3">
 	                    {detail("Customer", cart.customer || "No name given")}
-	                    {detail("Phone", <a href={`tel:${cart.phone}`} onClick={() => tapCartContact("call")} className="text-[#1F8FE0] hover:underline">{cart.phone}</a>)}
-	                    {detail("WhatsApp", altWhatsapp ?? <span className="font-normal text-gray-400">same as phone</span>)}
+	                    {detail("Phone", <span className="inline-flex items-center gap-1.5"><a href={`tel:${cart.phone}`} onClick={() => tapCartContact("call")} className="!min-h-0 text-[#1F8FE0] hover:underline">{cart.phone}</a><CopyPhoneButton phone={cart.phone} who="customer" /></span>)}
+	                    {detail("WhatsApp", altWhatsapp ? <span className="inline-flex items-center gap-1.5">{altWhatsapp}<CopyPhoneButton phone={altWhatsapp} who="WhatsApp" /></span> : <span className="font-normal text-gray-400">same as phone</span>)}
 	                    {detail("Product", cart.productName || <span className="font-normal text-gray-400">not captured</span>)}
 	                    {detail("Cart value", <span className="text-[15px] font-black text-gray-900">{cartRowMoney(cart.amount, cart.currency)}</span>)}
 	                    {detail("Location", place || <span className="font-normal text-gray-400">not captured</span>)}

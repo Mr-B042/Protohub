@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { writeClipboard } from "../../lib/clipboard";
 import { ArrowDownRight, ArrowUpRight, Check, Copy } from "lucide-react";
 import { td as tdBase, th as thBase } from "../expense-intel/ui";
 
@@ -64,21 +65,6 @@ export function plainNumber(value: string) {
   return `${neg ? "-" : ""}${num}`;
 }
 
-async function writeClipboard(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Older browsers / non-secure pages: fall back to a hidden text box.
-    const box = document.createElement("textarea");
-    box.value = text; box.setAttribute("readonly", ""); box.style.position = "fixed"; box.style.opacity = "0";
-    document.body.appendChild(box); box.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch { ok = false; }
-    box.remove();
-    return ok;
-  }
-}
 
 /** One-tap copy for a figure. Shows a tick when copied, and says so when the browser refuses. */
 export function CopyButton({ value, label, className = "", raw }: { value: string; label?: string; className?: string; raw?: boolean }) {
