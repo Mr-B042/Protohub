@@ -1,8 +1,31 @@
-import { type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { td as tdBase, th as thBase } from "../expense-intel/ui";
 
 /** Building blocks shared by the Finance & Accounting intelligence tabs. */
+
+/**
+ * A figure that is never cut off: it starts at `max` px and shrinks (down to
+ * `min`) until the whole value fits its box, re-checking when the box resizes
+ * (Bright, 6 Dec 2026: "₦785,8…" on narrow cards).
+ */
+export function FitText({ children, max, min = 11, className = "", style }: { children: ReactNode; max: number; min?: number; className?: string; style?: CSSProperties }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let size = max;
+      el.style.fontSize = `${size}px`;
+      while (size > min && el.scrollWidth > el.clientWidth + 0.5) { size -= 1; el.style.fontSize = `${size}px`; }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [children, max, min]);
+  return <b ref={ref} className={`block overflow-hidden whitespace-nowrap ${className}`} style={{ fontSize: max, ...style }}>{children}</b>;
+}
 
 export type Icon = ComponentType<{ className?: string; style?: CSSProperties }>;
 export const td = `${tdBase} whitespace-nowrap !px-2`;
@@ -30,11 +53,13 @@ export function Panel({ title, sub, action, children, className = "" }: { title:
 
 export function Stat({ icon: I, tone, label, value, sub, onClick }: { icon: Icon; tone: string; label: string; value: string; sub?: ReactNode; onClick?: () => void }) {
   return (
-    <button type="button" onClick={onClick} title="How this is worked out" className={`${card} !min-h-0 flex min-w-0 items-start gap-2 p-3 text-left sm:gap-3 sm:p-3.5 hover:border-violet-300`}>
+    <button type="button" onClick={onClick} title={onClick ? `${label}: ${value} · click to see how it is worked out` : `${label}: ${value}`} className={`${card} !min-h-0 flex min-w-0 items-start gap-2 p-3 text-left sm:gap-3 sm:p-3.5 hover:border-violet-300`}>
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11" style={{ background: `${tone}1A`, color: tone }}><I className="h-5 w-5" /></span>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block text-[12px] font-semibold text-gray-600 dark:text-slate-400">{label}</span>
-        <b title={value} className={`block truncate font-black leading-tight text-gray-900 dark:text-slate-50 ${value.length >= 10 ? "text-[14px] sm:text-[16px]" : "text-[16px] sm:text-[20px]"}`}>{value}</b>
+        {/\d/.test(value)
+          ? <FitText max={20} className="font-black leading-tight text-gray-900 dark:text-slate-50">{value}</FitText>
+          : <b className="block text-[16px] font-black leading-tight text-gray-900 sm:text-[18px] dark:text-slate-50">{value}</b>}
         {sub && <span className="mt-0.5 block text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{sub}</span>}
       </span>
     </button>
@@ -85,7 +110,7 @@ export function Box({ icon: I, label, value, tip, tone }: { icon: Icon; label: s
   return (
     <div title={tip} className="min-w-0 rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
       <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-600 dark:text-slate-400"><I className="h-3.5 w-3.5 text-violet-500" />{label}</span>
-      <b className="mt-0.5 block truncate text-[16px] font-black text-gray-900 dark:text-slate-50" style={tone ? { color: tone } : undefined}>{value}</b>
+      <FitText max={16} className="mt-0.5 font-black text-gray-900 dark:text-slate-50" style={tone ? { color: tone } : undefined}>{value}</FitText>
     </div>
   );
 }
