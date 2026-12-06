@@ -16,7 +16,7 @@ import {
 
 /** Tab 1 of Finance & Accounting (Bright's design + spec §4, 6 Dec 2026). */
 
-import { Change, FitText, Panel, RatePill, Stat, StockState, card, compact, linkBtn, n0, p1, rateTone, td, th, type Icon } from "./kit";
+import { Change, CopyButton, FitText, Panel, RatePill, Stat, StockState, card, compact, linkBtn, n0, p1, rateTone, td, th, type Icon } from "./kit";
 type Explain = { title: string; lines: Array<[string, string]>; note: string };
 
 export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadStock, exporter, view, setView }: {
@@ -395,8 +395,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
                 [Package, "Cost per Order", head.coh.placed ? money(head.ad / head.coh.placed) : "—", "Ad spend ÷ orders placed in these dates."],
                 [PackageCheck, "Cost per Delivered", cohortDelivered ? money(head.ad / cohortDelivered) : "—", "Ad spend ÷ orders placed in these dates that were delivered (by order date)."]
               ] as Array<[Icon, string, string, string]>).map(([I, l, v, tip]) => (
-                <div key={l} title={tip} className="rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
-                  <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-600 dark:text-slate-400"><I className="h-3.5 w-3.5 text-violet-500" />{l}</span>
+                <div key={l} title={tip} className="group select-text rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
+                  <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-gray-600 dark:text-slate-400"><I className="h-3.5 w-3.5 shrink-0 text-violet-500" /><span className="min-w-0 flex-1">{l}</span><CopyButton value={v} label={l} className="!h-6 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" /></span>
                   <FitText max={16} className={`mt-0.5 font-black ${l === "ROAS" ? "text-emerald-600" : "text-gray-900 dark:text-slate-50"}`}>{v}</FitText>
                 </div>
               ))}
