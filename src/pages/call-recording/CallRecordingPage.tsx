@@ -6,6 +6,7 @@ import {
 import { CallRecorder, callRecorderAvailable, inAndroidApp, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
 import { callRecordingsApi, usersApi } from "../../lib/api";
 import { syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
+import { IphoneHow } from "../../components/CallRecordingsList";
 
 // Call Recording (Bright, 6 Dec 2026). The Android app records a rep's calls.
 // A call with a customer (the number is on an order or cart) is sent to
@@ -141,7 +142,8 @@ function NotOnThisDevice({ oldApp }: { oldApp: boolean }) {
           <div className="space-y-1.5 text-sm text-gray-700">
             <p className="text-base font-bold text-gray-900">iPhones</p>
             <p>An iPhone app cannot hear a phone call, so the Protohub app cannot record calls on an iPhone by itself.</p>
-            <p>Coming next: a Protohub recording line. You add it to the call with "Add call" and "Merge", and the call is recorded and linked to the order, the same way Cube ACR works on iPhone.</p>
+            <p>Use the iPhone's own recorder instead (free). Then add the recording to the order or cart from its <strong>Calls</strong> section:</p>
+            <IphoneHow />
           </div>
         </div>
       </Card>

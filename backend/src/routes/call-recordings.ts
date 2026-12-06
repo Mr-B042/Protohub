@@ -6,6 +6,7 @@
 // Leaders (Owner, Admin, Manager, Head of Sales) hear every call; a rep hears
 // only their own; nobody else hears any. Recordings are deleted after 60 days.
 // Only leaders can pause recording for a rep - reps cannot turn it off.
+import { randomUUID } from "node:crypto";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase.js";
@@ -154,6 +155,57 @@ router.post("/uploads", async (req, res) => {
     if (signed.error || !signed.data) throw httpError(500, `Could not get an upload link: ${signed.error?.message ?? "no link"}`);
     res.status(201).json({ id: row.id, uploadUrl: signed.data.signedUrl, orderId: row.order_id, cartId: row.cart_id });
   } catch (error) { sendError(res, error, "Could not start the upload."); }
+});
+
+// ── iPhone (or any phone): add a recording to an order or cart by hand ──────
+// The iPhone's own record button saves the call in Notes; the rep shares the
+// file here. The rep who adds it counts as the rep on the call.
+const EXTENSIONS: Record<string, string> = {
+  "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/mp3": "mp3",
+  "audio/wav": "wav", "audio/x-wav": "wav", "audio/x-caf": "caf", "audio/webm": "webm", "audio/ogg": "ogg", "audio/3gpp": "3gp", "audio/amr": "amr"
+};
+const addedSchema = z.object({
+  orderId: z.string().min(1).max(80).optional(),
+  cartId: z.string().min(1).max(80).optional(),
+  mimeType: z.string().max(60),
+  bytes: z.number().int().min(1).max(MAX_BYTES),
+  seconds: z.number().int().min(0).max(24 * 3600).optional(),
+  startedAt: z.string().max(40).optional()
+}).refine((b) => Boolean(b.orderId) !== Boolean(b.cartId), { message: "Pick one order or one cart." });
+
+router.post("/added", async (req, res) => {
+  const parsed = addedSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  const body = parsed.data;
+  const orgId = req.user!.orgId;
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    const leader = await isCallLeader(req);
+    if (!leader && !CALLER_ROLES.includes(String(req.user!.role))) throw httpError(403, "Only sales reps and leaders can add call recordings.");
+    const ext = EXTENSIONS[body.mimeType.toLowerCase()];
+    if (!ext) throw httpError(400, "That file is not a sound recording Protohub can play. Share the recording from Notes as an audio file (.m4a).");
+    const table = body.orderId ? "orders" : "abandoned_carts";
+    const { data: target, error: targetError } = await supabase.from(table).select("id, phone, branch_id")
+      .eq("org_id", orgId).eq("id", body.orderId ?? body.cartId!).maybeSingle();
+    if (targetError) throw targetError;
+    if (!target) throw httpError(404, body.orderId ? "Order not found." : "Cart not found.");
+    if (!target.branch_id) throw httpError(400, "This record has no branch yet, so the recording cannot be added.");
+    const startedAt = body.startedAt && !Number.isNaN(new Date(body.startedAt).getTime()) ? new Date(body.startedAt) : new Date();
+    const id = randomUUID();
+    const path = `${orgId}/${id}.${ext}`;
+    const insert = await supabase.from("call_recordings").insert({
+      id, org_id: orgId, branch_id: target.branch_id, rep_id: req.user!.id, rep_name: req.user!.name ?? "",
+      phone: nigerianPhoneForSave(String(target.phone ?? "")) || "unknown", direction: null,
+      started_at: startedAt.toISOString(), duration_seconds: body.seconds ?? 0, bytes: body.bytes,
+      method: "IPHONE", device: "Added by hand",
+      order_id: body.orderId ?? null, cart_id: body.cartId ?? null, matched_by: "added",
+      storage_path: path, client_key: `added:${id}`
+    });
+    if (insert.error) throw insert.error;
+    const signed = await supabase.storage.from(BUCKET).createSignedUploadUrl(path, { upsert: true });
+    if (signed.error || !signed.data) throw httpError(500, `Could not get an upload link: ${signed.error?.message ?? "no link"}`);
+    res.status(201).json({ id, uploadUrl: signed.data.signedUrl });
+  } catch (error) { sendError(res, error, "Could not add the recording."); }
 });
 
 // ── The phone: the file is up ───────────────────────────────────────────────

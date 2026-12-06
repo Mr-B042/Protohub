@@ -5308,7 +5308,7 @@ export type CallRecordingRow = {
   method: string | null;
   orderId: string | null;
   cartId: string | null;
-  matchedBy: "rep_order" | "rep_cart" | "order" | "cart";
+  matchedBy: "rep_order" | "rep_cart" | "order" | "cart" | "added";
   deleteAfter: string;
 };
 export type CallUploadAnswer =
@@ -5320,6 +5320,9 @@ export const callRecordingsApi = {
   me: () => get<{ paused: boolean; leader: boolean }>("/api/call-recordings/me"),
   startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; device?: string }) =>
     post<CallUploadAnswer>("/api/call-recordings/uploads", body),
+  /** iPhone: a recording made with the iPhone's own record button, added to an order or cart. */
+  startAdded: (body: { orderId?: string; cartId?: string; mimeType: string; bytes: number; seconds?: number; startedAt?: string }) =>
+    post<{ id: string; uploadUrl: string }>("/api/call-recordings/added", body),
   done: (id: string) => post<{ ok: true; orderId: string | null; cartId: string | null }>(`/api/call-recordings/${encodeURIComponent(id)}/done`, {}),
   list: (filter: { orderId?: string; cartId?: string }) =>
     get<{ recordings: CallRecordingRow[]; canListen: boolean; leader?: boolean }>(`/api/call-recordings?${new URLSearchParams(filter as Record<string, string>).toString()}`),
