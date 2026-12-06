@@ -12,7 +12,7 @@ import { resolveOrderCogs } from "./order-cogs.js";
 import { loadHubStock } from "./state-restock.js";
 import { loadBuyPlan, loadUnitCosts } from "./stock-buy-data.js";
 import { lastDayOf } from "./stock-buy-model.js";
-import { addDays } from "./stock-fund-model.js";
+import { addDays, sundayOf } from "./stock-fund-model.js";
 import { stockShareOfPayment } from "./stock-fund-model.js";
 import { extraStockValue, healthStatus } from "./stock-health-model.js";
 import { loadStockIntel } from "./stock-intel-data.js";
@@ -20,23 +20,37 @@ import { loadStockIntel } from "./stock-intel-data.js";
 // Restock advice reuses Stock Intelligence (same rule as Product Trend ›
 // Stock Intelligence, so the two pages never disagree): per hub, 7 days of
 // sales + safety stock − usable − in transit, against the hub's own lead time.
-const INTEL_WINDOW_DAYS = 28;
+export const WINDOW_CHOICES = [7, 14, 21, 28] as const;
+const WEEKS_SHOWN = 8;
+export type DetailPeriod = "this_week" | "last_week" | "this_month" | "last_month";
+export const DETAIL_PERIODS: DetailPeriod[] = ["this_week", "last_week", "this_month", "last_month"];
 
 const num = (value: unknown) => Number(value ?? 0) || 0;
 const round = (n: number) => Math.round(n * 100) / 100;
 const lagosStart = (dayKey: string) => `${dayKey}T00:00:00+01:00`;
 const pcs = (n: number) => Math.round(n).toLocaleString("en-NG");
+const windowLabel = (days: number) => (days === 7 ? "week" : `${days / 7} weeks`);
 
 type Kind = "main" | "addOn" | "gift";
 const kindOf = (source: string): Kind => (source === "free_gift" ? "gift" : source === "cross_sell" || source === "additional" ? "addOn" : "main");
 
-export async function loadStockProductDetail(args: { orgId: string; branchId: string; productId: string; month?: string | null }) {
+export async function loadStockProductDetail(args: { orgId: string; branchId: string; productId: string; month?: string | null; period?: string | null; windowDays?: number | null }) {
   const { orgId, branchId, productId } = args;
   const today = lagosTodayKey();
   const thisMonth = today.slice(0, 7);
   const month = args.month && /^\d{4}-\d{2}$/.test(args.month) && args.month <= thisMonth ? args.month : thisMonth;
-  const monthFrom = `${month}-01`;
-  const monthTo = month === thisMonth ? today : lastDayOf(month);
+  // Week by week, like Stock Intelligence (Bright, 6 Dec 2026). The money panel
+  // reads one period: this week / last week / this month / last month (or the
+  // month picked on Stock Health when no period is given).
+  const windowDays = (WINDOW_CHOICES as readonly number[]).includes(Number(args.windowDays)) ? Number(args.windowDays) : 7;
+  const period: DetailPeriod | null = DETAIL_PERIODS.includes(args.period as DetailPeriod) ? (args.period as DetailPeriod) : null;
+  const thisWeek = sundayOf(today);
+  const prevMonth = (() => { const d = new Date(`${thisMonth}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  const [monthFrom, monthTo] = period === "this_week" ? [thisWeek, today]
+    : period === "last_week" ? [addDays(thisWeek, -7), addDays(thisWeek, -1)]
+    : period === "last_month" ? [`${prevMonth}-01`, lastDayOf(prevMonth)]
+    : period === "this_month" ? [`${thisMonth}-01`, today]
+    : [`${month}-01`, month === thisMonth ? today : lastDayOf(month)];
 
   const plan = await loadBuyPlan({ orgId, branchId });
   const row = plan.rows.find((r) => r.productId === productId);
@@ -51,7 +65,9 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
 
   // ── Stock per agent hub ────────────────────────────────────────────────
   const hubRows = (await loadHubStock(orgId, branchId)).filter((h) => h.productId === productId);
-  const deliveredFrom = `${plan.months[0]}-01`;
+  // Far enough back for the averaging months AND the weeks shown.
+  const firstWeek = addDays(thisWeek, -7 * (WEEKS_SHOWN - 1));
+  const deliveredFrom = [`${plan.months[0]}-01`, firstWeek].sort()[0];
   const [delivered, locationsRes] = await Promise.all([
     fetchAllRowsOrThrow<any>(() => supabase.from("orders")
       .select("id, product_id, product_name, quantity, delivered_date, agent_location_id, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
@@ -68,16 +84,26 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
   }
 
   const monthly = new Map(months.map((m) => [m, { main: 0, addOn: 0, gift: 0, orders: 0 }]));
+  const weekKeys = Array.from({ length: WEEKS_SHOWN }, (_, i) => addDays(thisWeek, -7 * (WEEKS_SHOWN - 1 - i)));
+  const weekly = new Map(weekKeys.map((w) => [w, { main: 0, addOn: 0, gift: 0, orders: 0 }]));
   const soldAtHub = new Map<string, number>();
   for (const order of delivered) {
-    const m = String(order.delivered_date ?? "").slice(0, 7);
+    const day = String(order.delivered_date ?? "").slice(0, 10);
+    const m = day.slice(0, 7);
     const bucket = monthly.get(m);
-    if (!bucket) continue;
+    const wk = day ? weekly.get(sundayOf(day)) : undefined;
+    if (!bucket && !wk) continue;
     const lines = orderInventoryLinesFromRow(order).filter((l) => l.productId === productId);
     if (lines.length === 0) continue;
-    if (String(order.product_id ?? "") === productId) bucket.orders += 1;
+    const isMain = String(order.product_id ?? "") === productId;
+    if (isMain) { if (bucket) bucket.orders += 1; if (wk) wk.orders += 1; }
     let pieces = 0;
-    for (const line of lines) { bucket[kindOf(line.sourceType)] += num(line.quantity); pieces += num(line.quantity); }
+    for (const line of lines) {
+      if (bucket) bucket[kindOf(line.sourceType)] += num(line.quantity);
+      if (wk) wk[kindOf(line.sourceType)] += num(line.quantity);
+      pieces += num(line.quantity);
+    }
+    if (!bucket) continue;
     // Only the averaging months feed each hub's sells-per-month.
     if (m !== thisMonth && order.agent_location_id) soldAtHub.set(String(order.agent_location_id), (soldAtHub.get(String(order.agent_location_id)) ?? 0) + pieces);
   }
@@ -101,7 +127,7 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
 
   // ── Restock advice per hub (Bright, 6 Dec 2026: "tell us how much to restock
   // each state, or that they have enough") ─────────────────────────────
-  const intel = await loadStockIntel({ orgId, branchId, windowDays: INTEL_WINDOW_DAYS, productId });
+  const intel = await loadStockIntel({ orgId, branchId, windowDays, productId });
   const intelRows = new Map(intel.result.rows.filter((r) => r.productId === productId).map((r) => [r.locationId, r]));
   for (const r of intelRows.values()) {
     if (hubs.some((h) => h.locationId === r.locationId)) continue;
@@ -119,7 +145,7 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
     let send = 0;
     if (r && r.restock > 0) {
       verdict = "send"; send = Math.ceil(r.restock);
-      reasons.push(`${r.delivered} pcs delivered in the last 4 weeks (about ${weekly} a week).`);
+      reasons.push(`${r.delivered} pcs delivered in the last ${windowLabel(windowDays)} (about ${weekly} a week).`);
       reasons.push(`${usable} usable${r.reserved > 0 ? ` after ${Math.round(r.reserved)} kept for open orders` : ""}${r.inTransit > 0 ? ` + ${Math.round(r.inTransit)} on the way` : ""}: ${daysLeft === null ? "no stock" : `lasts about ${Math.round(daysLeft * 10) / 10} days`}.`);
       reasons.push(`A restock takes about ${r.leadDays} days to arrive; ${send} pcs covers 7 days + ${r.safetyDays} safety days.`);
       if (r.atRiskOrders > 0) reasons.push(`About ${Math.ceil(r.atRiskOrders)} orders could be lost before stock arrives.`);
@@ -135,12 +161,12 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
       verdict = "enough";
       reasons.push(daysLeft === null ? "Nothing to send: no recent sales." : `Stock lasts about ${Math.round(daysLeft)} days at ${weekly} a week, more than the ${r?.leadDays ?? 4}-day delivery time + safety days.`);
     }
-    return { ...h, advice: { verdict, send, weekly, daysLeft: daysLeft === null ? null : Math.round(daysLeft * 10) / 10, deliveredLast4Weeks: r?.delivered ?? 0, urgency: r?.status ?? null, reasons } };
+    return { ...h, advice: { verdict, send, weekly, daysLeft: daysLeft === null ? null : Math.round(daysLeft * 10) / 10, deliveredInWindow: r?.delivered ?? 0, urgency: r?.status ?? null, reasons } };
   });
   const ORDER = { send: 0, not_selling: 1, too_much: 2, enough: 3 } as const;
   advised.sort((a, b) => ORDER[a.advice.verdict] - ORDER[b.advice.verdict] || b.advice.send - a.advice.send || b.value - a.value);
   const restock = {
-    windowDays: INTEL_WINDOW_DAYS,
+    windowDays,
     sendTotal: advised.reduce((s, h) => s + h.advice.send, 0),
     sendHubs: advised.filter((h) => h.advice.verdict === "send").length,
     enoughHubs: advised.filter((h) => h.advice.verdict === "enough").length,
@@ -196,7 +222,7 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
 
   const packages = ((product as any).packages ?? []) as Array<{ active: boolean }>;
   return {
-    today, month, settings: plan.settings,
+    today, month, period, periodFrom: monthFrom, periodTo: monthTo, settings: plan.settings,
     product: {
       productId, name: String(product.name ?? "Product"), imageUrl: product.image_url ? String(product.image_url) : null, unitCost,
       onOrderForm: product.active !== false && String(product.catalog_type ?? "standard") !== "combo_only" && packages.some((p) => p.active)
@@ -207,6 +233,7 @@ export async function loadStockProductDetail(args: { orgId: string; branchId: st
       monthsHeld: health.monthsHeld, status: health.status, soldPerMonth
     },
     plan: { need: row?.need ?? 0, alreadyHave: row?.alreadyHave ?? 0, safeToBuy: row?.safeToBuy ?? 0 },
+    weekly: weekKeys.map((w) => ({ weekStart: w, weekEnd: addDays(w, 6), soFar: w === thisWeek, ...weekly.get(w)!, total: weekly.get(w)!.main + weekly.get(w)!.addOn + weekly.get(w)!.gift })),
     monthly: months.map((m) => ({ month: m, soFar: m === thisMonth, ...monthly.get(m)!, total: (monthly.get(m)!.main + monthly.get(m)!.addOn + monthly.get(m)!.gift) })),
     hubs: advised,
     restock,
