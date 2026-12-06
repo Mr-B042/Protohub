@@ -1,0 +1,10 @@
+{
+  "name": "protohub-call-recorder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Protohub Android call recorder (Capacitor plugin). Records phone calls through an accessibility service; see README.md.",
+  "main": "index.js",
+  "capacitor": {
+    "android": { "src": "android" }
+  }
+}

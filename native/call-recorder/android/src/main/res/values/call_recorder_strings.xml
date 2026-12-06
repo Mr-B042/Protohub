@@ -1,0 +1,4 @@
+<resources>
+    <string name="call_recorder_label">Protohub call recording</string>
+    <string name="call_recorder_description">Protohub records your work phone calls so managers can check them. Recordings stay on this phone during the test. Switch this off any time to stop recording.</string>
+</resources>

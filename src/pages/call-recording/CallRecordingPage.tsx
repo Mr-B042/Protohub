@@ -1,0 +1,534 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Accessibility, AlertTriangle, Bell, Check, ChevronRight, Clock, Ear, Headphones, Info, Mic, Pause,
+  PhoneCall, PhoneOff, Play, Send, ShieldCheck, Smartphone, Trash2, Volume2, Waves, X
+} from "lucide-react";
+import { CallRecorder, callRecorderAvailable, inAndroidApp, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
+
+// Call Recording (Bright, 6 Dec 2026) - Part 1 of the call recording plan: test
+// whether a rep's phone can record BOTH voices on a call. Recordings stay on the
+// phone; nothing is uploaded yet (Parts 2-3). The Owner has the page and turns it
+// on for test reps in User Management > Page access.
+
+const BRAND = "#1F8FE0";
+
+// The four Android recording methods, in the order the recorder tries them.
+const METHODS: Record<string, { title: string; hint: string; badge?: string }> = {
+  VOICE_RECOGNITION: { title: "Standard", hint: "Works on most phones", badge: "Start here" },
+  MIC: { title: "Microphone", hint: "Try if the customer sounds quiet" },
+  VOICE_COMMUNICATION: { title: "Call mode", hint: "Clearer voice on some phones" },
+  VOICE_CALL: { title: "Direct line", hint: "Most phones refuse this one" }
+};
+const methodTitle = (name: string) => METHODS[name]?.title ?? name.replace(/_/g, " ").toLowerCase();
+
+const SETUP_STEPS: { key: "microphone" | "phone" | "notifications"; label: string; why: string; icon: typeof Mic }[] = [
+  { key: "microphone", label: "Microphone", why: "Records the call", icon: Mic },
+  { key: "phone", label: "Phone", why: "Notices when a call starts and ends", icon: PhoneCall },
+  { key: "notifications", label: "Notifications", why: "Shows \"Recording call\" during a call", icon: Bell }
+];
+
+const kb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.max(0, Math.floor(secs % 60))).padStart(2, "0")}`;
+
+/** call_20261206_215032_VOICE_RECOGNITION.m4a -> date + method */
+function describe(rec: CallRecording) {
+  const m = /^call_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_([A-Z_]+)\.m4a$/.exec(rec.name);
+  const date = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date(rec.savedAt);
+  return {
+    day: date.toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" }),
+    time: date.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true }),
+    method: m ? m[7] : ""
+  };
+}
+
+function base64ToBlobUrl(base64: string, mimeType: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
+
+// The phone writes its log in its own words; show them in plain ones.
+function plainLogText(raw: string) {
+  let text = raw.replace(/^PROBLEM: /, "");
+  text = text.replace(/^Saved call_\S+\.m4a \((\d+)s, (\d+) KB\)$/, (_m, s, k) => `Recording saved (${clock(+s)}, ${kb(+k * 1024)})`);
+  text = text.replace(/ refused: .*$/, " did not work on this phone");
+  text = text.replace(/^Recorder switched on \(.*\)$/, "Recorder switched on");
+  text = text.replace(/^Falling back to /, "Switched to ");
+  for (const [key, m] of Object.entries(METHODS)) text = text.split(key).join(`"${m.title}"`);
+  return text;
+}
+
+// "06 Dec 21:50:45  Saved call_... (10s, 42 KB)" -> time + text + tone
+type LogTone = "bad" | "good" | "call" | "plain";
+function parseLog(log: string) {
+  return log.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const m = /^(\d{2} \w{3}) (\d{2}):(\d{2}):\d{2}\s+(.*)$/.exec(line);
+    const text = m ? m[4] : line;
+    const tone: LogTone = /PROBLEM|NOT recorded|NOT allowed/i.test(text) ? "bad"
+      : /^Saved|allowed$|switched on|Recording with/i.test(text) ? "good"
+      : /^Call |ringing/i.test(text) ? "call" : "plain";
+    const hour = m ? +m[2] : 0;
+    const time = m ? `${m[1]}, ${((hour + 11) % 12) + 1}:${m[3]} ${hour < 12 ? "am" : "pm"}` : "";
+    return { time, text: plainLogText(text), tone };
+  });
+}
+const TONE_DOT: Record<LogTone, string> = { bad: "bg-rose-500", good: "bg-emerald-500", call: "bg-[#1F8FE0]", plain: "bg-gray-300" };
+
+function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <section className={`rounded-2xl border border-gray-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}>{children}</section>;
+}
+
+function CardHead({ icon: Icon, title, sub, right }: { icon: typeof Mic; title: string; sub?: string; right?: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3.5 sm:px-5">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1F8FE0]"><Icon className="h-[18px] w-[18px]" /></span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold text-gray-900">{title}</h2>
+          {sub && <p className="text-xs text-gray-500">{sub}</p>}
+        </div>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: () => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onChange}
+      className={`!min-h-0 relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 ${on ? "bg-emerald-500" : "bg-gray-300"}`}>
+      <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-md transition-all duration-200 ${on ? "left-[22px]" : "left-0.5"}`} />
+    </button>
+  );
+}
+
+function PageHeader() {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-gray-900">
+          Call Recording
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800">Test</span>
+        </h1>
+        <p className="mt-1 text-sm text-gray-600">Check that this phone records both voices on a call. Recordings stay on this phone for now.</p>
+      </div>
+    </div>
+  );
+}
+
+function NotOnThisDevice({ oldApp }: { oldApp: boolean }) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-[#1F8FE0]"><Smartphone className="h-6 w-6" /></span>
+          <div className="space-y-1.5 text-sm text-gray-700">
+            <p className="text-base font-bold text-gray-900">{oldApp ? "Update the Protohub app" : "Open this on an Android phone"}</p>
+            <p>{oldApp
+              ? "This phone has an older Protohub app without the call recorder. Install the latest app, then open this page again."
+              : "Call recording works only inside the Protohub app on Android. A computer or a web browser cannot record phone calls."}</p>
+          </div>
+        </div>
+      </Card>
+      <Card className="p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600"><Info className="h-6 w-6" /></span>
+          <div className="space-y-1.5 text-sm text-gray-700">
+            <p className="text-base font-bold text-gray-900">iPhones</p>
+            <p>Apple does not let any app record phone calls, so Protohub cannot record calls on an iPhone.</p>
+            <p>On iOS 18.1 or later, the Phone app can record a call itself. It tells both people the call is being recorded and saves it in Notes.</p>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+type Recorder = typeof CallRecorder;
+
+export default function CallRecordingPage({ onToast, recorder = CallRecorder, available = callRecorderAvailable() }: {
+  onToast: (message: string) => void;
+  /** Only the design preview passes these (sample data); the app uses the phone's recorder. */
+  recorder?: Recorder;
+  available?: boolean;
+}) {
+  const CallRecorder = recorder;
+  const [status, setStatus] = useState<CallRecorderStatus | null>(null);
+  const [recordings, setRecordings] = useState<CallRecording[]>([]);
+  const [log, setLog] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [player, setPlayer] = useState<{ name: string; url: string } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [length, setLength] = useState(0);
+  const [showAllLog, setShowAllLog] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!available) return;
+    try {
+      const [s, list, l] = await Promise.all([CallRecorder.getStatus(), CallRecorder.listRecordings(), CallRecorder.getLog()]);
+      setStatus(s);
+      setRecordings(list.recordings ?? []);
+      setLog(l.log ?? "");
+      setError(null);
+    } catch (err: any) {
+      setError(`The recorder on this phone did not answer: ${err?.message || "unknown problem"}. Close the app fully and open it again.`);
+    }
+  }, [available]);
+
+  // Refresh on open, when coming back from phone Settings, and every 3 s while
+  // the page is open (a call can end while the rep is looking at the list).
+  useEffect(() => {
+    if (!available) return undefined;
+    void refresh();
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 3000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [available, refresh]);
+
+  useEffect(() => () => { if (player) URL.revokeObjectURL(player.url); }, [player]);
+
+  const run = async (key: string, action: () => Promise<unknown>, failMessage: string) => {
+    setBusy(key);
+    try {
+      await action();
+      await refresh();
+    } catch (err: any) {
+      const message = `${failMessage}: ${err?.message || "unknown problem"}. Try again.`;
+      setError(message);
+      onToast(message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const togglePlay = async (rec: CallRecording) => {
+    const audio = audioRef.current;
+    if (player?.name === rec.name && audio) {
+      if (audio.paused) void audio.play(); else audio.pause();
+      return;
+    }
+    setBusy(`play:${rec.name}`);
+    try {
+      const { base64, mimeType } = await CallRecorder.readRecording({ name: rec.name });
+      setPosition(0);
+      setLength(rec.seconds);
+      setPlayer({ name: rec.name, url: base64ToBlobUrl(base64, mimeType || "audio/mp4") });
+    } catch (err: any) {
+      setError(`Could not play this recording: ${err?.message || "unknown problem"}. Use Send to hear it in another app.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const seek = (rec: CallRecording, fraction: number) => {
+    const audio = audioRef.current;
+    if (!audio || player?.name !== rec.name || !length) return;
+    audio.currentTime = Math.max(0, Math.min(length, fraction * length));
+  };
+
+  const steps = useMemo(() => {
+    const done = [status?.microphone, status?.phone, status?.notifications, status?.accessibility].filter(Boolean).length;
+    return { done, total: 4 };
+  }, [status]);
+  const ready = !!status && steps.done === steps.total;
+  const recording = ready && !!status?.enabled;
+  const totalSeconds = recordings.reduce((sum, r) => sum + r.seconds, 0);
+  const entries = useMemo(() => parseLog(log), [log]);
+  const problems = entries.filter((e) => e.tone === "bad").length;
+
+  if (!available) {
+    return (
+      <div className="w-full space-y-5 p-4 sm:p-6">
+        <PageHeader />
+        <NotOnThisDevice oldApp={inAndroidApp()} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full space-y-5 p-4 sm:p-6">
+      <PageHeader />
+
+      {error && (
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p className="flex-1">{error}</p>
+          <button type="button" className="!min-h-0 text-rose-500 hover:text-rose-700" aria-label="Close" onClick={() => setError(null)}><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
+      {/* ── Status panel ─────────────────────────────── */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B1520] via-[#10263b] to-[#14406a] p-5 text-white shadow-xl sm:p-7">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[#1F8FE0]/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-20 left-10 h-48 w-48 rounded-full bg-emerald-400/10 blur-3xl" />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+              {recording && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/30" />}
+              <span className={`relative flex h-16 w-16 items-center justify-center rounded-full ring-4 ${recording ? "bg-emerald-500 ring-emerald-400/30" : ready ? "bg-amber-500 ring-amber-400/30" : "bg-white/10 ring-white/10"}`}>
+                {recording ? <Waves className="h-7 w-7" /> : ready ? <Pause className="h-7 w-7" /> : <ShieldCheck className="h-7 w-7" />}
+              </span>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-200/80">This phone</p>
+              <p className="mt-0.5 text-xl font-bold sm:text-2xl">
+                {!status ? "Checking…" : recording ? "Recording every call" : ready ? "Recording paused" : `${steps.total - steps.done} set-up ${steps.total - steps.done === 1 ? "step" : "steps"} left`}
+              </p>
+              <p className="mt-0.5 text-sm text-blue-100/70">{status ? `${status.device} · Android ${status.androidVersion}` : " "}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:min-w-[420px]">
+            {[
+              { label: "Recordings", value: String(recordings.length) },
+              { label: "Total time", value: clock(totalSeconds) },
+              { label: "Method", value: status ? methodTitle(status.sources[status.source] ?? "") : "—" }
+            ].map((stat) => (
+              <div key={stat.label} className="rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-3 backdrop-blur-sm">
+                <p className="text-[11px] font-medium text-blue-100/70">{stat.label}</p>
+                <p className="mt-0.5 truncate text-lg font-bold">{stat.value}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="space-y-5">
+          {/* ── Set-up checklist ─────────────────────── */}
+          <Card>
+            <CardHead icon={ShieldCheck} title="Set up this phone" sub="Do every step once"
+              right={<span className={`rounded-full px-2.5 py-1 text-xs font-bold ${ready ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>{steps.done} of {steps.total}</span>} />
+            <div className="px-4 pt-3 sm:px-5">
+              <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#1F8FE0] to-emerald-500 transition-all duration-500" style={{ width: `${(steps.done / steps.total) * 100}%` }} />
+              </div>
+            </div>
+            <ul className="space-y-2 p-4 sm:p-5">
+              {SETUP_STEPS.map((s) => {
+                const ok = !!status?.[s.key];
+                const Icon = s.icon;
+                return (
+                  <li key={s.key} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors ${ok ? "border-emerald-100 bg-emerald-50/40" : "border-gray-200 bg-white"}`}>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${ok ? "bg-emerald-100 text-emerald-700" : "bg-gray-100 text-gray-500"}`}><Icon className="h-4 w-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-gray-900">{s.label}</p>
+                      <p className="text-xs text-gray-500">{s.why}</p>
+                    </div>
+                    {ok ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
+                    ) : (
+                      <button type="button" disabled={busy !== null} onClick={() => run(`perm:${s.key}`, () => CallRecorder.requestAccess({ name: s.key }), `Could not ask for ${s.label}`)}
+                        className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Allow</button>
+                    )}
+                  </li>
+                );
+              })}
+              <li className={`rounded-xl border px-3 py-2.5 ${status?.accessibility ? "border-emerald-100 bg-emerald-50/40" : "border-[#1F8FE0]/30 bg-blue-50/40"}`}>
+                <div className="flex items-center gap-3">
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${status?.accessibility ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-[#1F8FE0]"}`}><Accessibility className="h-4 w-4" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-gray-900">Switch on the recorder</p>
+                    <p className="text-xs text-gray-500">In the phone's Accessibility settings</p>
+                  </div>
+                  {status?.accessibility ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
+                  ) : (
+                    <button type="button" onClick={() => run("a11y", () => CallRecorder.openAccessibilitySettings(), "Could not open Accessibility settings")}
+                      className="!min-h-0 inline-flex items-center gap-1 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8]">Open <ChevronRight className="h-3.5 w-3.5" /></button>
+                  )}
+                </div>
+                {!status?.accessibility && (
+                  <div className="mt-3 space-y-2.5 border-t border-blue-100 pt-3 text-xs leading-relaxed text-gray-700">
+                    <ol className="list-decimal space-y-1 pl-4">
+                      <li>Open <strong>Installed apps</strong> or <strong>Downloaded apps</strong>.</li>
+                      <li>Tap <strong>Protohub call recording</strong> and switch it on.</li>
+                      <li>Come back to this page.</li>
+                    </ol>
+                    <div className="rounded-lg bg-white/80 p-2.5 ring-1 ring-blue-100">
+                      <p>Switch grey, or it says <strong>Restricted setting</strong>? Tap <strong>App info</strong>, then the <strong>⋮</strong> menu at the top right, then <strong>Allow restricted settings</strong>. Try again.</p>
+                      <button type="button" onClick={() => run("appinfo", () => CallRecorder.openAppInfo(), "Could not open app info")}
+                        className="!min-h-0 mt-2 inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-bold text-gray-700">App info <ChevronRight className="h-3.5 w-3.5" /></button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            </ul>
+          </Card>
+
+          {/* ── On / off ─────────────────────────────── */}
+          <Card>
+            <div className="flex items-center gap-4 p-4 sm:p-5">
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${status?.enabled ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"}`}>
+                {status?.enabled ? <PhoneCall className="h-5 w-5" /> : <PhoneOff className="h-5 w-5" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-bold text-gray-900">Record my calls</p>
+                <p className="text-xs text-gray-500">{status?.enabled ? (ready ? "Every phone call is recorded." : "On. Finish the set-up to start.") : "Paused. Calls are not recorded."}</p>
+              </div>
+              <Switch on={!!status?.enabled} disabled={!status || busy !== null} label="Record my calls"
+                onChange={() => run("toggle", () => CallRecorder.setEnabled({ enabled: !status?.enabled }), "Could not change recording")} />
+            </div>
+          </Card>
+
+          {/* ── Method ───────────────────────────────── */}
+          <Card>
+            <CardHead icon={Ear} title="How to record" sub="Can't hear the customer well? Pick the next one and call again." />
+            <div className="grid grid-cols-2 gap-2.5 p-4 sm:p-5">
+              {(status?.sources ?? []).map((name, i) => {
+                const chosen = status?.source === i;
+                const m = METHODS[name];
+                return (
+                  <button key={name} type="button" disabled={busy !== null}
+                    onClick={() => !chosen && run(`source:${i}`, () => CallRecorder.setSource({ index: i }), "Could not change how calls are recorded")}
+                    className={`!min-h-0 group relative rounded-xl border-2 p-3.5 text-left transition-all ${chosen ? "border-[#1F8FE0] bg-gradient-to-br from-blue-50 to-white shadow-sm" : "border-gray-200 bg-white hover:border-gray-300"}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${chosen ? "border-[#1F8FE0] bg-[#1F8FE0]" : "border-gray-300"}`}>
+                        {chosen && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+                      </span>
+                      {m?.badge && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700">{m.badge}</span>}
+                    </div>
+                    <p className="mt-2.5 text-sm font-bold text-gray-900">{i + 1}. {m?.title ?? name}</p>
+                    <p className="text-xs text-gray-500">{m?.hint ?? ""}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
+
+        <div className="space-y-5">
+          {/* ── Recordings ───────────────────────────── */}
+          <Card>
+            <CardHead icon={Headphones} title="Recordings" sub="On this phone only. Send the best ones to the Owner."
+              right={<span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-600">{recordings.length}</span>} />
+            {recordings.length === 0 ? (
+              <div className="flex flex-col items-center px-6 py-12 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-[#1F8FE0]"><PhoneCall className="h-7 w-7" /></span>
+                <p className="mt-3 text-sm font-bold text-gray-900">No recordings yet</p>
+                <p className="mt-1 max-w-xs text-xs text-gray-500">Make or take a phone call. Talk for 30 seconds, hang up, and the recording appears here.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2.5 p-4 sm:p-5">
+                {recordings.map((rec) => {
+                  const d = describe(rec);
+                  const active = player?.name === rec.name;
+                  const isPlaying = active && playing;
+                  const progress = active && length ? Math.min(100, (position / length) * 100) : 0;
+                  return (
+                    <li key={rec.name} className={`rounded-xl border p-3 transition-all ${active ? "border-[#1F8FE0]/40 bg-blue-50/40 shadow-sm" : "border-gray-200 bg-white"}`}>
+                      <div className="flex items-center gap-3">
+                        <button type="button" aria-label={isPlaying ? "Pause" : "Play"} disabled={busy === `play:${rec.name}`} onClick={() => togglePlay(rec)}
+                          className="!min-h-0 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-md transition hover:scale-105 disabled:opacity-60"
+                          style={{ background: `linear-gradient(135deg, ${BRAND}, #1565a8)` }}>
+                          {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-gray-900">{d.day} · {d.time}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-gray-500">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5"><Clock className="h-3 w-3" />{clock(rec.seconds)}</span>
+                            <span className="rounded-md bg-gray-100 px-1.5 py-0.5">{kb(rec.bytes)}</span>
+                            {d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
+                          </div>
+                        </div>
+                        <button type="button" aria-label="Send recording" onClick={() => run(`send:${rec.name}`, () => CallRecorder.shareRecording({ name: rec.name }), "Could not send the recording")}
+                          className="!min-h-0 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:border-[#1F8FE0] hover:text-[#1F8FE0]"><Send className="h-4 w-4" /></button>
+                        <button type="button" aria-label="Delete recording"
+                          onClick={() => {
+                            if (!window.confirm("Delete this recording from this phone? It cannot be brought back.")) return;
+                            if (active) { audioRef.current?.pause(); setPlayer(null); }
+                            void run(`del:${rec.name}`, () => CallRecorder.deleteRecording({ name: rec.name }), "Could not delete the recording");
+                          }}
+                          className="!min-h-0 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-400 transition hover:border-rose-300 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                      {active && (
+                        <div className="mt-3 flex items-center gap-2.5">
+                          <span className="w-9 text-right text-[11px] font-semibold tabular-nums text-gray-500">{clock(position)}</span>
+                          <button type="button" aria-label="Jump to a point in the recording"
+                            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); seek(rec, (e.clientX - r.left) / r.width); }}
+                            className="!min-h-0 relative h-2 flex-1 overflow-hidden rounded-full bg-gray-200">
+                            <span className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#1F8FE0] to-[#5bb4f0] transition-[width] duration-200" style={{ width: `${progress}%` }} />
+                          </button>
+                          <span className="w-9 text-[11px] font-semibold tabular-nums text-gray-500">{clock(length)}</span>
+                          <Volume2 className="h-4 w-4 text-gray-400" />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {player && (
+              <audio ref={audioRef} src={player.url} autoPlay className="hidden"
+                onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+                onEnded={() => { setPlaying(false); setPosition(0); }}
+                onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
+                onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) setLength(e.currentTarget.duration); }}
+                onError={() => { setPlaying(false); setError("This recording could not be played here. Use Send to hear it in another app."); }} />
+            )}
+          </Card>
+
+          {/* ── Activity ─────────────────────────────── */}
+          <Card>
+            <CardHead icon={Clock} title="What happened" sub="Send a screenshot of this with your recordings"
+              right={problems > 0
+                ? <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700"><AlertTriangle className="h-3.5 w-3.5" />{problems}</span>
+                : undefined} />
+            {entries.length === 0 ? (
+              <p className="px-5 py-8 text-center text-sm text-gray-500">Nothing yet. Make a test call.</p>
+            ) : (
+              <div className="p-4 sm:p-5">
+                <ol className="relative space-y-3 border-l-2 border-gray-100 pl-5">
+                  {(showAllLog ? entries : entries.slice(0, 12)).map((e, i) => (
+                    <li key={`${e.time}-${i}`} className="relative">
+                      <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${TONE_DOT[e.tone]}`} />
+                      <p className={`text-sm ${e.tone === "bad" ? "font-semibold text-rose-700" : "text-gray-800"}`}>{e.text}</p>
+                      <p className="text-[11px] text-gray-400">{e.time}</p>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {entries.length > 12 && (
+                    <button type="button" onClick={() => setShowAllLog((v) => !v)} className="!min-h-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-700">
+                      {showAllLog ? "Show less" : `Show all ${entries.length}`}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => run("clearlog", () => CallRecorder.clearLog(), "Could not clear the list")}
+                    className="!min-h-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-500">Clear</button>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {/* ── How to test ──────────────────────────── */}
+          <Card className="p-4 sm:p-5">
+            <p className="text-[15px] font-bold text-gray-900">How to test</p>
+            <ol className="mt-3 space-y-2.5">
+              {[
+                "Call someone and talk for 30 seconds with the phone at your ear.",
+                "Make a second call on speaker.",
+                "Play both. Can you hear both people clearly?",
+                "Customer quiet? Pick the next way to record and try again.",
+                "Send the best recordings and a screenshot of \"What happened\" to the Owner."
+              ].map((text, i) => (
+                <li key={text} className="flex gap-3 text-sm text-gray-700">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#1F8FE0]">{i + 1}</span>
+                  <span className="pt-0.5">{text}</span>
+                </li>
+              ))}
+            </ol>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
