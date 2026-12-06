@@ -262,6 +262,150 @@ router.get("/:id/play", async (req, res) => {
   } catch (error) { sendError(res, error, "Could not open the recording."); }
 });
 
+// ── Call Listening hub (leaders) ────────────────────────────────────────────
+// Every recorded call in a date range, with who heard it and its score. A
+// score is a Rep Coaching call review (sales_call_reviews.recording_id).
+const hubSchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+});
+
+const kindOf = (r: any): "phone" | "whatsapp" | "iphone" =>
+  r.matched_by === "added" ? "iphone" : String(r.method ?? "").startsWith("WHATSAPP") ? "whatsapp" : "phone";
+
+router.get("/hub", async (req, res) => {
+  const parsed = hubSchema.safeParse(req.query);
+  if (!parsed.success) { res.status(400).json({ error: "Pick a date range." }); return; }
+  const orgId = req.user!.orgId;
+  try {
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can open Call Listening.");
+    // Lagos days: the range runs from 00:00 on "from" to 23:59 on "to", West Africa Time.
+    const fromIso = new Date(`${parsed.data.from}T00:00:00+01:00`).toISOString();
+    const toIso = new Date(`${parsed.data.to}T23:59:59.999+01:00`).toISOString();
+    const { data: rows, error } = await supabase.from("call_recordings").select("*")
+      .eq("org_id", orgId).eq("status", "ready").gte("started_at", fromIso).lte("started_at", toIso)
+      .order("started_at", { ascending: false }).limit(1000);
+    if (error) throw error;
+    const list = rows ?? [];
+    const ids = list.map((r: any) => r.id);
+    const orderIds = [...new Set(list.map((r: any) => r.order_id).filter(Boolean))];
+    const cartIds = [...new Set(list.map((r: any) => r.cart_id).filter(Boolean))];
+    const chunks = <T,>(arr: T[], n = 200) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+    const listens: any[] = [], reviews: any[] = [], orders: any[] = [], carts: any[] = [];
+    for (const part of chunks(ids)) {
+      const [l, rv] = await Promise.all([
+        supabase.from("call_recording_listens").select("recording_id, user_id, user_name, last_at").in("recording_id", part),
+        supabase.from("sales_call_reviews").select("id, recording_id, star_score, outcome, reviewer_notes, reviewer_id, created_at").in("recording_id", part)
+      ]);
+      if (l.error) throw l.error;
+      if (rv.error) throw rv.error;
+      listens.push(...(l.data ?? []));
+      reviews.push(...(rv.data ?? []));
+    }
+    for (const part of chunks(orderIds)) {
+      const o = await supabase.from("orders").select("id, customer, product_name, status, amount").eq("org_id", orgId).in("id", part);
+      if (o.error) throw o.error;
+      orders.push(...(o.data ?? []));
+    }
+    for (const part of chunks(cartIds)) {
+      const c = await supabase.from("abandoned_carts").select("id, customer, product_name, status, amount").eq("org_id", orgId).in("id", part);
+      if (c.error) throw c.error;
+      carts.push(...(c.data ?? []));
+    }
+    const reviewerIds = [...new Set(reviews.map((r) => r.reviewer_id).filter(Boolean))];
+    const reviewerNames = new Map<string, string>();
+    if (reviewerIds.length) {
+      const u = await supabase.from("users").select("id, name").in("id", reviewerIds);
+      if (u.error) throw u.error;
+      for (const x of u.data ?? []) reviewerNames.set(x.id, x.name);
+    }
+    const orderMap = new Map(orders.map((o) => [String(o.id), o]));
+    const cartMap = new Map(carts.map((c) => [String(c.id), c]));
+    const me = scopeOf(req).id;
+    const calls = list.map((r: any) => {
+      const heard = listens.filter((l) => l.recording_id === r.id);
+      const review = reviews.find((v) => v.recording_id === r.id);
+      const target = r.order_id ? orderMap.get(String(r.order_id)) : r.cart_id ? cartMap.get(String(r.cart_id)) : null;
+      return {
+        ...mapRow(r),
+        kind: kindOf(r),
+        customer: target?.customer ?? "",
+        product: target?.product_name ?? "",
+        recordStatus: target?.status ?? "",
+        amount: target?.amount ?? null,
+        heardBy: heard.map((l) => ({ userId: l.user_id, name: l.user_name, at: l.last_at })),
+        heardByMe: heard.some((l) => l.user_id === me),
+        review: review ? {
+          id: review.id, stars: review.star_score, outcome: review.outcome, notes: review.reviewer_notes,
+          reviewer: reviewerNames.get(review.reviewer_id) ?? "", at: review.created_at
+        } : null
+      };
+    });
+    res.json({ calls, capped: list.length >= 1000 });
+  } catch (error) { sendError(res, error, "Could not load Call Listening."); }
+});
+
+router.post("/:id/listened", async (req, res) => {
+  try {
+    if (!(await isCallLeader(req))) { res.json({ ok: true }); return; } // reps hearing their own calls are not tracked
+    const { data: row, error } = await supabase.from("call_recordings").select("id").eq("org_id", req.user!.orgId).eq("id", req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!row) throw httpError(404, "Recording not found.");
+    const now = new Date().toISOString();
+    const up = await supabase.from("call_recording_listens").upsert({
+      recording_id: row.id, user_id: req.user!.id, org_id: req.user!.orgId, user_name: req.user!.name ?? "", last_at: now
+    }, { onConflict: "recording_id,user_id" });
+    if (up.error) throw up.error;
+    res.json({ ok: true });
+  } catch (error) { sendError(res, error, "Could not mark the call as heard."); }
+});
+
+const reviewSchema = z.object({
+  stars: z.number().int().min(1).max(5),
+  outcome: z.string().min(1).max(120),
+  notes: z.string().max(4000).optional()
+});
+
+router.put("/:id/review", async (req, res) => {
+  const parsed = reviewSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Give the call 1 to 5 stars and pick how it went." }); return; }
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can score calls.");
+    const { data: rec, error } = await supabase.from("call_recordings").select("id, rep_id, branch_id, started_at, duration_seconds, order_id, cart_id, phone")
+      .eq("org_id", req.user!.orgId).eq("id", req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!rec) throw httpError(404, "Recording not found.");
+    if (!rec.rep_id) throw httpError(400, "The rep on this call is no longer in Protohub, so it cannot be scored.");
+    let customer = rec.phone;
+    if (rec.order_id || rec.cart_id) {
+      const t = await supabase.from(rec.order_id ? "orders" : "abandoned_carts").select("customer").eq("id", rec.order_id ?? rec.cart_id).maybeSingle();
+      if (t.data?.customer) customer = t.data.customer;
+    }
+    const fields = {
+      star_score: parsed.data.stars, outcome: parsed.data.outcome, reviewer_notes: parsed.data.notes?.trim() || null,
+      reviewer_id: req.user!.id
+    };
+    const existing = await supabase.from("sales_call_reviews").select("id").eq("org_id", req.user!.orgId).eq("recording_id", rec.id).maybeSingle();
+    if (existing.error) throw existing.error;
+    if (existing.data) {
+      const upd = await supabase.from("sales_call_reviews").update(fields).eq("id", existing.data.id);
+      if (upd.error) throw upd.error;
+    } else {
+      const ins = await supabase.from("sales_call_reviews").insert({
+        ...fields, org_id: req.user!.orgId, branch_id: rec.branch_id, rep_id: rec.rep_id, recording_id: rec.id,
+        customer_name: String(customer || "Customer").slice(0, 200), called_at: rec.started_at, duration_seconds: rec.duration_seconds
+      });
+      if (ins.error) throw ins.error;
+    }
+    // Scoring a call means it was heard.
+    await supabase.from("call_recording_listens").upsert({
+      recording_id: rec.id, user_id: req.user!.id, org_id: req.user!.orgId, user_name: req.user!.name ?? "", last_at: new Date().toISOString()
+    }, { onConflict: "recording_id,user_id" });
+    res.json({ ok: true });
+  } catch (error) { sendError(res, error, "Could not save the score."); }
+});
+
 // ── Leaders: who is paused ──────────────────────────────────────────────────
 router.get("/pauses", async (req, res) => {
   try {
