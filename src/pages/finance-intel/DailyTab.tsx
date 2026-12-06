@@ -9,10 +9,16 @@ import { Donut, Empty, Modal, downloadCsv, select, td as tdBase, th as thBase } 
 import { PURPLE, type FiCtx } from "./context";
 import PeriodBar, { type SetView, type View } from "./PeriodBar";
 import {
-  PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
+  AD, PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
   inRange, insights as buildInsights, isDelivered, matches, pct, periodLabel, presetOf, presetPeriod, recovery, shiftPeriod, shortDay,
   stockAtEnd, stockSnapshot, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
 } from "./model";
+
+/** Plain names for the app's expense types. */
+const EXPENSE_LABEL: Record<string, string> = {
+  "Failed Delivery": "Failed delivery fees", Salary: "Salaries", "Bonuses & Incentives": "Bonuses & incentives (logged)",
+  "Clearing & Shipping": "Clearing & shipping", Waybill: "Waybill", "Airtime & Data": "Airtime & data", "Stock Loss": "Stock loss", Other: "Other expenses"
+};
 
 /** Tab 1 of Finance & Accounting (Bright's design + spec §4, 6 Dec 2026). */
 
@@ -48,9 +54,30 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     const delivered = deliveredFor(ctx.orders, cp, basis, filter);
     const ad = peopleFilter ? 0 : adSpendIn(ctx.expenses, cp, filter);
     const totalCost = now.revenue - now.netProfit;
+    const other = Math.max(0, totalCost - now.cogs - ad);
+    // What "other costs" is made of (Bright, 7 Dec 2026: one lump "Other
+    // Operating Expenses" was no use). Same rows the profit helper counted:
+    // expenses dated in the period (product filter only; none when an agent or
+    // state filter is on), delivery fees, and bonuses.
+    const byType = new Map<string, number>();
+    if (!now.sharedCostsLeftOut) {
+      for (const e of ctx.expenses) {
+        if (e.type === AD || e.type === "Delivery" || !inRange(e.date, cp.from, cp.to)) continue;
+        if (filter.productId && e.productId !== filter.productId) continue;
+        byType.set(e.type || "Other", (byType.get(e.type || "Other") ?? 0) + e.amount);
+      }
+    }
+    const parts: Array<{ label: string; value: number; hint: string }> = [
+      { label: "Delivery fees", value: now.recognizedLogistics, hint: "Agent delivery fees on the delivered orders (an estimate where the fee is not recorded yet)." },
+      ...[...byType].map(([type, value]) => ({ label: EXPENSE_LABEL[type] ?? type, value, hint: `"${type}" expenses dated in these dates.` })),
+      { label: "Sales rep bonuses", value: now.totalBonusExpense - now.managerBonusExpense, hint: "Bonuses the reps earned on these delivered orders." },
+      { label: "Manager bonus", value: now.managerBonusExpense, hint: "The manager's weekly bonus for the Sunday weeks these dates own." }
+    ].filter((x) => Math.round(x.value) !== 0).sort((a, b) => b.value - a.value);
+    const rest = other - sum(parts, (x) => x.value);
+    if (Math.abs(rest) >= 1) parts.push({ label: "Other costs", value: rest, hint: "Anything else counted in net profit." });
     return {
       now, before, cmpLabel: cmp.label, coh, delivered: delivered.length, units: sum(delivered, (o) => o.units), ad,
-      totalCost, other: Math.max(0, totalCost - now.cogs - ad)
+      totalCost, other, parts
     };
   }, [ctx, cp.from, cp.to, cp.kind, basis, filter, period, today, peopleFilter]);
 
@@ -123,7 +150,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       gross: { title: "Gross Profit", lines: [L("Delivered revenue", now.revenue), L("− Product cost (COGS)", now.cogs), L("− Delivery fees", now.recognizedLogistics), L("= Gross profit", now.grossProfit)], note: "Same meaning as the Dashboard and Profit & Loss: delivery fees come off gross profit." },
       net: { title: "Net Profit", lines: [L("Gross profit", now.grossProfit), L("− Expenses (ads, waybill, salaries, other)", now.recordedOperatingExpense), L("− Sales and manager bonuses", now.totalBonusExpense), L("= Net profit", now.netProfit)], note: `The same sum the Dashboard and Profit & Loss use.${cp.kind === "day" ? " A single day carries no manager bonus (he is paid by the week)." : now.managerBonusExpense ? ` Includes the manager bonus for the Sunday weeks these dates own (${money(now.managerBonusExpense)}).` : ""}${sharedNote}` },
       ad: { title: "Ad Spend", lines: [L("Ad spend in these dates", head.ad), ["Share of revenue", p1(pct(head.ad, now.revenue))]], note: `Ad Spend expenses dated in this period (Meta and TikTok fill in by themselves).${sharedNote}` },
-      cost: { title: "Total Cost (COGS + Ops)", lines: [L("Product cost (COGS)", now.cogs), L("Ad spend", head.ad), L("Delivery, other expenses and bonuses", head.other), L("= Total cost", head.totalCost)], note: "Everything taken off revenue to reach net profit." },
+      cost: { title: "Total Cost (COGS + Ops)", lines: [L("Product cost (COGS)", now.cogs), L("Ad spend", head.ad), ...head.parts.map((x) => L(x.label, x.value)), L("= Total cost", head.totalCost)], note: "Everything taken off revenue to reach net profit." },
       delivered: { title: "Delivered Orders", lines: [["Delivered in these dates", n0(head.delivered)], ["Orders placed in these dates", n0(head.coh.placed)], ["…delivered so far", n0(head.coh.delivered)], ["…failed or cancelled", n0(head.coh.failed)], ["…still pending", n0(head.coh.pending)], ["Delivery rate", p1(head.coh.rate)]], note: "Delivery rate is for the orders PLACED in these dates (delivered ÷ placed). Pending orders are kept apart from failed ones." },
       units: { title: "Goods Sold (Units)", lines: [["Pieces in delivered orders", n0(head.units)], ["Delivered orders", n0(head.delivered)]], note: "Every piece in a delivered order: main product, bundle pieces, add-ons and gifts. One order of five pieces = 1 order, 5 units." }
     };
@@ -146,11 +173,11 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     }).reverse();
   }, [daysOpen, ctx, cp.from, cp.to, filter, stock, peopleFilter]);
 
-  const summaryBars = [
+  const summaryBars: Array<{ label: string; value: number; color: string; hint?: string }> = [
     { label: "Revenue (Delivered)", value: now.revenue, color: "#10B981" },
     { label: "Goods Cost (COGS)", value: now.cogs, color: "#8B5CF6" },
     { label: "Ad Spend", value: head.ad, color: "#C4B5FD" },
-    { label: "Other Operating Expenses", value: head.other, color: "#DDD6FE" }
+    ...head.parts.map((x) => ({ label: x.label, value: x.value, color: "#DDD6FE", hint: x.hint }))
   ];
   const barMax = Math.max(1, ...summaryBars.map((b) => b.value));
   const totals = {
@@ -213,8 +240,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
         <Panel title={<>Daily Financial Summary <span className="font-semibold text-gray-500">– {shortLabel}</span></>} sub="Complete money flow and performance for the selected dates.">
           <div className="space-y-2.5">
             {summaryBars.map((b) => (
-              <div key={b.label} className="grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_auto] items-center gap-2 text-[13px]">
-                <span className="truncate text-gray-700 dark:text-slate-300">{b.label}</span>
+              <div key={b.label} title={b.hint} className="grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)_auto] items-center gap-2 text-[13px]">
+                <span className="break-words leading-tight text-gray-700 dark:text-slate-300">{b.label}</span>
                 <span className="block h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><span className="block h-full rounded-full" style={{ width: `${(b.value / barMax) * 100}%`, background: b.color }} /></span>
                 <b className="text-right text-gray-900 dark:text-slate-50">{money(b.value)}</b>
               </div>
