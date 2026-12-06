@@ -40,14 +40,21 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
   const monthFrom = `${month}-01`;
   const monthTo = month === thisMonth ? today : lastDayOf(month);
 
-  const [plan, cash, fund, withAgents, buysRes] = await Promise.all([
+  const [plan, cash, fund, withAgents, buysRes, formRes] = await Promise.all([
     loadBuyPlan({ orgId, branchId }),
     loadCashSplit(orgId, branchId, monthFrom, monthTo),
     loadFundBalance(orgId, branchId),
     cashWithAgents(orgId, branchId),
     supabase.from("stock_buys").select("extra_pieces, cost_per_piece")
-      .eq("org_id", orgId).eq("branch_id", branchId).gte("bought_on", monthFrom).lte("bought_on", monthTo).limit(REPORT_ROW_CEILING)
+      .eq("org_id", orgId).eq("branch_id", branchId).gte("bought_on", monthFrom).lte("bought_on", monthTo).limit(REPORT_ROW_CEILING),
+    // On the order form = active, not combo-only, and at least one live package.
+    supabase.from("products").select("id, active, catalog_type, packages:product_packages!product_packages_product_id_fkey(active)")
+      .eq("org_id", orgId).eq("branch_id", branchId).limit(REPORT_ROW_CEILING)
   ]);
+  if (formRes.error) throw new Error(`Could not load the order-form products: ${formRes.error.message}`);
+  const onForm = new Set(((formRes.data ?? []) as any[])
+    .filter((p) => p.active !== false && String(p.catalog_type ?? "standard") !== "combo_only" && ((p.packages ?? []) as any[]).some((k) => k.active))
+    .map((p) => String(p.id)));
   if (buysRes.error && !isMissingTable(buysRes.error)) throw new Error(`Could not load stock buys: ${buysRes.error.message}`);
   const { monthsToCover, overstockMonths } = plan.settings;
 
@@ -68,8 +75,10 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
     const extra = extraStockValue({ held, soldPerMonth: row.soldPerMonth, overstockMonths, unitCost: row.unitCost });
     return {
       productId: row.productId, name: row.name, imageUrl: row.imageUrl, held, soldPerMonth: row.soldPerMonth,
+      // Shown apart ("345 + 56 on the way") so the on-the-way part is clear.
+      withAgents: Math.max(0, Math.round(row.inHubs)), onTheWay: Math.max(0, held - Math.max(0, Math.round(row.inHubs))),
       monthsHeld: health.monthsHeld, status: health.status, moneyTiedUp: Math.round(held * row.unitCost * 100) / 100,
-      extraPieces: extra.pieces, extraValue: extra.value, missingCost: row.unitCost <= 0
+      extraPieces: extra.pieces, extraValue: extra.value, missingCost: row.unitCost <= 0, onOrderForm: onForm.has(row.productId)
     };
   }).sort((a, b) => b.moneyTiedUp - a.moneyTiedUp);
   const stockValue = products.reduce((sum, p) => sum + p.moneyTiedUp, 0);
