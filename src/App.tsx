@@ -1,4 +1,5 @@
 import { CallRecordingsList } from "./components/CallRecordingsList";
+import { rememberWhatsAppCall } from "./lib/call-recorder";
 import OurStorePage from "./pages/OurStorePage";
 import { type Dispatch, type ReactNode, type SetStateAction, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mergeWaybillWeeks } from "./lib/waybill-expense-lines";
@@ -36991,6 +36992,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       showToast(`No valid WhatsApp number${raw ? ` (${raw})` : ""} for ${name}.`);
       return;
     }
+    // Android app: a WhatsApp call that follows is linked to this customer.
+    rememberWhatsAppCall(phone);
     // Remembered choice → skip the picker and open that app directly.
     if (waAppPref === "business" && businessUrl) { openWhatsAppUrl(businessUrl, name); return; }
     if (waAppPref === "normal") { openWhatsAppUrl(normalUrl, name); return; }
@@ -110238,7 +110241,7 @@ ${waybillLineItems(w).length > 1
 	                      className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg bg-[#1F8FE0] px-3 py-2 text-sm font-bold text-white hover:bg-[#1a7dc4]">
 	                      <Phone className="h-4 w-4" /> Call {cart.phone}
 	                    </a>
-	                    <a href={`https://wa.me/${String(cart.whatsapp || cart.phone).replace(/\D/g, "").replace(/^0/, "234")}`} target="_blank" rel="noreferrer" onClick={() => tapCartContact("whatsapp")}
+	                    <a href={`https://wa.me/${String(cart.whatsapp || cart.phone).replace(/\D/g, "").replace(/^0/, "234")}`} target="_blank" rel="noreferrer" onClick={() => { rememberWhatsAppCall(cart.whatsapp || cart.phone); tapCartContact("whatsapp"); }}
 	                      className="!min-h-0 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700">
 	                      <MessageCircle className="h-4 w-4" /> WhatsApp
 	                    </a>

@@ -1,4 +1,4 @@
 <resources>
     <string name="call_recorder_label">Protohub call recording</string>
-    <string name="call_recorder_description">Protohub records your work phone calls so managers can check them. Recordings stay on this phone during the test. Switch this off any time to stop recording.</string>
+    <string name="call_recorder_description">Protohub records your work phone calls and WhatsApp calls. Calls with customers are added to their order in Protohub; other calls stay on this phone. To find the customer\'s number on a WhatsApp call, Protohub reads the WhatsApp call screen only. Switch this off any time to stop recording.</string>
 </resources>

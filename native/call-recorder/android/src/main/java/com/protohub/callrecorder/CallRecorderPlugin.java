@@ -61,6 +61,9 @@ public class CallRecorderPlugin extends Plugin {
         r.put("sources", new JSArray(Arrays.asList(RecorderStore.SOURCE_NAMES)));
         r.put("device", Build.MANUFACTURER + " " + Build.MODEL);
         r.put("androidVersion", Build.VERSION.RELEASE);
+        // WhatsApp calls recorded on this phone so far: with sound, and silent.
+        r.put("whatsAppOk", RecorderStore.whatsAppOk(getContext()));
+        r.put("whatsAppSilent", RecorderStore.whatsAppSilent(getContext()));
         return r;
     }
 
@@ -152,6 +155,8 @@ public class CallRecorderPlugin extends Plugin {
                 o.put("phone", info.getString("phone", ""));
                 o.put("direction", info.getString("direction", ""));
             }
+            o.put("app", f.getName().startsWith("wa_") ? "whatsapp" : "phone");
+            o.put("silent", RecorderStore.isSilent(getContext(), f.getName()));
             String up = RecorderStore.uploadInfo(getContext(), f.getName());
             if (up != null) {
                 try { o.put("upload", new JSObject(up)); } catch (Exception ignored) {}
@@ -180,13 +185,26 @@ public class CallRecorderPlugin extends Plugin {
         call.resolve();
     }
 
-    /** When the call started: from the file name call_yyyyMMdd_HHmmss_..., else the file time. */
+    /** Protohub hands over the customer's number when the rep opens WhatsApp from an order or cart. */
+    @PluginMethod
+    public void setPendingCall(PluginCall call) {
+        String phone = call.getString("phone", "");
+        if (phone == null || phone.replaceAll("[^0-9]", "").length() < 7) {
+            call.reject("No phone number");
+            return;
+        }
+        RecorderStore.setPendingPhone(getContext(), phone);
+        call.resolve();
+    }
+
+    /** When the call started: from the file name call_/wa_yyyyMMdd_HHmmss_..., else the file time. */
     private static long startedAt(File f) {
         String n = f.getName();
         try {
-            if (n.startsWith("call_") && n.length() >= 20) {
+            int from = n.startsWith("call_") ? 5 : n.startsWith("wa_") ? 3 : -1;
+            if (from > 0 && n.length() >= from + 15) {
                 java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.UK);
-                java.util.Date d = fmt.parse(n.substring(5, 20));
+                java.util.Date d = fmt.parse(n.substring(from, from + 15));
                 if (d != null) return d.getTime();
             }
         } catch (Exception ignored) {}
@@ -201,6 +219,12 @@ public class CallRecorderPlugin extends Plugin {
         String saved = RecorderStore.callInfo(getContext(), f.getName());
         if (saved != null) {
             try { return new JSObject(saved); } catch (Exception ignored) {}
+        }
+        // WhatsApp calls are not in call history; the recorder writes their number itself.
+        if (f.getName().startsWith("wa_")) {
+            JSObject none = new JSObject();
+            none.put("phone", "");
+            return none;
         }
         if (!granted("callLog")) return null;
         String[] cols = {android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE, android.provider.CallLog.Calls.DURATION};
