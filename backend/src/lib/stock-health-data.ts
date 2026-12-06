@@ -56,8 +56,14 @@ export async function loadStockHealth(args: { orgId: string; branchId: string; m
   const split = profitSplit(cash.profit, extraBought);
 
   // 3. Months held per product (worked out first: capital needs the stock value).
-  const products = plan.rows.map((row) => {
-    const held = row.alreadyHave;
+  // Held = what agents hold in their hubs + waybills on the way to them (Bright,
+  // 6 Dec 2026: "just agent hold" + "and on the way"). The warehouse and supplier
+  // buys are left out here; the Buy Plan keeps counting them so it never says to
+  // buy stock already owned.
+  const agentHeld = (row: (typeof plan.rows)[number]) =>
+    Math.max(0, Math.round(row.inHubs + Math.max(0, row.onTheWay - row.onTheWayFromSupplier)));
+  const products = plan.rows.filter((row) => agentHeld(row) > 0 || row.soldPerMonth > 0).map((row) => {
+    const held = agentHeld(row);
     const health = healthStatus({ held, soldPerMonth: row.soldPerMonth, monthsToCover, overstockMonths });
     const extra = extraStockValue({ held, soldPerMonth: row.soldPerMonth, overstockMonths, unitCost: row.unitCost });
     return {

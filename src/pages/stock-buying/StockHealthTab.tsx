@@ -122,7 +122,7 @@ export function StockHealthTab() {
         </p>
         {p.extraStockNow > 0 && (
           <p className="mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800">
-            Right now <b>{money(p.extraStockNow)}</b> of stock is more than {over} months of sales. That is money that could be cash.
+            Right now <b>{money(p.extraStockNow)}</b> of stock with agents (and on the way) is more than {over} months of sales. That is money that could be cash.
           </p>
         )}
       </Section>
@@ -154,7 +154,7 @@ export function StockHealthTab() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="min-w-[130px] flex-1 rounded-xl bg-gray-50 p-3">
-                <p className="flex items-center gap-1.5 text-sm text-gray-600"><Box className="h-4 w-4" /> Stock at cost</p>
+                <p className="flex items-center gap-1.5 text-sm text-gray-600"><Box className="h-4 w-4" /> Agent stock at cost</p>
                 <p className="mt-1 text-xl font-bold text-gray-900">{millions(c.stockValue)}</p>
               </div>
               <span className="text-xl font-bold text-gray-400">+</span>
@@ -180,7 +180,7 @@ export function StockHealthTab() {
               </p>
             )}
             <p className="mt-3 text-xs text-gray-500">
-              Stock at cost = warehouse + agent hubs + on the way, at each product's cost. With agents = cash collected by agents and not yet handed over.
+              Agent stock at cost = pieces agents hold in their hubs + waybills on the way to them, at each product's cost. The warehouse is not counted. With agents = cash collected by agents and not yet handed over.
               {!c.fundStarted && " Start the Stock Fund to add its balance here."}
             </p>
           </div>
@@ -192,7 +192,7 @@ export function StockHealthTab() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-700">
               <tr>
-                <th className="px-3 py-3">Product</th><th className="px-3 py-3">Pieces held</th><th className="px-3 py-3">Sells per month</th>
+                <th className="px-3 py-3">Product</th><th className="px-3 py-3">With agents + on the way</th><th className="px-3 py-3">Sells per month</th>
                 <th className="px-3 py-3"><span className="inline-flex items-center gap-1">Months held <Info className="h-3.5 w-3.5" aria-label="Pieces held ÷ pieces sold per month" /></span></th>
                 <th className="px-3 py-3">Money tied up</th><th className="px-3 py-3">Status</th>
               </tr>
