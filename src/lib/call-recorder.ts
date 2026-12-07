@@ -95,3 +95,18 @@ export function autostartDone(): boolean {
 export function setAutostartDone(done: boolean) {
   try { if (done) localStorage.setItem(AUTOSTART_KEY, "1"); else localStorage.removeItem(AUTOSTART_KEY); } catch { /* private mode */ }
 }
+
+/** Phone makers, for "your Tecno" style copy and their auto-start steps. */
+export const BRAND_NAMES: Record<string, string> = {
+  tecno: "Tecno", infinix: "Infinix", itel: "itel", xiaomi: "Xiaomi", redmi: "Redmi", poco: "Poco", oppo: "Oppo", realme: "Realme",
+  vivo: "Vivo", huawei: "Huawei", honor: "Honor", samsung: "Samsung", oneplus: "OnePlus", asus: "Asus"
+};
+export const AUTOSTART_HOW: Record<string, string> = {
+  tecno: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  infinix: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  itel: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  xiaomi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  redmi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  poco: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  samsung: "Under Background usage limits, make sure Protohub is not in \"Sleeping apps\" or \"Deep sleeping apps\".",
+};

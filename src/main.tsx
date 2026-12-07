@@ -7,6 +7,7 @@ import { ensureServiceWorkerRegistration } from "./lib/push-client";
 import { AppUpdateWatcher } from "./components/AppUpdateWatcher";
 import { NativeAppUpdatePrompt } from "./components/NativeAppUpdatePrompt";
 import { startCallUploader } from "./lib/call-uploader";
+import { CallSetupGate } from "./components/CallSetupGate";
 import { RouteFallback } from "./components/RouteFallback";
 import "./styles.css";
 
@@ -271,6 +272,7 @@ function Root() {
     <Suspense fallback={<RouteFallback message="Loading workspace…" />}>
       <AppUpdateWatcher />
       <AdminApp onLogout={handleLogout} />
+      <CallSetupGate />
     </Suspense>
   );
 }
