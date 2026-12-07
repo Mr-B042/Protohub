@@ -143,6 +143,8 @@ type Props = {
   performanceLoading: boolean;
   performanceError: string;
   bonus: SalesCloserBonus | null;
+  /** My Bonuses (Bright, 7 Dec 2026): the new bonus view, shown above the existing one. */
+  myBonusesTop?: ReactNode;
   bonusLoading: boolean;
   bonusError: string;
   canManageBonus: boolean;
@@ -1383,7 +1385,7 @@ function MyBonusesSection({
   );
 }
 
-export function SalesCloserWorkspacePage({ section, products, assignees, currentUserId, saving, error, onSaveLead, onCancelAddLead, onAction, leads, leadsLoading, leadsError, onUpdateLeadStatus, onOpenOrder, onConvertLead, overview, overviewLoading, overviewError, followUps, followUpsLoading, followUpsError, orders, ordersLoading, ordersError, performance, performanceLoading, performanceError, bonus, bonusLoading, bonusError, canManageBonus, bonusActionPending, onSaveBonus, onMarkBonusPaid }: Props) {
+export function SalesCloserWorkspacePage({ section, products, assignees, currentUserId, saving, error, onSaveLead, onCancelAddLead, onAction, leads, leadsLoading, leadsError, onUpdateLeadStatus, onOpenOrder, onConvertLead, overview, overviewLoading, overviewError, followUps, followUpsLoading, followUpsError, orders, ordersLoading, ordersError, performance, performanceLoading, performanceError, bonus, bonusLoading, bonusError, canManageBonus, bonusActionPending, onSaveBonus, onMarkBonusPaid, myBonusesTop }: Props) {
   const [draft, setDraft] = useState<SalesLeadDraft>(() => defaultDraft(currentUserId));
   const [formError, setFormError] = useState("");
   const [showProductPicker, setShowProductPicker] = useState(false);
@@ -1504,6 +1506,7 @@ export function SalesCloserWorkspacePage({ section, products, assignees, current
   }
 
   if (section === "my-bonuses") {
+    if (myBonusesTop) return <div className="space-y-6">{myBonusesTop}<MyBonusesSection data={bonus} loading={bonusLoading} error={bonusError} canManage={canManageBonus} actionPending={bonusActionPending} onSave={onSaveBonus} onMarkPaid={onMarkBonusPaid} /></div>;
     return <MyBonusesSection data={bonus} loading={bonusLoading} error={bonusError} canManage={canManageBonus} actionPending={bonusActionPending} onSave={onSaveBonus} onMarkPaid={onMarkBonusPaid} />;
   }
 

@@ -57,6 +57,8 @@ export const navItems = [
   // This row is what makes My Targets & Incentives reachable as its own page.
   { label: "My Targets & Incentives", icon: Target },
   { label: "Team Challenges", icon: Trophy },
+  // My Bonuses (7 Dec 2026): every role that earns a bonus sees how it is going.
+  { label: "My Bonuses", icon: HandCoins },
   { label: "Products & Stock", icon: Package },
   { label: "Manager Dashboard", icon: LayoutPanelTop },
   { label: "Orders", icon: ShoppingBag },
@@ -82,6 +84,8 @@ export const navItems = [
   { label: "Personal Delivery Agents", icon: Bike },
   { label: "Waybill", icon: ArrowLeftRight },
   { label: "Payroll", icon: Banknote },
+  // Staff Bonuses (7 Dec 2026): Owner - what every person earned, week by week.
+  { label: "Staff Bonuses", icon: BadgeDollarSign },
   { label: "Expenses", icon: CreditCard },
   { label: "Finance & Accounting", icon: WalletCards },
   { label: "Stock Buying", icon: PackagePlus },
