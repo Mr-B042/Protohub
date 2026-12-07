@@ -92,6 +92,11 @@
       "source": "/protohub.apk",
       "destination": "https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk",
       "permanent": false
+    },
+    {
+      "source": "/app",
+      "destination": "https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk",
+      "permanent": false
     }
   ]
 }
