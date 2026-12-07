@@ -44,6 +44,10 @@ function methodOf(name: string) {
   return name.startsWith("wa_") ? `WHATSAPP_${m[1]}` : m[1];
 }
 
+function withHeadset(method: string | undefined, headset: CallRecording["headset"]) {
+  return headset && method ? `${method}_HEADSET` : method;
+}
+
 async function sendOne(recorder: Recorder, rec: CallRecording, device: string, target?: { orderId?: string; cartId?: string }): Promise<"uploaded" | "kept"> {
   const phone = rec.phone ?? "";
   if (!phone && !target) {
@@ -61,7 +65,8 @@ async function sendOne(recorder: Recorder, rec: CallRecording, device: string, t
     startedAt: new Date(rec.startedAt ?? rec.savedAt).toISOString(),
     seconds: Math.max(0, Math.round(pf?.seconds || rec.seconds)),
     bytes: Math.max(1, pf?.bytes || rec.bytes),
-    method: pf ? "PHONE_RECORDER" : methodOf(rec.name),
+    // "_HEADSET" marks a call made on a headset (app 1.7), so leaders know why it may be quiet.
+    method: withHeadset(pf ? "PHONE_RECORDER" : methodOf(rec.name), rec.headset),
     ...(pf?.mimeType ? { mimeType: pf.mimeType } : {}),
     device
   });

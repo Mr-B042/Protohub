@@ -45,6 +45,8 @@ export type CallRecording = {
   app?: "phone" | "whatsapp";
   /** Never got loud: the phone blocked the microphone. Not sent to Protohub. */
   silent?: boolean;
+  /** App 1.7+: the call went through a headset; Protohub's own recording hears only the rep. */
+  headset?: "bluetooth" | "wired";
   /** App 1.6+: the phone's own recording of the same call; sent instead of ours. */
   phoneFile?: PhoneFile;
   /** What Protohub did with it. */

@@ -90,6 +90,7 @@ cp android/app/build/outputs/apk/debug/app-debug.apk public/protohub.apk
 | 5 (1.4) | 7 Dec 2026 | Call recorder: WhatsApp / WhatsApp Business calls (accessibility events from those two packages only, canRetrieveWindowContent to read the number on the call screen, MODE_IN_COMMUNICATION), silence check (getMaxAmplitude), `setPendingCall` |
 | 6 (1.5) | 7 Dec 2026 | Call recorder: REQUEST_IGNORE_BATTERY_OPTIMIZATIONS + `askBatteryExemption`, `openAutoStart` (maker auto-start screens via <queries> packages, falls back to app info), status gains batteryOk/brand/appVersion; the web app checks in every 5 min (`/api/call-recordings/checkin`) |
 | 7 (1.6) | 7 Dec 2026 | Call recorder: READ_MEDIA_AUDIO (+ READ_EXTERNAL_STORAGE ≤ Android 12) asked as "music and audio"; finds the phone's OWN call recording of each call in MediaStore (folder/name says call, not WhatsApp/Telegram; saved within the call window; similar length; browser-playable type) and `listRecordings` returns it as `phoneFile`; `readRecording({phoneFile:true})`, `listPhoneRecordings`, `openCallSettings` (TelecomManager.ACTION_SHOW_CALL_SETTINGS) |
+| 8 (1.7) | 7 Dec 2026 | Call recorder: notices a call on a Bluetooth (SCO / BLE) or wired/USB headset (AudioManager.getCommunicationDevice on Android 12+, isBluetoothScoOn / isWiredHeadsetOn before; no permission), logs it and returns `headset` on the recording; the upload's method gets `_HEADSET` |
 
 ## Cutting a Play Store release (in Android Studio)
 

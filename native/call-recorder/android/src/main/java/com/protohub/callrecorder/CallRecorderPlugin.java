@@ -420,6 +420,8 @@ public class CallRecorderPlugin extends Plugin {
             }
             o.put("app", f.getName().startsWith("wa_") ? "whatsapp" : "phone");
             o.put("silent", RecorderStore.isSilent(getContext(), f.getName()));
+            String hs = RecorderStore.headset(getContext(), f.getName());
+            if (hs != null) o.put("headset", hs);
             // App 1.6: the phone's own recording of this call (both voices), when it saved one.
             // Only looked for until Protohub has dealt with the call.
             if (RecorderStore.uploadInfo(getContext(), f.getName()) == null || RecorderStore.phoneFile(getContext(), f.getName()) != null) {
