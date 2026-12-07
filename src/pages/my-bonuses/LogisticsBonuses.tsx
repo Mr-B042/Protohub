@@ -12,6 +12,8 @@ import { Empty, LoadState, PageHead, Panel, PeriodPills, StatusPill, card, td, t
 type Props = {
   money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   weekText: string; thisWeek: string;
   /** The weeks the period covers (Sunday dates). */
   periodWeeks: string[];
@@ -57,7 +59,7 @@ export default function LogisticsBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Logistics</>} sub="Your weekly bonus, what came off and why." />
-      <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !data} error={p.error} onRetry={p.onRetry} />
       {data && !data.started ? <Empty>The logistics bonus starts on {dayText(data.startsOn)}. Your weeks show here from then.</Empty> : null}
 

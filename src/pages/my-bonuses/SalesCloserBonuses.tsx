@@ -12,6 +12,8 @@ import { Empty, LoadState, PageHead, Panel, PeriodPills, StatusPill, StepLadder,
 type Props = {
   money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   data: SalesCloserBonus | null;
   /** Lagos month, YYYY-MM. */
   currentMonth: string;
@@ -42,7 +44,7 @@ export default function SalesCloserBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Sales Closer</>} sub="Your monthly bonus from each part of your work." />
-      <PeriodPills options={["this_month", "last_month", "last_3_months", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_month", "last_month", "last_3_months", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !data} error={p.error} onRetry={p.onRetry} />
 
       {data ? (

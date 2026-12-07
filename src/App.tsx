@@ -26913,6 +26913,28 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // exact report the rep sends and the manager approves.
   const [myBonusPeriod, setMyBonusPeriod] = useState<MyBonusPeriod>("this_week");
   const [myBonusCustom, setMyBonusCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  // The app's standard date bar on My Bonuses / Staff Bonuses (Bright, 7 Dec
+  // 2026): presets, "Pick a date range" and the arrows. It drives the bonus
+  // period above: named weeks/months map straight across, anything else
+  // (Today, Yesterday, This Year, a picked range, an arrow step) becomes the
+  // exact dates, which each page reads as the weeks or months they touch.
+  const [myBonusBarPeriod, setMyBonusBarPeriod] = useState<Period>("This Week");
+  const [myBonusBarRange, setMyBonusBarRange] = useState<DateRange>({ start: "", end: "" });
+  const [myBonusBarNavStart, setMyBonusBarNavStart] = useState("");
+  const [myBonusBarNavSpan, setMyBonusBarNavSpan] = useState<NavSpan>("1W");
+  const [showMyBonusBarRange, setShowMyBonusBarRange] = useState(false);
+  useEffect(() => {
+    const named: Partial<Record<Period, MyBonusPeriod>> = { "This Week": "this_week", "Last Week": "last_week", "This Month": "this_month", "Last Month": "last_month" };
+    const key = named[myBonusBarPeriod];
+    const range = explicitPeriodRange(myBonusBarPeriod, myBonusBarRange);
+    // Sales Closer bonuses are monthly: the month the period ends in ("" = this month).
+    const endMonth = (range.end || lagosDateKeyNow()).slice(0, 7);
+    setSalesCloserBonusMonth(endMonth === lagosDateKeyNow().slice(0, 7) ? "" : `${endMonth}-01`);
+    if (key) { setMyBonusPeriod(key); return; }
+    if (!range.start || !range.end) return;
+    setMyBonusCustom({ from: range.start, to: range.end });
+    setMyBonusPeriod("custom");
+  }, [myBonusBarPeriod, myBonusBarRange.start, myBonusBarRange.end]);
   const [myTeamChallenge, setMyTeamChallenge] = useState<RepTeamChallenge>(null);
   useEffect(() => {
     const staff = activePage === "Staff Bonuses" && currentRole === "Owner";
@@ -33267,6 +33289,42 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // My Bonuses · Sales Rep (Bright, 7 Dec 2026). Each week is the rep's own
   // weekly report: the sent (frozen) one when there is one, otherwise the live
   // figures the Weekly Reports page shows. Never a second calculation.
+  const renderMyBonusDateBar = () => {
+    const label = myBonusBarPeriod === "Custom" && myBonusBarRange.start && myBonusBarRange.end ? `${myBonusBarRange.start} to ${myBonusBarRange.end}` : myBonusBarPeriod;
+    const pick = (item: Period) => { setMyBonusBarPeriod(item); setMyBonusBarRange({ start: "", end: "" }); setShowMyBonusBarRange(false); };
+    const apply = () => {
+      if (!myBonusBarRange.start || !myBonusBarRange.end) { showToast("Choose both a start date and an end date."); return; }
+      if (!isDateValue(myBonusBarRange.start) || !isDateValue(myBonusBarRange.end)) { showToast("Use YYYY-MM-DD for both dates."); return; }
+      if (myBonusBarRange.start > myBonusBarRange.end) { showToast("The start date must be on or before the end date."); return; }
+      setMyBonusBarPeriod("Custom");
+      setShowMyBonusBarRange(false);
+    };
+    return (
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+          <div className="grid grid-cols-4 sm:inline-flex items-center bg-gray-100 p-1 rounded-lg">
+            {periods.map((item) => (
+              <button key={item} type="button" className={`!min-h-0 px-2 py-2 sm:px-3 sm:py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors text-center leading-tight ${myBonusBarPeriod === item ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"}`} onClick={() => pick(item)}>{item}</button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-auto">
+            <button type="button" className="!min-h-0 w-full sm:w-auto inline-flex items-center gap-2 px-3 py-2.5 sm:py-1.5 text-sm font-medium border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50 transition-colors" onClick={() => setShowMyBonusBarRange((v) => !v)}>
+              <CalendarDays className="w-4 h-4" /> {myBonusBarPeriod === "Custom" ? "Edit date range" : "Pick a date range"}
+            </button>
+            {showMyBonusBarRange && renderDateRangeCalendar("my-bonuses-date-range-panel", myBonusBarRange, setMyBonusBarRange, apply, () => setShowMyBonusBarRange(false))}
+          </div>
+        </div>
+        {renderWeekNav(myBonusBarNavStart, setMyBonusBarNavStart, myBonusBarNavSpan, setMyBonusBarNavSpan, setMyBonusBarPeriod, setMyBonusBarRange, myBonusBarPeriod, myBonusBarRange)}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full overflow-x-hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-100 text-xs font-semibold text-[#1F8FE0]"><CalendarDays className="w-3 h-3" /> {label}</span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-100 border border-gray-200 text-xs font-semibold text-gray-600">{currency} · {selectedCurrency.label}</span>
+          </div>
+          <span className="text-xs text-gray-400"><span className="hidden sm:inline">· </span>All amounts in this currency</span>
+        </div>
+      </div>
+    );
+  };
   const myBonusCustomPicker = () => {
     const today = lagosDateKeyNow();
     return (
@@ -33327,7 +33385,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       <SalesRepBonuses
         name={me?.name ?? "You"} today={today} money={(value) => formatMoney(value)}
         period={myBonusPeriod} onPeriod={setMyBonusPeriod}
-        customPicker={myBonusCustomPicker()}
+        customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         tabs={headTabs} roleLabel={headTabs ? "Head of Sales" : undefined}
         weeks={weeks} before={before} history={history} challenges={challenges} team={myTeamChallenge}
         loading={loadingWeek} error={weeklyError} onRetry={weeklyRefresh}
@@ -33348,7 +33406,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return (
       <LogisticsBonuses
         money={(value) => formatMoney(value)}
-        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         weekText={range && windowWeekStart(range.to) === windowWeekStart(today) ? "This week" : range ? myBonusWeekLabel(windowWeekStart(range.to), windowShiftDay(windowWeekStart(range.to), 6)) : "This week"}
         thisWeek={windowWeekStart(today)}
         periodWeeks={myBonusWeeksFor(myBonusPeriod, today, myBonusCustom)}
@@ -33379,7 +33437,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return (
       <RecoveryBonuses
         money={(value) => formatMoney(value)}
-        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         periodText={myBonusPeriodText()}
         summary={myRecovery.summary} orders={orders} months={months}
         loading={myRoleBonusLoading} error={myRoleBonusError} onRetry={() => setMyRoleBonusReload((n) => n + 1)}
@@ -33414,6 +33472,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         <SalesCloserBonuses
           money={(value) => formatMoney(value)} currentMonth={today.slice(0, 7)}
           period={["this_month", "last_month", "last_3_months", "custom"].includes(myBonusPeriod) ? myBonusPeriod : "this_month"} onPeriod={pick}
+          dateBar={renderMyBonusDateBar()}
           customPicker={(
             <span className="inline-flex items-center gap-1.5 text-[12.5px]">
               <span>Month</span>
@@ -33439,7 +33498,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     setSpyAsUserId(user.id);
     setPreviewReadOnly(true);
     setMyBonusHeadTab(tab === "Head of Sales" ? "head" : "sales");
-    setMyBonusPeriod(tab === "Recovery" || tab === "Sales Closer" ? "this_month" : "this_week");
+    setMyBonusBarPeriod(tab === "Recovery" || tab === "Sales Closer" ? "This Month" : "This Week");
+    setMyBonusBarRange({ start: "", end: "" });
     const target: ActivePage = user.role === "Sales Closer" ? "Sales Closer Workspace" : "My Bonuses";
     if (user.role === "Sales Closer") setSalesCloserSection("my-bonuses");
     syncPageRoute(target, user.role);
@@ -33564,7 +33624,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       <StaffBonuses
         people={people} onOpenPerson={openPersonBonuses}
         money={(value) => formatMoney(value)}
-        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         weekText={weekStart === thisWeek ? "This week" : myBonusWeekLabel(weekStart, weekEnd)}
         branchName={activeBranch?.name ?? "This branch"}
         rows={rows} monthRows={monthRows} paidThisMonth={Math.round(paidThisMonth)} chart={chart}
@@ -33631,7 +33691,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return (
       <HeadOfSalesBonuses
         money={(value) => formatMoney(value)} tabs={tabs}
-        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         weekText={weekText} tiers={tiers} reached={reached}
         teamAov={review?.team ? Math.round(review.team.aov) : null}
         teamRate={review?.team ? Math.round(review.team.deliveryRate * 10) / 10 : null}
@@ -33745,7 +33805,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       <ManagerBonuses
         money={(value) => formatMoney(value)}
         period={myBonusPeriod} onPeriod={setMyBonusPeriod}
-        customPicker={myBonusCustomPicker()}
+        customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         detailWeekLabel={multi ? `week of ${new Date(`${detailWeek}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}` : ""}
         headline={{ total: periodWeekly + periodGrowth + challengeTotal, weekly: periodWeekly, growth: periodGrowth, challenges: challengeTotal, eligible: Boolean(detail?.evaluation?.profitGateMet) }}
         weekly={detail ? {

@@ -26,6 +26,8 @@ export type RecoveryMonth = { month: string; label: string; recovered: number; t
 type Props = {
   money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   periodText: string;
   summary: RecoverySummary | null;
   orders: RecoveryOrder[];
@@ -73,7 +75,7 @@ export default function RecoveryBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Recovery</>} sub="What you earn for each customer you bring back." />
-      <PeriodPills options={["this_week", "last_week", "this_month", "last_3_months", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "this_month", "last_3_months", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !r} error={p.error} onRetry={p.onRetry} />
 
       {r ? (
