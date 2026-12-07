@@ -327,7 +327,7 @@ async function finesForWeek(orgId: string, repIds: string[] | null, weekStart: s
   return (data ?? []).filter((row: any) => !held.has(String(row.id))).map((row: any) => ({
     id: row.id,
     repId: row.rep_id,
-    label: [row.type === LATE_SEND_FINE_TYPE ? "Late order send" : row.type === NO_FEE_CHARGE_TYPE ? "No delivery fee" : row.type, row.reason].filter(Boolean).join(" - ") + (row.remove_all_bonuses ? " (removes all bonuses at payroll)" : ""),
+    label: [row.type === LATE_SEND_FINE_TYPE ? "Late order send" : row.type === NO_FEE_CHARGE_TYPE ? "No delivery fee" : row.type === "call_recorder_off" ? "Call recorder off" : row.type, row.reason].filter(Boolean).join(" - ") + (row.remove_all_bonuses ? " (removes all bonuses at payroll)" : ""),
     amount: Number(row.amount ?? 0),
     date: String(row.created_at ?? "").slice(0, 10)
   }));

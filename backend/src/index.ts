@@ -108,6 +108,7 @@ import salesScriptingRoutes from "./routes/sales-scripting.js";
 import bugReportRoutes, { runIssueResponseAlerts } from "./routes/bug-reports.js";
 import callRecordingRoutes, { deleteOldCallRecordings } from "./routes/call-recordings.js";
 import { runCallRecorderAlerts } from "./lib/call-recorder-health.js";
+import { closeRecorderDays, recordRecorderSlot } from "./lib/call-recorder-fines.js";
 import { runWeeklyReportReminders } from "./lib/weekly-report-data.js";
 import { runHeadOfSalesDeliveryAlerts } from "./lib/hos-delivery-alerts.js";
 import recoveryRepKpiRoutes from "./routes/recovery-rep-kpi.js";
@@ -630,6 +631,12 @@ cron.schedule("*/15 * * * *", async () => {
     const sent = await runCallRecorderAlerts();
     if (sent > 0) logger.info("cron: call recorder alerts", { sent });
   } catch (e) { logger.error("cron: call recorder alerts crashed", { error: (e as Error).message }); }
+  // ₦500 call recorder fine (Bright, 7 Dec 2026): a slot every 15 min, days judged after 18:00.
+  try {
+    await recordRecorderSlot();
+    const charged = await closeRecorderDays();
+    if (charged > 0) logger.info("cron: call recorder fines", { charged });
+  } catch (e) { logger.error("cron: call recorder fines crashed", { error: (e as Error).message }); }
 });
 }
 

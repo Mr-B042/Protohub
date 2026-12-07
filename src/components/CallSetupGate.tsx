@@ -117,6 +117,7 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
           {me.phone
             ? me.phone.health === "quiet" ? "Open the Protohub app on your phone so your calls are sent." : `On your phone: ${me.phone.reasons.join(". ")}. Open the Protohub app to fix it.`
             : "Install the Protohub app on your Android phone and finish the call recording setup."}
+          {me.phone?.health !== "quiet" && " A work day like this is a ₦500 fine."}
         </span>
       </div>
     );
@@ -169,7 +170,7 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
             </ul>
           </>
         )}
-        <p className="mt-5 text-[11px] text-gray-500">Your manager turned on call recording for you. If a step will not work on this phone, ask your manager: they can pause recording for you while it is sorted out.</p>
+        <p className="mt-5 text-[11px] text-gray-500">Your manager turned on call recording for you. A work day with the recorder off for 1 hour or more is a ₦500 fine. If a step will not work on this phone, ask your manager: they can pause recording for you while it is sorted out.</p>
       </div>
     </div>
   );
