@@ -8,7 +8,7 @@ export const RECORDER_FINE_AMOUNT = 500;
 export const RECORDER_FINE_OFF_MINUTES = 60;
 export const SLOT_MINUTES = 15;
 /** Nothing is charged for days before this (Lagos). */
-export const RECORDER_FINE_FROM = "2026-12-08";
+export const RECORDER_FINE_FROM = "2026-12-07";
 
 const LAGOS_MS = 60 * 60_000;
 

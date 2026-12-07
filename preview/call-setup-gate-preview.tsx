@@ -19,7 +19,7 @@ const recorder: any = {
 };
 const me = async () => ({
   paused: false, leader: false, mustRecord: true,
-  phone: { health: "off", reasons: ["The recorder switch (Accessibility) is off"], checkedAt: new Date().toISOString(), device: "TECNO KI7" }
+  phone: params.get("nophone") === "1" ? null : { health: "off", reasons: ["The recorder switch (Accessibility) is off"], checkedAt: new Date().toISOString(), device: "TECNO KI7" }
 }) as any;
 
 createRoot(document.getElementById("root")!).render(
