@@ -135,7 +135,27 @@ const mapRow = (r: any) => ({
 // ── The phone: is recording paused for me? ──────────────────────────────────
 router.get("/me", async (req, res) => {
   try {
-    res.json({ paused: await pausedFor(req.user!.orgId, req.user!.id), leader: await isCallLeader(req) });
+    const orgId = req.user!.orgId;
+    const userId = req.user!.id;
+    const [paused, leader, me, phone] = await Promise.all([
+      pausedFor(orgId, userId),
+      isCallLeader(req),
+      supabase.from("users").select("role, extra_pages, active").eq("org_id", orgId).eq("id", userId).maybeSingle(),
+      supabase.from("call_recorder_phones").select("*").eq("org_id", orgId).eq("user_id", userId).maybeSingle()
+    ]);
+    if (me.error) throw me.error;
+    if (phone.error) throw phone.error;
+    // Must record: a caller the Owner turned Call Recording on for, not paused.
+    // Their Android app stays locked until every setup step is done.
+    const mustRecord = !paused && !req.user!.readOnly && me.data?.active !== false
+      && CALLER_ROLES.includes(me.data?.role ?? "")
+      && Array.isArray(me.data?.extra_pages) && me.data!.extra_pages.includes("Call Recording");
+    const p: any = phone.data;
+    const health = p ? phoneHealth({
+      recorderOn: p.recorder_on, switchedOn: p.switched_on, micOk: p.mic_ok, phoneOk: p.phone_ok, callLogOk: p.call_log_ok,
+      batteryOk: p.battery_ok, autostartDone: p.autostart_done, failed: p.failed, checkedAt: p.checked_at
+    }, paused, Date.now()) : null;
+    res.json({ paused, leader, mustRecord, phone: health ? { ...health, checkedAt: p.checked_at, device: p.device } : null });
   } catch (error) { sendError(res, error, "Could not check recording."); }
 });
 

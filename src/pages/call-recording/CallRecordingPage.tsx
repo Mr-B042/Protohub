@@ -3,7 +3,7 @@ import {
   Accessibility, AlertTriangle, BatteryCharging, Power, Search, ShoppingCart, UserSearch, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
-import { CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
+import { AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
 import { callRecordingsApi, usersApi, type CallCustomerOption, type MyCall } from "../../lib/api";
 import { sendToCustomer, syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
@@ -758,20 +758,6 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
 
 // Phones like Tecno, Infinix, itel and Xiaomi close apps in the background to
 // save battery, which switches the recorder off without anyone noticing.
-const BRAND_NAMES: Record<string, string> = {
-  tecno: "Tecno", infinix: "Infinix", itel: "itel", xiaomi: "Xiaomi", redmi: "Redmi", poco: "Poco", oppo: "Oppo", realme: "Realme",
-  vivo: "Vivo", huawei: "Huawei", honor: "Honor", samsung: "Samsung", oneplus: "OnePlus", asus: "Asus"
-};
-const AUTOSTART_HOW: Record<string, string> = {
-  tecno: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
-  infinix: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
-  itel: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
-  xiaomi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
-  redmi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
-  poco: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
-  samsung: "Under Background usage limits, make sure Protohub is not in \"Sleeping apps\" or \"Deep sleeping apps\".",
-};
-
 function KeepRunning({ status, busy, run }: {
   status: CallRecorderStatus | null;
   busy: string | null;

@@ -5349,7 +5349,12 @@ export type RecorderPhone = {
 export type CallCustomerOption = { kind: "order" | "cart"; id: string; customer: string; phone: string; whatsapp: string; product: string; status: string; createdAt: string };
 
 export const callRecordingsApi = {
-  me: () => get<{ paused: boolean; leader: boolean }>("/api/call-recordings/me"),
+  me: () => get<{
+    paused: boolean; leader: boolean;
+    /** The Owner turned Call Recording on for this rep: the Android app stays locked until setup is done. */
+    mustRecord?: boolean;
+    phone?: { health: "ok" | "off" | "quiet" | "at_risk" | "paused"; reasons: string[]; checkedAt: string; device: string } | null;
+  }>("/api/call-recordings/me"),
   /** Customers to put an unmatched call on (the rep's own; leaders see all). */
   customerSearch: (q: string) => get<{ results: CallCustomerOption[] }>(`/api/call-recordings/customer-search?${new URLSearchParams({ q }).toString()}`),
   startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; device?: string; orderId?: string; cartId?: string }) =>
