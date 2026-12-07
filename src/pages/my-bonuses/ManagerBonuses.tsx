@@ -23,6 +23,8 @@ export type MgrChallenge = {
 type Props = {
   money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   /** Set when the period covers several weeks: the detail shows this week. */
   detailWeekLabel: string;
   headline: { total: number; weekly: number; growth: number; challenges: number; eligible: boolean };
@@ -49,7 +51,7 @@ export default function ManagerBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Manager</>} sub="My weekly, growth and monthly challenge bonuses" />
-      <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !w} error={p.error} onRetry={p.onRetry} />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">

@@ -200,6 +200,12 @@ export function weeksFor(period: PeriodKey, today: string, custom?: { from: stri
   if (period === "last_week") return [addDays(thisWeek, -7)];
   if (period === "last_4") return [addDays(thisWeek, -21), addDays(thisWeek, -14), addDays(thisWeek, -7), thisWeek];
   if (period === "this_month") return span(`${today.slice(0, 7)}-01`, today);
+  if (period === "last_month" || period === "last_3_months") {
+    const first = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
+    first.setUTCMonth(first.getUTCMonth() - (period === "last_month" ? 1 : 2));
+    const end = period === "last_month" ? addDays(`${today.slice(0, 7)}-01`, -1) : today;
+    return span(first.toISOString().slice(0, 10), end);
+  }
   if (period === "custom" && custom?.from && custom?.to) return span(custom.from, custom.to > today ? today : custom.to);
   return [thisWeek];
 }

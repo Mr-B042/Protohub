@@ -37,6 +37,8 @@ export type RepTeamChallenge = {
 type Props = {
   name: string; today: string; money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   /** The weeks of the chosen period, oldest first. */
   weeks: RepWeek[];
   /** The week before the period, for "vs last week". */
@@ -115,7 +117,7 @@ export default function SalesRepBonuses(p: Props) {
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> {p.roleLabel ?? "Sales Rep"}</>} sub="Your weekly and monthly earnings from orders, upsells, cross-sells and delivery." />
       {p.tabs}
-      <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !snaps.length} error={p.error} onRetry={p.onRetry} />
 
       {/* Row 1: headline cards */}

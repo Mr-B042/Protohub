@@ -17,6 +17,8 @@ type Props = {
   money: (value: number) => string;
   tabs: ReactNode;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   weekText: string;
   tiers: HosTier[];
   /** Index of the level reached this week (-1 = none yet). */
@@ -70,7 +72,7 @@ export default function HeadOfSalesBonuses(p: Props) {
     <div className="space-y-4">
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Head of Sales</>} sub="Your team bonus: the level your team reached and what each rep added." />
       {p.tabs}
-      <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading} error={p.error} onRetry={p.onRetry} />
 
       <section className={`${card} p-4`}>

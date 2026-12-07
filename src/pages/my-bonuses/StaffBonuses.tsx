@@ -23,6 +23,8 @@ export type StaffChartWeek = { weekStart: string; salesReps: number; headOfSales
 type Props = {
   money: (value: number) => string;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
+  /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
+  dateBar?: ReactNode;
   weekText: string; branchName: string;
   rows: StaffRow[];
   people: StaffPerson[];
@@ -57,7 +59,7 @@ export default function StaffBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title="Staff Bonuses" sub="What every person earned, week by week" />
-      <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />
+      {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <div className="flex flex-wrap items-center gap-4 text-[13px] text-gray-600">
         <label className="inline-flex items-center gap-2">Role:
           <select className={select} value={role} onChange={(e) => setRole(e.target.value as typeof role)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
