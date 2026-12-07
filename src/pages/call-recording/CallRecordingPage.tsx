@@ -785,7 +785,7 @@ function KeepRunning({ status, busy, run }: {
           {status.batteryOk ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
           ) : oldApp ? (
-            <a href="/protohub.apk" className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm">Update</a>
+            <a href="https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk" target="_blank" rel="noopener noreferrer" className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm">Update</a>
           ) : (
             <button type="button" disabled={busy !== null} onClick={() => run("battery", () => CallRecorder.askBatteryExemption(), "Could not open battery settings")}
               className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Allow</button>
