@@ -1953,6 +1953,8 @@ type WeeklyAccountingRemittanceTransaction = {
   previousAmountRemitted: number;
   runningAmountRemitted: number;
   receivedAt: string;
+  /** When the entry was typed into Protohub (from 7 Dec 2026; older entries: null). receivedAt is only the day, saved at 12:00. */
+  loggedAt?: string | null;
   loggedByName?: string | null;
   reason?: string | null;
   productId?: string | null;
@@ -7887,6 +7889,7 @@ const normalizeWeeklyAccountingRemittanceTransaction = (value: any): WeeklyAccou
     previousAmountRemitted: Number(row.previousAmountRemitted ?? 0),
     runningAmountRemitted: Number(row.runningAmountRemitted ?? 0),
     receivedAt: row.receivedAt ?? "",
+    loggedAt: row.loggedAt ?? null,
     loggedByName: row.loggedByName ?? null,
     reason: row.reason ?? null,
     productId: row.productId ?? null,
@@ -23767,7 +23770,21 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const rows = receiptHistoryTarget.orderId
       ? (financeRemittanceReceiptsByOrderId.get(receiptHistoryTarget.orderId) ?? [])
       : (receiptHistoryTarget.partnerKey ? (financeRemittanceReceiptsByPartnerKey.get(receiptHistoryTarget.partnerKey) ?? []) : []);
-    return [...rows].sort((a, b) => (b.receivedAt || "").localeCompare(a.receivedAt || ""));
+    // Newest first: by the received day, then by when it was typed in (real time).
+    return [...rows].sort((a, b) => (b.receivedAt || "").slice(0, 10).localeCompare((a.receivedAt || "").slice(0, 10))
+      || (b.loggedAt || b.receivedAt || "").localeCompare(a.loggedAt || a.receivedAt || ""));
+  })();
+  // The partner's (or order's) running total after each entry, oldest to newest:
+  // "Agent total ₦8,100,000 → ₦8,134,500" shows exactly where a figure changed.
+  const receiptRunningTotals = (() => {
+    const totals = new Map<string, { before: number; after: number }>();
+    let sum = 0;
+    for (const row of [...receiptHistoryAllRows].reverse()) {
+      const before = sum;
+      sum += row.deltaAmount;
+      totals.set(row.id, { before, after: sum });
+    }
+    return totals;
   })();
   // The summary strip always describes the whole history; only the timeline
   // below it responds to the filter, so switching to "Reversals" cannot make
@@ -23787,10 +23804,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   };
   const exportReceiptHistoryCsv = () => {
     if (!receiptHistoryTarget || receiptHistoryRows.length === 0) return;
-    const header = ["Date", "Time", "Order", "Direction", "Amount", "Balance before", "Balance after", "Expected", "Logged by", "Reason", "Customer", "Product", "Package"];
+    const header = ["Received day", "Logged at", "Order", "Direction", "Amount", "Order paid before", "Order paid after", "Expected", "Logged by", "Reason", "Customer", "Product", "Package"];
     const rows = receiptHistoryRows.map((row) => [
       formatDateOnly(row.receivedAt),
-      formatTimeOnly(row.receivedAt),
+      row.loggedAt ? `${formatDateOnly(row.loggedAt)} ${formatTimeOnly(row.loggedAt)}` : "Not saved (before 7 Dec 2026)",
       row.orderId,
       row.deltaAmount < 0 ? "Reversal" : "Received",
       row.deltaAmount,
@@ -113995,7 +114012,13 @@ ${waybillLineItems(w).length > 1
                                         </span>
                                         <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-gray-500 dark:text-slate-400">
                                           <Clock className="h-3 w-3 shrink-0" />
-                                          <span className="tabular-nums">{formatTimeOnly(row.receivedAt)}</span>
+                                          {row.loggedAt ? (
+                                            <span className="tabular-nums" title={`Typed in ${formatDateOnly(row.loggedAt)} ${formatTimeOnly(row.loggedAt)}`}>
+                                              Logged {formatTimeOnly(row.loggedAt)}{(row.loggedAt || "").slice(0, 10) !== (row.receivedAt || "").slice(0, 10) ? ` on ${formatDayMonth(row.loggedAt)}` : ""}
+                                            </span>
+                                          ) : (
+                                            <span className="italic text-gray-400 dark:text-slate-500" title="Entries before 7 Dec 2026 kept only the day, not the time">Time not saved</span>
+                                          )}
                                           {!singleOrder && row.orderId && (
                                             <><span className="text-gray-300 dark:text-slate-600">·</span><span className="font-semibold text-gray-800 dark:text-slate-200">Order {row.orderId}</span></>
                                           )}
@@ -114018,10 +114041,13 @@ ${waybillLineItems(w).length > 1
                                       </span>
                                       <span className="flex shrink-0 items-center gap-1.5 pt-0.5">
                                         <span className="text-right">
-                                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">Balance</span>
+                                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">{singleOrder ? "Order paid" : "Running total"}</span>
                                           <span className="mt-0.5 block whitespace-nowrap font-mono text-xs tabular-nums text-gray-400 dark:text-slate-500">
-                                            {formatMoney(row.previousAmountRemitted)} → <strong className="font-semibold text-gray-800 dark:text-slate-200">{formatMoney(row.runningAmountRemitted)}</strong>
+                                            {formatMoney(receiptRunningTotals.get(row.id)?.before ?? 0)} → <strong className="font-semibold text-gray-800 dark:text-slate-200">{formatMoney(receiptRunningTotals.get(row.id)?.after ?? 0)}</strong>
                                           </span>
+                                          {!singleOrder && (
+                                            <span className="mt-0.5 block whitespace-nowrap text-[10px] text-gray-400 dark:text-slate-500">This order: {formatMoney(row.previousAmountRemitted)} → {formatMoney(row.runningAmountRemitted)}</span>
+                                          )}
                                         </span>
                                         <ChevronRight className={`h-4 w-4 shrink-0 text-gray-300 transition-transform dark:text-slate-600 ${expanded ? "rotate-90" : ""}`} />
                                       </span>
@@ -114037,7 +114063,9 @@ ${waybillLineItems(w).length > 1
                                           { label: "Logistics", value: row.logisticsCost ? formatMoney(row.logisticsCost) : "-" },
                                           { label: "Expected", value: row.currentExpectedRemittance ? formatMoney(row.currentExpectedRemittance) : "-" },
                                           { label: "Outstanding", value: formatMoney(row.currentOutstanding ?? 0) },
-                                          { label: "Delivered", value: row.orderDeliveredDate ? formatDateOnly(row.orderDeliveredDate) : "-" }
+                                          { label: "Delivered", value: row.orderDeliveredDate ? formatDateOnly(row.orderDeliveredDate) : "-" },
+                                          { label: "Cash received (day)", value: row.receivedAt ? formatDateOnly(row.receivedAt) : "-" },
+                                          { label: "Typed into Protohub", value: row.loggedAt ? `${formatDateOnly(row.loggedAt)} ${formatTimeOnly(row.loggedAt)}` : "Not saved (before 7 Dec 2026)" }
                                         ].map((cell) => (
                                           <div key={cell.label}>
                                             <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">{cell.label}</span>
