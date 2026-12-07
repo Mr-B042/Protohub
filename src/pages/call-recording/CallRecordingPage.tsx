@@ -4,9 +4,10 @@ import {
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
 import { CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
-import { callRecordingsApi, usersApi, type CallCustomerOption } from "../../lib/api";
+import { callRecordingsApi, usersApi, type CallCustomerOption, type MyCall } from "../../lib/api";
 import { sendToCustomer, syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
+import { MyCallsCard } from "../../components/MyCallsCard";
 
 // Call Recording (Bright, 6 Dec 2026). The Android app records a rep's calls.
 // A call with a customer (the number is on an order or cart) is sent to
@@ -163,6 +164,9 @@ type Account = {
   /** A call that matched nobody: find the customer and put it on them. */
   customerSearch?: (q: string) => Promise<CallCustomerOption[]>;
   sendTo?: (rec: CallRecording, target: { orderId?: string; cartId?: string }) => Promise<unknown>;
+  /** My calls card; the emulator test account has none. */
+  mine?: () => Promise<{ calls: MyCall[] }>;
+  play?: (id: string) => Promise<{ url: string }>;
 };
 
 const REAL_ACCOUNT: Account = {
@@ -172,7 +176,9 @@ const REAL_ACCOUNT: Account = {
   pauses: async () => (await callRecordingsApi.pauses()).paused.map((p) => p.userId),
   setPaused: (userId, paused) => callRecordingsApi.setPaused(userId, paused),
   customerSearch: async (q) => (await callRecordingsApi.customerSearch(q)).results,
-  sendTo: (rec, target) => sendToCustomer(rec, target)
+  sendTo: (rec, target) => sendToCustomer(rec, target),
+  mine: () => callRecordingsApi.mine(),
+  play: (id) => callRecordingsApi.play(id)
 };
 
 const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
@@ -423,6 +429,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
       <div className="w-full space-y-5 p-4 sm:p-6">
         <PageHeader />
         <NotOnThisDevice oldApp={inAndroidApp()} />
+        {account.mine && account.play ? <MyCallsCard source={{ mine: account.mine, play: account.play }} /> : null}
       </div>
     );
   }
@@ -598,7 +605,9 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
+          {account.mine && account.play ? <MyCallsCard source={{ mine: account.mine, play: account.play }} /> : null}
+
           {/* ── Recordings ───────────────────────────── */}
           <Card>
             <CardHead icon={Headphones} title="Recordings" sub="Customer calls go to their order or cart. Other calls stay on this phone."

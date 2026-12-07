@@ -43,7 +43,11 @@ let marks: CallMark[] = [
   { id: "m2", atSeconds: 241, note: "Offered the 2-pack here. Use this line!", by: "Divine Manager", byId: "m2", at: ago(400) }
 ];
 const api: CallListeningApi = {
-  phones: async () => ({ phones }),
+  phones: async () => ({ phones, canGrant: true, notSetUp: [
+    { userId: "n1", name: "Emeka Obi", role: "Sales Rep", hasPage: false }, { userId: "n2", name: "Fatima Sani", role: "Recovery Rep", hasPage: false },
+    { userId: "n3", name: "Grace Udo", role: "Sales Rep", hasPage: true }
+  ] }),
+  enableReps: async (ids) => ({ ok: true, added: ids.length, told: ids.length }),
   marks: async (id) => ({ marks: id === "4" ? marks : [] }),
   addMark: async (_id, body) => { const m = { id: String(Math.random()), ...body, by: "Bright", byId: "me", at: new Date().toISOString() }; marks = [...marks, m]; return { mark: m }; },
   removeMark: async () => ({ ok: true }),

@@ -313,7 +313,7 @@ import type { RepWeek, RepChallenge, RepTeamChallenge } from "./pages/my-bonuses
 import type { MgrWeek, MgrChallenge } from "./pages/my-bonuses/ManagerBonuses";
 import type { HosTier, HosRep, HosWeek } from "./pages/my-bonuses/HeadOfSalesBonuses";
 import type { RecoverySummary, RecoveryOrder, RecoveryMonth } from "./pages/my-bonuses/RecoveryBonuses";
-import type { StaffRow, StaffMonthRow, StaffChartWeek } from "./pages/my-bonuses/StaffBonuses";
+import type { StaffRow, StaffMonthRow, StaffChartWeek, StaffPerson, StaffTab } from "./pages/my-bonuses/StaffBonuses";
 import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
@@ -3241,6 +3241,8 @@ const dashboardHashForRolePage = (page: ActivePage, role: EditableUserRole): str
 };
 
 const SPY_AS_STORAGE_KEY = "protohub.viewAsUserId";
+/** Where "Exit view as" goes back to, when View as was started from a page (Staff Bonuses). */
+const SPY_RETURN_PAGE_KEY = "protohub.viewAsReturnPage";
 const PREVIEW_ROLE_STORAGE_KEY = "protohub.previewRole";
 
 // Help & Support is open to everyone (Bright, 9 Oct 2026), so it is added here
@@ -12059,7 +12061,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const exitSpy = () => {
     writePref(SPY_AS_STORAGE_KEY, "");
     setSpyAsUserId(null);
-    const target = defaultLandingByRole[realRole] ?? "Dashboard";
+    // Opened from Staff Bonuses (7 Dec 2026): come back there, not the landing page.
+    const back = readPref<string>(SPY_RETURN_PAGE_KEY, "", (raw) => raw.trim());
+    writePref(SPY_RETURN_PAGE_KEY, "");
+    const target: ActivePage = back === "Staff Bonuses" ? "Staff Bonuses" : (defaultLandingByRole[realRole] ?? "Dashboard");
     syncPageRoute(target, realRole);
     setActivePage(target);
     showToast("Exited view-as mode.");
@@ -26914,9 +26919,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (!staff && (activePage !== "My Bonuses" || !(weeklyIsRep || currentRole === "Manager" || currentRole === "Admin"))) return;
     const weeks = myBonusWeeksFor(myBonusPeriod, lagosDateKeyNow(), myBonusCustom).filter((week) => week >= FIRST_REPORT_WEEK);
     const target = weeks[weeks.length - 1];
-    if (target && target !== weeklyReportWeekStart) setWeeklyReportWeekStart(target);
+    // Always set: starting View as resets the week to the default in the same
+    // render, and that must not win over the period on screen.
+    if (target) setWeeklyReportWeekStart(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePage, weeklyIsRep, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to]);
+  }, [activePage, weeklyIsRep, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to, spyAsUserId]);
   // The manager's weeks (Bright, 7 Dec 2026): each week's own manager bonus
   // summary from the server, for "Your weeks" and the period totals.
   const [myMgrSummaries, setMyMgrSummaries] = useState<Record<string, ManagerBonusSummary>>({});
@@ -33422,6 +33429,24 @@ export function App({ onLogout }: { onLogout?: () => void }) {
 
   // Staff Bonuses (Owner, Bright's design, 7 Dec 2026). Each row is the same
   // figure the person's own page and the weekly report show.
+  // Owner: open one person's own My Bonuses page through View as (read-only
+  // by default), and come back to Staff Bonuses on exit (Bright, 7 Dec 2026).
+  const openPersonBonuses = (userId: string, tab: StaffTab) => {
+    const user = users.find((item) => item.id === userId) as ManagedUser | undefined;
+    if (!user || realRole !== "Owner") { showToast("Could not open this person's page: they are not on the staff list."); return; }
+    writePref(SPY_RETURN_PAGE_KEY, "Staff Bonuses");
+    writePref(SPY_AS_STORAGE_KEY, user.id);
+    setSpyAsUserId(user.id);
+    setPreviewReadOnly(true);
+    setMyBonusHeadTab(tab === "Head of Sales" ? "head" : "sales");
+    setMyBonusPeriod(tab === "Recovery" || tab === "Sales Closer" ? "this_month" : "this_week");
+    const target: ActivePage = user.role === "Sales Closer" ? "Sales Closer Workspace" : "My Bonuses";
+    if (user.role === "Sales Closer") setSalesCloserSection("my-bonuses");
+    syncPageRoute(target, user.role);
+    setActivePage(target);
+    window.scrollTo({ top: 0 });
+    showToast(`Viewing ${user.name}'s bonuses (view only).`);
+  };
   const renderStaffBonusesPage = () => {
     const today = lagosDateKeyNow();
     const thisWeek = windowWeekStart(today);
@@ -33446,7 +33471,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           : st === "manager_approved" ? { status: "pending", statusLabel: "With you" } : { status: "approved" };
         const isHead = Boolean(users.find((user) => user.id === repId)?.isHeadOfSalesRep);
         rows.push({ key: `rep-${repId}`, name: nameOf(repId), role: "Sales Rep", roleLabel: isHead ? "Sales Rep · Head of Sales" : "Sales Rep", weekStart, weekEnd,
-          earned: Math.round(t.finalBonus + takenOff), takenOff, paid: Math.round(t.finalBonus), ...status, onView: openWeekly });
+          earned: Math.round(t.finalBonus + takenOff), takenOff, paid: Math.round(t.finalBonus), ...status, onView: () => openPersonBonuses(repId, "Sales Rep") });
       }
     }
     const review = weeklyHeadOfSales.review;
@@ -33457,7 +33482,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         : hs.key === "paid" ? { status: "paid" } : hs.key === "released" ? { status: "approved", statusLabel: "Released" } : hs.key === "withheld" ? { status: "withheld" }
         : hs.key === "none" ? { status: "not_sent", statusLabel: "No level" } : hs.key === "held" ? { status: "held", statusLabel: "On hold" } : weekStart >= thisWeek ? { status: "earning" } : { status: "pending", statusLabel: "You decide" };
       rows.push({ key: "hos", name: review.head.name, role: "Head of Sales", roleLabel: "Head of Sales bonus", weekStart, weekEnd,
-        earned: review.evaluation.amount, takenOff: hs?.key === "withheld" ? review.evaluation.amount : 0, paid: hs?.key === "withheld" ? 0 : amount, ...status, onView: openWeekly });
+        earned: review.evaluation.amount, takenOff: hs?.key === "withheld" ? review.evaluation.amount : 0, paid: hs?.key === "withheld" ? 0 : amount, ...status, onView: () => openPersonBonuses(review.head!.id, "Head of Sales") });
     }
     const managerPreview = withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weekStart ? weeklyManagerBonus : null));
     const frozenManager = week?.company?.managerBonusSnapshot as ManagerBonusPreview | null | undefined;
@@ -33468,7 +33493,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         : st === "submitted_to_owner" ? { status: "pending", statusLabel: "With you" } : st === "returned_to_manager" ? { status: "pending", statusLabel: "Returned" } : { status: "approved" };
       const managerUser = users.find((user) => user.role === "Manager" && user.active !== false) ?? users.find((user) => user.role === "Admin" && user.active !== false);
       rows.push({ key: "manager", name: managerUser?.name ?? "Manager", role: "Manager", roleLabel: managerUser ? `Manager (${managerUser.role})` : "Manager", weekStart, weekEnd,
-        earned: Math.round(manager.total), takenOff: 0, paid: Math.round(manager.total), ...status, onView: openWeekly });
+        earned: Math.round(manager.total), takenOff: 0, paid: Math.round(manager.total), ...status, onView: managerUser ? () => openPersonBonuses(managerUser.id, "Manager") : openWeekly });
     }
     const lb = myLbPage;
     const lbWeek = lb?.weeks.find((row) => row.weekStart === weekStart) ?? (lb?.week.weekStart === weekStart ? lb.week : null);
@@ -33476,19 +33501,21 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       rows.push({ key: "logistics", name: lb.person?.name ?? "Logistics", role: "Logistics", roleLabel: "Logistics", weekStart, weekEnd,
         earned: lbWeek.bonus, takenOff: lbWeek.lateLogCharges + lbWeek.stockCheckCharges + lbWeek.waybillFines + lbWeek.broughtForward, paid: lbWeek.payout,
         ...(weekStart >= thisWeek ? { status: "earning" as const } : { status: "approved" as const, statusLabel: "Final" }),
-        onView: () => { handleNavClick("Inventory & Logistics Operations"); handleInventoryOperationsAction("weekly-bonus"); } });
+        onView: () => { const person = lb.person ? users.find((user) => user.id === lb.person!.id) : null;
+          if (person && person.role === "Inventory Manager & Logistics Operations") openPersonBonuses(person.id, "Logistics");
+          else { handleNavClick("Inventory & Logistics Operations"); handleInventoryOperationsAction("weekly-bonus"); } } });
     }
     const month = today.slice(0, 7);
     const monthRows: StaffMonthRow[] = [
       ...Object.entries(staffMonthly.recovery).map(([id, row]): StaffMonthRow => ({
         key: `rec-${id}`, name: nameOf(id), role: "Recovery", month, amount: row.recovery.bonusValue + (row.surplusBonus?.value ?? 0),
         status: "earning", statusLabel: "Month running", note: row.recovery.gatesMet ? undefined : `Held back: ${row.recovery.failedGates.join(", ")}`,
-        onView: () => handleNavClick("Recovery Rep Dashboard")
+        onView: () => openPersonBonuses(id, "Recovery")
       })),
       ...Object.entries(staffMonthly.closers).map(([id, row]): StaffMonthRow => ({
         key: `clo-${id}`, name: nameOf(id), role: "Sales Closer", month, amount: row.record?.totalAmount ?? row.preview?.totalAmount ?? 0,
         ...(row.record?.status === "Paid" ? { status: "paid" as const } : row.record ? { status: "pending" as const } : { status: "earning" as const, statusLabel: "Month running" }),
-        onView: () => handleNavClick("Sales Closers")
+        onView: () => openPersonBonuses(id, "Sales Closer")
       }))
     ].sort((a, b) => a.name.localeCompare(b.name));
     // Bonus cost by week: sent company reports (frozen), this week live.
@@ -33524,8 +33551,18 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
     for (const h of staffHosPayouts?.history ?? []) if (String(h.weekStart).startsWith(month) && h.status === "Paid") paidThisMonth += Number(h.amount) || 0;
     for (const row of lb?.weeks ?? []) if (row.weekStart.startsWith(month) && row.weekStart < thisWeek) paidThisMonth += row.payout;
+    const active = users.filter((user) => user.active !== false) as ManagedUser[];
+    const people: StaffPerson[] = [
+      ...active.filter((u) => u.role === "Sales Rep").map((u) => ({ id: u.id, name: u.name, tab: "Sales Rep" as const, sub: u.isHeadOfSalesRep ? "Also Head of Sales" : undefined })),
+      ...active.filter((u) => u.role === "Sales Rep" && u.isHeadOfSalesRep).map((u) => ({ id: u.id, name: u.name, tab: "Head of Sales" as const })),
+      ...active.filter((u) => u.role === "Manager" || u.role === "Admin").map((u) => ({ id: u.id, name: u.name, tab: "Manager" as const, sub: u.role })),
+      ...active.filter((u) => u.role === "Inventory Manager & Logistics Operations").map((u) => ({ id: u.id, name: u.name, tab: "Logistics" as const })),
+      ...active.filter((u) => u.role === "Recovery Rep").map((u) => ({ id: u.id, name: u.name, tab: "Recovery" as const })),
+      ...active.filter((u) => u.role === "Sales Closer").map((u) => ({ id: u.id, name: u.name, tab: "Sales Closer" as const }))
+    ].sort((a, b) => a.name.localeCompare(b.name));
     return (
       <StaffBonuses
+        people={people} onOpenPerson={openPersonBonuses}
         money={(value) => formatMoney(value)}
         period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
         weekText={weekStart === thisWeek ? "This week" : myBonusWeekLabel(weekStart, weekEnd)}

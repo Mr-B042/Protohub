@@ -15,6 +15,9 @@ export type StaffRow = {
   earned: number; takenOff: number; paid: number; status: Status; statusLabel?: string; onView: () => void;
 };
 export type StaffMonthRow = { key: string; name: string; role: "Recovery" | "Sales Closer"; month: string; amount: number; status: Status; statusLabel?: string; note?: string; onView: () => void };
+/** The role tabs for opening one person's own My Bonuses page. */
+export type StaffTab = "Sales Rep" | "Head of Sales" | "Manager" | "Logistics" | "Recovery" | "Sales Closer";
+export type StaffPerson = { id: string; name: string; tab: StaffTab; sub?: string };
 export type StaffChartWeek = { weekStart: string; salesReps: number; headOfSales: number; manager: number; logistics: number; sharePct: number | null };
 
 type Props = {
@@ -22,6 +25,8 @@ type Props = {
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
   weekText: string; branchName: string;
   rows: StaffRow[];
+  people: StaffPerson[];
+  onOpenPerson: (id: string, tab: StaffTab) => void;
   monthRows: StaffMonthRow[];
   paidThisMonth: number;
   chart: StaffChartWeek[];
@@ -33,8 +38,12 @@ const STATUS_FILTER = ["All", "Waiting", "Approved", "Paid"] as const;
 const COLORS = { salesReps: "#8B5CF6", headOfSales: "#3B82F6", manager: "#F59E0B", logistics: "#FACC15" };
 const waiting = (s: Status) => s === "pending" || s === "earning" || s === "held" || s === "not_sent";
 
+const TABS: StaffTab[] = ["Sales Rep", "Head of Sales", "Manager", "Logistics", "Recovery", "Sales Closer"];
+
 export default function StaffBonuses(p: Props) {
   const { money } = p;
+  const [tab, setTab] = useState<StaffTab>("Sales Rep");
+  const tabPeople = p.people.filter((x) => x.tab === tab);
   const [role, setRole] = useState<(typeof ROLES)[number]>("All");
   const [status, setStatus] = useState<(typeof STATUS_FILTER)[number]>("All");
   const rows = useMemo(() => p.rows.filter((r) => (role === "All" || r.role === role)
@@ -59,6 +68,31 @@ export default function StaffBonuses(p: Props) {
         </label>
       </div>
       <LoadState loading={p.loading && !p.rows.length} error={p.error} onRetry={p.onRetry} />
+
+      <section className={`${card} p-4`}>
+        <p className="m-0 text-[15px] font-extrabold text-gray-900 dark:text-white">See one person's bonus page</p>
+        <p className="m-0 mt-0.5 text-[12.5px] text-gray-500">Pick a role, then a person. Their own My Bonuses page opens as they see it (view only). Leave "View as" at the top to come back here.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {TABS.map((t) => {
+            const count = p.people.filter((x) => x.tab === t).length;
+            return (
+              <button key={t} type="button" onClick={() => setTab(t)}
+                className={`!min-h-0 rounded-full border px-3.5 py-1.5 text-[13px] font-bold ${tab === t ? "border-[#7C3AED] bg-[#7C3AED] text-white" : "border-gray-200 bg-white text-gray-700 hover:border-violet-300"}`}>
+                {t} <span className={tab === t ? "text-violet-200" : "text-gray-400"}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {tabPeople.length ? tabPeople.map((x) => (
+            <button key={`${x.tab}-${x.id}`} type="button" onClick={() => p.onOpenPerson(x.id, x.tab)}
+              className="!min-h-0 inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-left hover:border-violet-400 hover:bg-violet-50/50">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-100 text-[12px] font-black text-violet-700">{x.name.slice(0, 1).toUpperCase()}</span>
+              <span><span className="block text-[13.5px] font-bold text-gray-900 dark:text-white">{x.name}</span>{x.sub ? <span className="block text-[11.5px] text-gray-500">{x.sub}</span> : null}</span>
+            </button>
+          )) : <p className="m-0 text-[13px] text-gray-500">Nobody in this branch has this role.</p>}
+        </div>
+      </section>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
