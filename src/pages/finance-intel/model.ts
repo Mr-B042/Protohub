@@ -226,6 +226,25 @@ export function stockSnapshot(stock: StockData, p: Period, productId?: string): 
   return { known, ...s, closing, opening: closing - s.received + s.delivered - s.adjust };
 }
 
+/** The stock panel, agents only: opening + received − delivered − sent out ± corrections = with agents now. */
+export type AgentSnapshot = { known: boolean; opening: number; received: number; delivered: number; sentOut: number; adjust: number; closing: number; onTheWay: number | null };
+
+export function agentSnapshot(
+  stock: Parameters<typeof agentStockAtEnd>[0] & { start: string },
+  p: Period, productId?: string, agentId?: string
+): AgentSnapshot {
+  const to = p.to > stock.today ? stock.today : p.to;
+  const known = p.from >= stock.start;
+  const end = agentStockAtEnd(stock, to, agentId);
+  const rows = productId ? [end.get(productId)].filter(Boolean) as Array<{ withAgents: number; onTheWay: number | null }> : [...end.values()];
+  const closing = sum(rows, (r) => r.withAgents);
+  const onTheWay = to >= stock.today ? sum(rows, (r) => r.onTheWay ?? 0) : null;
+  const inside = stock.agentMoves.filter((m) => inRange(m.date, p.from, to) && (!productId || m.productId === productId) && (!agentId || m.agentId === agentId));
+  const received = sum(inside, (m) => m.received), delivered = sum(inside, (m) => m.delivered);
+  const sentOut = sum(inside, (m) => m.returned + m.sentOut), adjust = sum(inside, (m) => m.adjust ?? 0);
+  return { known, received, delivered, sentOut, adjust, closing, onTheWay, opening: closing - received + delivered + sentOut - adjust };
+}
+
 // ── Money put into stock, and how much has come back ───────────────────────
 
 export type Recovery = {
