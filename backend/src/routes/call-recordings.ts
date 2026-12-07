@@ -15,6 +15,8 @@ import { humanFieldErrors } from "../lib/validation-message.js";
 import { nigerianPhoneForSave } from "../lib/ng-phone.js";
 import { phoneVariants } from "../lib/call-phone-variants.js";
 import { phoneHealth } from "../lib/call-recorder-health-model.js";
+import { sendPushToUsers } from "../lib/push.js";
+import { logger } from "../lib/logger.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -67,6 +69,19 @@ export async function findCustomer(orgId: string, repId: string, phone: string):
 async function pausedFor(orgId: string, userId: string): Promise<boolean> {
   const { data } = await supabase.from("call_recording_pauses").select("paused").eq("org_id", orgId).eq("user_id", userId).maybeSingle();
   return Boolean(data?.paused);
+}
+
+const REP_PAGE_LINK = "/dashboard/admin/call-recording";
+
+/** Bell + push to one person. Never throws: the save it follows has already worked. */
+async function tellUser(orgId: string, userId: string, title: string, message: string) {
+  try {
+    const ins = await supabase.from("system_notifications").insert({ org_id: orgId, recipient_id: userId, type: "info", title, message, link: REP_PAGE_LINK, read: false });
+    if (ins.error) logger.warn("call recordings: bell insert failed", { error: ins.error.message });
+    await sendPushToUsers(orgId, [userId], { title, body: message, url: REP_PAGE_LINK, kind: "call_feedback" });
+  } catch (err) {
+    logger.warn("call recordings: tell user failed", { userId, error: (err as Error).message });
+  }
 }
 
 const mapRow = (r: any) => ({
@@ -404,6 +419,12 @@ router.put("/:id/review", async (req, res) => {
       });
       if (ins.error) throw ins.error;
     }
+    // Tell the rep (not when a leader scores their own call).
+    if (rec.rep_id !== req.user!.id) {
+      const stars = "★".repeat(parsed.data.stars) + "☆".repeat(5 - parsed.data.stars);
+      await tellUser(req.user!.orgId, rec.rep_id, `${req.user!.name ?? "A leader"} scored your call ${stars}`,
+        `${parsed.data.outcome}${parsed.data.notes?.trim() ? `: ${parsed.data.notes.trim().slice(0, 140)}` : ""}. Open Call Recording › My calls to listen again.`);
+    }
     // Scoring a call means it was heard.
     await supabase.from("call_recording_listens").upsert({
       recording_id: rec.id, user_id: req.user!.id, org_id: req.user!.orgId, user_name: req.user!.name ?? "", last_at: new Date().toISOString()
@@ -479,13 +500,93 @@ router.get("/phones", async (req, res) => {
           firstSeenAt: p.first_seen_at, health, reasons, leader: LEADER_ROLES.includes(u?.role ?? "")
         };
       });
-    res.json({ phones: list });
+    // Callers who have never checked in: the recorder is not set up on their phone yet.
+    const seen = new Set((phones.data ?? []).map((p: any) => p.user_id));
+    const callers = await supabase.from("users").select("id, name, role, extra_pages, is_demo")
+      .eq("org_id", orgId).eq("active", true).in("role", CALLER_ROLES);
+    if (callers.error) throw callers.error;
+    const notSetUp = (callers.data ?? [])
+      .filter((u: any) => !u.is_demo && !seen.has(u.id))
+      .map((u: any) => ({ userId: u.id, name: u.name, role: u.role, hasPage: Array.isArray(u.extra_pages) && u.extra_pages.includes("Call Recording") }))
+      .sort((a: any, b: any) => Number(a.hasPage) - Number(b.hasPage) || String(a.name).localeCompare(String(b.name)));
+    res.json({ phones: list, notSetUp, canGrant: scopeOf(req).role === "Owner" && !req.user!.readOnly });
   } catch (error) { sendError(res, error, "Could not load the phones."); }
+});
+
+// ── Owner: give reps the Call Recording page (and tell them to set it up) ──
+router.post("/reps/enable", async (req, res) => {
+  const parsed = z.object({ userIds: z.array(z.string().uuid()).min(1).max(200) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Pick at least one rep." }); return; }
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    if (scopeOf(req).role !== "Owner") throw httpError(403, "Only the Owner can give people pages.");
+    const orgId = req.user!.orgId;
+    const { data: users, error } = await supabase.from("users").select("id, name, role, extra_pages")
+      .eq("org_id", orgId).eq("active", true).in("id", parsed.data.userIds);
+    if (error) throw error;
+    let added = 0;
+    for (const u of users ?? []) {
+      const pages: string[] = Array.isArray(u.extra_pages) ? u.extra_pages : [];
+      if (!pages.includes("Call Recording")) {
+        const upd = await supabase.from("users").update({ extra_pages: [...pages, "Call Recording"] }).eq("id", u.id).eq("org_id", orgId);
+        if (upd.error) throw upd.error;
+        added += 1;
+      }
+      await tellUser(orgId, u.id, "Set up call recording on your phone",
+        "Open the Protohub app on your Android phone, go to Call Recording and finish every step. It takes about 2 minutes.");
+    }
+    res.json({ ok: true, added, told: (users ?? []).length });
+  } catch (error) { sendError(res, error, "Could not turn on Call Recording for them."); }
+});
+
+// ── Anyone: my own recorded calls, with the score and notes leaders left ────
+router.get("/mine", async (req, res) => {
+  try {
+    const me = scopeOf(req).id;
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const { data: rows, error } = await supabase.from("call_recordings").select("*")
+      .eq("org_id", req.user!.orgId).eq("rep_id", me).eq("status", "ready").gte("started_at", since)
+      .order("started_at", { ascending: false }).limit(200);
+    if (error) throw error;
+    const list = rows ?? [];
+    const ids = list.map((r: any) => r.id);
+    const [reviews, marks] = ids.length ? await Promise.all([
+      supabase.from("sales_call_reviews").select("recording_id, star_score, outcome, reviewer_notes, reviewer_id, created_at").in("recording_id", ids),
+      supabase.from("call_recording_marks").select("*").in("recording_id", ids).order("at_seconds")
+    ]) : [{ data: [], error: null }, { data: [], error: null }] as any[];
+    if (reviews.error) throw reviews.error;
+    if (marks.error) throw marks.error;
+    const reviewerIds = [...new Set((reviews.data ?? []).map((r: any) => r.reviewer_id).filter(Boolean))];
+    const names = new Map<string, string>();
+    if (reviewerIds.length) {
+      const u = await supabase.from("users").select("id, name").in("id", reviewerIds);
+      for (const x of u.data ?? []) names.set(x.id, x.name);
+    }
+    const orderIds = [...new Set(list.map((r: any) => r.order_id).filter(Boolean))];
+    const cartIds = [...new Set(list.map((r: any) => r.cart_id).filter(Boolean))];
+    const [orders, carts] = await Promise.all([
+      orderIds.length ? supabase.from("orders").select("id, customer").in("id", orderIds) : Promise.resolve({ data: [] as any[] }),
+      cartIds.length ? supabase.from("abandoned_carts").select("id, customer").in("id", cartIds) : Promise.resolve({ data: [] as any[] })
+    ]);
+    const who = new Map<string, string>([...(orders.data ?? []), ...(carts.data ?? [])].map((x: any) => [String(x.id), x.customer ?? ""]));
+    res.json({
+      calls: list.map((r: any) => {
+        const v = (reviews.data ?? []).find((x: any) => x.recording_id === r.id);
+        return {
+          ...mapRow(r),
+          kind: kindOf(r),
+          customer: who.get(String(r.order_id ?? r.cart_id ?? "")) ?? "",
+          review: v ? { stars: v.star_score, outcome: v.outcome, notes: v.reviewer_notes, reviewer: names.get(v.reviewer_id) ?? "", at: v.created_at } : null,
+          marks: (marks.data ?? []).filter((m: any) => m.recording_id === r.id).map(mapMark)
+        };
+      })
+    });
+  } catch (error) { sendError(res, error, "Could not load your calls."); }
 });
 
 // ── Marked moments ──────────────────────────────────────────────────────────
 async function recordingYouCanHear(req: Request, id: string) {
-  const { data: row, error } = await supabase.from("call_recordings").select("id, rep_id, status")
+  const { data: row, error } = await supabase.from("call_recordings").select("id, rep_id, status, started_at")
     .eq("org_id", req.user!.orgId).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!row || row.status !== "ready") throw httpError(404, "Recording not found.");
@@ -516,6 +617,11 @@ router.post("/:id/marks", async (req, res) => {
       note: parsed.data.note, created_by: req.user!.id, created_by_name: req.user!.name ?? ""
     }).select("*").single();
     if (error) throw error;
+    if (row.rep_id && row.rep_id !== req.user!.id) {
+      const secs = Math.floor(parsed.data.atSeconds);
+      await tellUser(req.user!.orgId, row.rep_id, `${req.user!.name ?? "A leader"} left a note on your call`,
+        `At ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}: ${parsed.data.note.slice(0, 160)}`);
+    }
     res.json({ mark: mapMark(data) });
   } catch (error) { sendError(res, error, "Could not save the moment."); }
 });

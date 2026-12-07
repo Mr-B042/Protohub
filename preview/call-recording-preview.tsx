@@ -56,7 +56,15 @@ const sample: any = {
 // ?rep=1 shows what a rep sees (no switch, no team panel).
 const leader = params.get("rep") !== "1";
 const pausedIds = new Set(["u3"]);
+const myCalls: any[] = [
+  { id: "a", repId: "me", repName: "Amaka", phone: "08031234567", direction: "out", startedAt: new Date(Date.now() - 3 * 3600e3).toISOString(), seconds: 284, bytes: 0, method: "VOICE_RECOGNITION", orderId: "o1", cartId: null, matchedBy: "rep_order", deleteAfter: "", kind: "phone", customer: "Ngozi Eze",
+    review: { stars: 4, outcome: "Order confirmed", notes: "Good tone. Ask for the delivery day before you end the call.", reviewer: "Bright", at: "" },
+    marks: [{ id: "m1", atSeconds: 64, note: "Good: confirmed the address and landmark", by: "Bright", byId: "b", at: "" }, { id: "m2", atSeconds: 201, note: "Offer the 2-pack here", by: "Divine", byId: "d", at: "" }] },
+  { id: "b", repId: "me", repName: "Amaka", phone: "07012345678", direction: null, startedAt: new Date(Date.now() - 26 * 3600e3).toISOString(), seconds: 158, bytes: 0, method: "WHATSAPP_VOICE_RECOGNITION", orderId: "o2", cartId: null, matchedBy: "rep_order", deleteAfter: "", kind: "whatsapp", customer: "Ibrahim Musa", review: null, marks: [] }
+];
 const account: any = {
+  mine: () => ok({ calls: params.get("nocalls") === "1" ? [] : myCalls }),
+  play: () => Promise.reject(new Error("sample calls have no sound")),
   me: () => ok({ paused: false, leader }),
   sync: () => ok({ uploaded: 1, kept: 0, waiting: 0, failed: 0, lastError: "" }),
   people: () => ok([
