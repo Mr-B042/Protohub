@@ -5310,6 +5310,8 @@ export type CallRecordingRow = {
   cartId: string | null;
   matchedBy: "rep_order" | "rep_cart" | "order" | "cart" | "added";
   deleteAfter: string;
+  /** Set when the call was made on another order or cart of the same customer. */
+  elsewhere?: { kind: "order" | "cart"; id: string; createdAt: string | null } | null;
 };
 export type CallUploadAnswer =
   | { skip: true; reason: "not_customer" }
