@@ -48,6 +48,7 @@ const RECHECK_LOCKED_MS = 10_000;
 const RECHECK_OPEN_MS = 5 * 60_000;
 const ME_EVERY_MS = 10 * 60_000;
 const WEB_RECHECK_MS = 20_000;
+// Short link for typing on a phone; vercel.json sends it to the app file (the website build drops the .apk).
 const APK_URL = "https://protohub-zeta.vercel.app/protohub.apk";
 
 /** The props are for the design preview only; the app passes none. */
@@ -171,7 +172,7 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
           <div className="mt-5 rounded-2xl border border-gray-100 bg-white p-4 text-sm text-gray-700 shadow-sm">
             <p className="flex items-center gap-2 font-bold text-gray-900"><Smartphone className="h-4 w-4 text-[#1F8FE0]" /> Update the Protohub app</p>
             <p className="mt-1">This app is too old to record calls. Install the latest Protohub app, then open it again.</p>
-            <a href="/protohub.apk" className="mt-3 inline-flex rounded-xl bg-[#1F8FE0] px-4 py-2.5 text-sm font-bold text-white">Download the latest app</a>
+            <a href={APK_URL} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex rounded-xl bg-[#1F8FE0] px-4 py-2.5 text-sm font-bold text-white">Download the latest app</a>
           </div>
         ) : (
           <>
