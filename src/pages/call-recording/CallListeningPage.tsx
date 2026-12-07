@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Users, X } from "lucide-react";
-import { callRecordingsApi, type ListeningCall } from "../../lib/api";
+import { AlertTriangle, Bookmark, Check, ChevronDown, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Trash2, Users, X } from "lucide-react";
+import { callRecordingsApi, type CallMark, type ListeningCall, type RecorderPhone } from "../../lib/api";
 
 // Call Listening (Bright, 7 Dec 2026). One page where the Owner and leaders
 // play the recorded customer calls, see who has heard each one, and score it.
@@ -18,7 +18,7 @@ type RangeKey = (typeof RANGES)[number]["key"];
 type Kind = "all" | ListeningCall["kind"];
 type Heard = "all" | "not_heard" | "heard" | "scored" | "not_scored";
 
-export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review">;
+export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review" | "phones" | "marks" | "addMark" | "removeMark">;
 
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.max(0, Math.floor(secs % 60))).padStart(2, "0")}`;
 const talkTime = (secs: number) => {
@@ -159,6 +159,11 @@ export default function CallListeningPage({
   const [length, setLength] = useState(0);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [playError, setPlayError] = useState("");
+  const [playMarks, setPlayMarks] = useState<CallMark[]>([]);
+  const [markAt, setMarkAt] = useState<number | null>(null);
+  const [markText, setMarkText] = useState("");
+  const [markBusy, setMarkBusy] = useState(false);
+  const [markError, setMarkError] = useState("");
 
   const markHeard = (id: string) => {
     setCalls((list) => list.map((c) => c.id !== id || c.heardByMe ? c : {
@@ -183,8 +188,12 @@ export default function CallListeningPage({
       setPlaying(call);
       setPosition(0);
       setLength(call.seconds);
+      setPlayMarks([]);
+      setMarkAt(null);
+      setMarkError("");
       await audio.play();
       markHeard(call.id);
+      api.marks(call.id).then((r) => setPlayMarks(r.marks)).catch(() => setMarkError("The marked moments for this call did not load."));
     } catch (err) {
       setPlayError(`Could not play this call: ${err instanceof Error ? err.message : "try again"}. If it keeps failing, the file may have been removed after 60 days.`);
     } finally {
@@ -195,6 +204,47 @@ export default function CallListeningPage({
   const setRate = (rate: number) => {
     setSpeed(rate);
     if (audioRef.current) audioRef.current.playbackRate = rate;
+  };
+
+  const startMark = () => {
+    const audio = audioRef.current;
+    setMarkAt(Math.round((audio?.currentTime ?? position) * 10) / 10);
+    setMarkText("");
+    setMarkError("");
+    audio?.pause();
+  };
+  const saveMark = async () => {
+    if (!playing || markAt === null) return;
+    if (!markText.trim()) { setMarkError("Write what happened at this moment."); return; }
+    setMarkBusy(true);
+    setMarkError("");
+    try {
+      const { mark } = await api.addMark(playing.id, { atSeconds: markAt, note: markText.trim() });
+      setPlayMarks((list) => [...list, mark].sort((a, b) => a.atSeconds - b.atSeconds));
+      setCalls((list) => list.map((c) => c.id === playing.id ? { ...c, marks: (c.marks ?? 0) + 1 } : c));
+      setMarkAt(null);
+      void audioRef.current?.play();
+    } catch (err) {
+      setMarkError(`The moment was not saved: ${err instanceof Error ? err.message : "try again"}.`);
+    } finally {
+      setMarkBusy(false);
+    }
+  };
+  const removeMark = async (mark: CallMark) => {
+    setMarkError("");
+    try {
+      await api.removeMark(mark.id);
+      setPlayMarks((list) => list.filter((m) => m.id !== mark.id));
+      if (playing) setCalls((list) => list.map((c) => c.id === playing.id ? { ...c, marks: Math.max(0, (c.marks ?? 1) - 1) } : c));
+    } catch (err) {
+      setMarkError(`Could not remove it: ${err instanceof Error ? err.message : "try again"}.`);
+    }
+  };
+  const jumpTo = (secs: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = secs;
+    void audio.play();
   };
 
   // ── Score window ──
@@ -265,6 +315,8 @@ export default function CallListeningPage({
         <StatCard label="Scored" value={String(stats.scored)} hint={stats.count ? `${Math.round((stats.scored / stats.count) * 100)}% of calls` : "No calls yet"} icon={Check} tone="bg-emerald-50 text-emerald-600" />
         <StatCard label="Average score" value={stats.avg ? `${stats.avg.toFixed(1)} / 5` : "—"} hint="From the scored calls" icon={Star} tone="bg-yellow-50 text-yellow-600" />
       </div>
+
+      <PhonesPanel api={api} />
 
       {perRep.length ? (
         <div className="rounded-xl border border-slate-200 bg-white">
@@ -391,6 +443,7 @@ export default function CallListeningPage({
                           <div className="text-xs text-slate-500">{c.review.outcome} · {c.review.reviewer.split(" ")[0]}</div>
                         </div>
                       ) : <span className="text-xs text-slate-400">Not scored</span>}
+                      {c.marks ? <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><Bookmark size={11} /> {c.marks} marked</div> : null}
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       <button type="button" onClick={() => openScore(c)}
@@ -423,9 +476,16 @@ export default function CallListeningPage({
               <div className="text-xs text-slate-500">{playing.repName} · {whenText(playing.startedAt).day} {whenText(playing.startedAt).time}</div>
             </div>
             <span className="text-xs tabular-nums text-slate-500">{clock(position)}</span>
-            <input type="range" min={0} max={Math.max(1, length)} step={0.5} value={Math.min(position, length)}
-              onChange={(e) => { if (audioRef.current) audioRef.current.currentTime = Number(e.target.value); }}
-              className="min-w-[140px] flex-1 accent-blue-500" aria-label="Where in the call" />
+            <div className="relative min-w-[140px] flex-1">
+              <input type="range" min={0} max={Math.max(1, length)} step={0.5} value={Math.min(position, length)}
+                onChange={(e) => { if (audioRef.current) audioRef.current.currentTime = Number(e.target.value); }}
+                className="w-full accent-blue-500" aria-label="Where in the call" />
+              {length > 0 && playMarks.map((m) => (
+                <button key={m.id} type="button" title={`${clock(m.atSeconds)} · ${m.note}`} onClick={() => jumpTo(m.atSeconds)}
+                  className="absolute -top-2.5 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
+                  style={{ left: `${Math.min(100, (m.atSeconds / length) * 100)}%` }} aria-label={`Go to ${clock(m.atSeconds)}`} />
+              ))}
+            </div>
             <span className="text-xs tabular-nums text-slate-500">{clock(length)}</span>
             <div className="flex rounded-lg border border-slate-200 p-0.5">
               {[1, 1.5, 2].map((r) => (
@@ -433,11 +493,36 @@ export default function CallListeningPage({
                   className={`rounded-md px-2 py-1 text-xs font-semibold ${speed === r ? "bg-slate-900 text-white" : "text-slate-600"}`}>{r}x</button>
               ))}
             </div>
+            <button type="button" onClick={startMark}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"><Bookmark size={15} /> Mark moment</button>
             <button type="button" onClick={() => openScore(calls.find((c) => c.id === playing.id) ?? playing)}
               className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={{ background: BRAND }}>Score this call</button>
             <button type="button" aria-label="Close player" onClick={() => { audioRef.current?.pause(); setPlaying(null); }}
               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
           </div>
+          {markAt !== null ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-amber-100 px-2 py-1 text-xs font-bold tabular-nums text-amber-800">At {clock(markAt)}</span>
+              <input autoFocus value={markText} maxLength={500} onChange={(e) => setMarkText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void saveMark(); if (e.key === "Escape") setMarkAt(null); }}
+                placeholder="What happened here? e.g. gave the wrong price" className="min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm outline-none focus:border-amber-400" />
+              <button type="button" disabled={markBusy} onClick={() => void saveMark()} className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">{markBusy ? "Saving…" : "Save"}</button>
+              <button type="button" onClick={() => setMarkAt(null)} className="rounded-lg px-2 py-1.5 text-sm text-slate-500">Cancel</button>
+            </div>
+          ) : null}
+          {markError ? <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-red-700"><AlertTriangle size={13} /> {markError}</div> : null}
+          {playMarks.length ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {playMarks.map((m) => (
+                <span key={m.id} className="inline-flex max-w-full items-center gap-1 rounded-full bg-amber-50 py-0.5 pl-2.5 pr-1 text-xs text-amber-900 ring-1 ring-amber-200">
+                  <button type="button" onClick={() => jumpTo(m.atSeconds)} className="truncate text-left"><b className="tabular-nums">{clock(m.atSeconds)}</b> {m.note}</button>
+                  {m.byId === me.id ? (
+                    <button type="button" aria-label="Remove this moment" onClick={() => void removeMark(m)} className="rounded-full p-0.5 text-amber-600 hover:bg-amber-100"><Trash2 size={12} /></button>
+                  ) : <span className="pr-1.5 text-amber-700/70">· {m.by.split(" ")[0]}</span>}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -485,6 +570,85 @@ export default function CallListeningPage({
                 className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" style={{ background: BRAND }}>{saving ? "Saving…" : "Save score"}</button>
             </div>
           </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── Phones: is each rep's recorder working? ────────────────────────────────
+const HEALTH: Record<RecorderPhone["health"], { label: string; chip: string }> = {
+  ok: { label: "Recording", chip: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+  at_risk: { label: "Needs a fix", chip: "bg-amber-50 text-amber-800 ring-amber-200" },
+  quiet: { label: "Not open", chip: "bg-orange-50 text-orange-700 ring-orange-200" },
+  off: { label: "Recorder off", chip: "bg-red-50 text-red-700 ring-red-200" },
+  paused: { label: "Paused", chip: "bg-slate-100 text-slate-600 ring-slate-200" }
+};
+const ago = (iso: string) => {
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(iso).toLocaleDateString("en-NG", { timeZone: "Africa/Lagos", day: "numeric", month: "short" });
+};
+
+function PhonesPanel({ api }: { api: CallListeningApi }) {
+  const [phones, setPhones] = useState<RecorderPhone[] | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const load = useCallback(() => {
+    setError("");
+    api.phones().then((r) => setPhones(r.phones)).catch((err) => setError(err instanceof Error ? err.message : "Could not load the phones."));
+  }, [api]);
+  useEffect(() => { load(); }, [load]);
+  const reps = (phones ?? []).filter((p) => !p.leader);
+  const order: RecorderPhone["health"][] = ["off", "quiet", "at_risk", "paused", "ok"];
+  const sorted = [...reps].sort((a, b) => order.indexOf(a.health) - order.indexOf(b.health) || a.name.localeCompare(b.name));
+  const count = (h: RecorderPhone["health"]) => reps.filter((p) => p.health === h).length;
+  const bad = count("off") + count("quiet");
+  return (
+    <div className={`rounded-xl border bg-white ${bad ? "border-red-200" : "border-slate-200"}`}>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left">
+        <Smartphone size={16} className={bad ? "text-red-600" : "text-slate-600"} />
+        <span className="text-sm font-semibold text-slate-800">Reps' phones</span>
+        {phones === null && !error ? <span className="text-xs text-slate-400">Checking…</span> : null}
+        {phones !== null ? (
+          <span className="flex flex-wrap gap-1.5">
+            {(["ok", "off", "quiet", "at_risk", "paused"] as const).filter((h) => count(h)).map((h) => (
+              <span key={h} className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${HEALTH[h].chip}`}>{count(h)} {HEALTH[h].label.toLowerCase()}</span>
+            ))}
+            {!reps.length ? <span className="text-xs text-slate-500">No rep has opened the recorder on a phone yet.</span> : null}
+          </span>
+        ) : null}
+        <ChevronDown size={16} className={`ml-auto text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {error ? (
+        <div className="mx-4 mb-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">
+          <AlertTriangle size={15} className="shrink-0" /> <span className="flex-1">The phones did not load: {error}</span>
+          <button type="button" onClick={load} className="font-semibold underline">Try again</button>
+        </div>
+      ) : null}
+      {open && reps.length ? (
+        <div className="overflow-x-auto border-t border-slate-100">
+          <table className="w-full min-w-[820px] text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr><th className="px-4 py-2">Rep</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">What to fix</th><th className="px-3 py-2">Phone</th><th className="px-3 py-2">Last seen</th><th className="px-3 py-2">Last call recorded</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sorted.map((p) => (
+                <tr key={p.userId}>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">{p.name}</td>
+                  <td className="px-3 py-2.5"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${HEALTH[p.health].chip}`}>{HEALTH[p.health].label}</span></td>
+                  <td className="px-3 py-2.5 text-xs text-slate-600">{p.reasons.length ? p.reasons.join(" · ") : "Nothing"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-600">{p.device || "—"}{p.appVersion ? ` · app ${p.appVersion}` : ""}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-600">{ago(p.checkedAt)}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-slate-600">{p.lastRecordingAt ? ago(p.lastRecordingAt) : "None yet"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">Each phone checks in every 5 minutes while Protohub is open on it. You get an alert when a recorder is off, or a phone has not been open for 3 hours in working time (Settings › Alert routing).</p>
         </div>
       ) : null}
     </div>

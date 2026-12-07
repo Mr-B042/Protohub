@@ -3,6 +3,8 @@ package com.protohub.callrecorder;
 import android.Manifest;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.os.PowerManager;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
@@ -64,6 +66,10 @@ public class CallRecorderPlugin extends Plugin {
         // WhatsApp calls recorded on this phone so far: with sound, and silent.
         r.put("whatsAppOk", RecorderStore.whatsAppOk(getContext()));
         r.put("whatsAppSilent", RecorderStore.whatsAppSilent(getContext()));
+        // App 1.5: battery saver and auto-start, so the phone does not stop the recorder.
+        r.put("batteryOk", batteryOk());
+        r.put("brand", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase());
+        r.put("appVersion", appVersion());
         return r;
     }
 
@@ -114,6 +120,86 @@ public class CallRecorderPlugin extends Plugin {
         Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
         getActivity().startActivity(i);
         call.resolve();
+    }
+
+    private boolean batteryOk() {
+        PowerManager pm = (PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+    }
+
+    private String appVersion() {
+        try {
+            PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Asks Android to let Protohub run without battery limits (one Allow tap). */
+    @PluginMethod
+    public void askBatteryExemption(PluginCall call) {
+        if (batteryOk()) { call.resolve(status()); return; }
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+            getActivity().startActivity(i);
+        } catch (Exception e) {
+            try {
+                getActivity().startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+                openDetails();
+            }
+        }
+        RecorderStore.add(getContext(), "Asked to allow running without battery limits");
+        call.resolve(status());
+    }
+
+    // Phone makers' own "auto-start" / "background" screens. None of these can be
+    // read back, so the rep confirms on the page once they have switched it on.
+    private static final String[][] AUTOSTART_SCREENS = {
+            {"com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"},          // Tecno, Infinix, itel
+            {"com.transsion.phonemaster", "com.cyin.himgr.applicationmanager.view.activities.AppLaunchManagementActivity"},
+            {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"}, // Xiaomi, Redmi, Poco
+            {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"}, // Oppo, Realme
+            {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+            {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+            {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"}, // Vivo
+            {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+            {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}, // Huawei, Honor
+            {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+            {"com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"},       // Samsung
+            {"com.samsung.android.sm", "com.samsung.android.sm.battery.ui.BatteryActivity"},
+            {"com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"},
+            {"com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"}
+    };
+
+    /** Opens this phone's auto-start screen, or Protohub's app info when the phone has none. */
+    @PluginMethod
+    public void openAutoStart(PluginCall call) {
+        JSObject r = new JSObject();
+        for (String[] screen : AUTOSTART_SCREENS) {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName(screen[0], screen[1]));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (i.resolveActivity(getContext().getPackageManager()) == null) continue;
+            try {
+                getActivity().startActivity(i);
+                RecorderStore.add(getContext(), "Opened the phone's auto-start screen");
+                r.put("opened", "autostart");
+                call.resolve(r);
+                return;
+            } catch (Exception ignored) {
+                // Some phones list the screen but refuse to open it; try the next one.
+            }
+        }
+        openDetails();
+        r.put("opened", "appinfo");
+        call.resolve(r);
+    }
+
+    private void openDetails() {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
+        getActivity().startActivity(i);
     }
 
     @PluginMethod

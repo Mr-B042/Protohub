@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Headphones, Pause, PhoneIncoming, PhoneOutgoing, Play, Plus } from "lucide-react";
-import { callRecordingsApi, type CallRecordingRow } from "../lib/api";
+import { Bookmark, Headphones, Pause, PhoneIncoming, PhoneOutgoing, Play, Plus } from "lucide-react";
+import { callRecordingsApi, type CallMark, type CallRecordingRow } from "../lib/api";
 
 // Recorded calls on an order or cart (Bright, 6 Dec 2026). Leaders hear every
 // call, a rep only their own; the server decides. Hidden for everyone else.
@@ -48,6 +48,8 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
   const [position, setPosition] = useState(0);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Moments a leader marked in Call Listening, shown under the call being played.
+  const [marks, setMarks] = useState<Record<string, CallMark[]>>({});
 
   useEffect(() => {
     let live = true;
@@ -95,6 +97,11 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
       const { url } = await callRecordingsApi.play(row.id);
       setPosition(0);
       setCurrent({ id: row.id, url });
+      if (!marks[row.id]) {
+        callRecordingsApi.marks(row.id)
+          .then((r) => setMarks((m) => ({ ...m, [row.id]: r.marks })))
+          .catch(() => { /* the call still plays; marks are extra */ });
+      }
     } catch (err: any) {
       setError(`Could not play this call: ${err?.message || "unknown problem"}. Try again.`);
     } finally {
@@ -147,6 +154,20 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                   <span className="block h-full rounded-full bg-[#1F8FE0] transition-[width] duration-200" style={{ width: `${progress}%` }} />
                 </div>
+              )}
+              {active && (marks[row.id]?.length ?? 0) > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {marks[row.id]!.map((m) => (
+                    <li key={m.id}>
+                      <button type="button" onClick={() => { if (audioRef.current) { audioRef.current.currentTime = m.atSeconds; void audioRef.current.play(); } }}
+                        className="!min-h-0 flex w-full items-start gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-left text-xs text-amber-900 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-100">
+                        <Bookmark className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span className="font-bold tabular-nums">{clock(m.atSeconds)}</span>
+                        <span className="flex-1">{m.note}{m.by ? <span className="text-amber-700/70"> · {m.by}</span> : null}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </li>
           );

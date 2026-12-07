@@ -88,6 +88,7 @@ cp android/app/build/outputs/apk/debug/app-debug.apk public/protohub.apk
 | 3 (1.2) | 6 Dec 2026 | + protohub-call-recorder (local plugin in `native/call-recorder`, picked up by `cap sync` through the `file:` dependency): call recording test through an accessibility service; RECORD_AUDIO, READ_PHONE_STATE, FOREGROUND_SERVICE(_MICROPHONE), POST_NOTIFICATIONS - asked only on the Call Recording page |
 | 4 (1.3) | 6 Dec 2026 | Call recorder: + READ_CALL_LOG (asked on the Call Recording page as "Call history") to read which number each recorded call was with; new `markUploaded` method; recordings of customer calls upload to Protohub (migration 380) |
 | 5 (1.4) | 7 Dec 2026 | Call recorder: WhatsApp / WhatsApp Business calls (accessibility events from those two packages only, canRetrieveWindowContent to read the number on the call screen, MODE_IN_COMMUNICATION), silence check (getMaxAmplitude), `setPendingCall` |
+| 6 (1.5) | 7 Dec 2026 | Call recorder: REQUEST_IGNORE_BATTERY_OPTIMIZATIONS + `askBatteryExemption`, `openAutoStart` (maker auto-start screens via <queries> packages, falls back to app info), status gains batteryOk/brand/appVersion; the web app checks in every 5 min (`/api/call-recordings/checkin`) |
 
 ## Cutting a Play Store release (in Android Studio)
 

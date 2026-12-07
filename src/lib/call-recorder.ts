@@ -19,6 +19,11 @@ export type CallRecorderStatus = {
   /** WhatsApp calls recorded on this phone so far: with sound / silent (app 1.4+). */
   whatsAppOk?: number;
   whatsAppSilent?: number;
+  /** Protohub may run without battery limits (app 1.5+; undefined on older apps). */
+  batteryOk?: boolean;
+  /** Phone maker, lower case, e.g. "tecno", "infinix", "samsung" (app 1.5+). */
+  brand?: string;
+  appVersion?: string;
 };
 
 export type CallRecording = {
@@ -52,6 +57,10 @@ type CallRecorderPlugin = {
   deleteRecording(options: { name: string }): Promise<void>;
   markUploaded(options: { name: string; state: "uploaded" | "not_customer" | "silent"; orderId?: string; cartId?: string }): Promise<void>;
   setPendingCall(options: { phone: string }): Promise<void>;
+  /** App 1.5+: asks Android to let Protohub run without battery limits. */
+  askBatteryExemption(): Promise<CallRecorderStatus>;
+  /** App 1.5+: opens the phone maker's auto-start screen (or app info). */
+  openAutoStart(): Promise<{ opened: "autostart" | "appinfo" }>;
   getLog(): Promise<{ log: string }>;
   clearLog(): Promise<void>;
 };
@@ -76,4 +85,13 @@ export function inAndroidApp(): boolean {
 export function rememberWhatsAppCall(phone: string | null | undefined) {
   if (!phone || !callRecorderAvailable()) return;
   CallRecorder.setPendingCall({ phone }).catch(() => { /* app 1.3 or older */ });
+}
+
+// Auto-start cannot be read back from the phone, so the rep confirms it once.
+const AUTOSTART_KEY = "protohub.callRecorder.autostartDone";
+export function autostartDone(): boolean {
+  try { return localStorage.getItem(AUTOSTART_KEY) === "1"; } catch { return false; }
+}
+export function setAutostartDone(done: boolean) {
+  try { if (done) localStorage.setItem(AUTOSTART_KEY, "1"); else localStorage.removeItem(AUTOSTART_KEY); } catch { /* private mode */ }
 }

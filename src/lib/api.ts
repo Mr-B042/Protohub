@@ -5324,7 +5324,17 @@ export type ListeningCall = CallRecordingRow & {
   amount: number | null;
   heardBy: Array<{ userId: string; name: string; at: string }>;
   heardByMe: boolean;
+  /** How many marked moments this call has. */
+  marks?: number;
   review: { id: string; stars: number | null; outcome: string; notes: string | null; reviewer: string; at: string } | null;
+};
+
+export type CallMark = { id: string; atSeconds: number; note: string; by: string; byId: string | null; at: string };
+export type RecorderPhone = {
+  userId: string; name: string; role: string; device: string; androidVersion: string; appVersion: string;
+  recorderOn: boolean; switchedOn: boolean; micOk: boolean; phoneOk: boolean; callLogOk: boolean; batteryOk: boolean | null; autostartDone: boolean;
+  failed: number; waiting: number; lastError: string | null; lastRecordingAt: string | null; checkedAt: string; firstSeenAt: string;
+  health: "ok" | "off" | "quiet" | "at_risk" | "paused"; reasons: string[]; leader: boolean;
 };
 
 export const callRecordingsApi = {
@@ -5342,6 +5352,14 @@ export const callRecordingsApi = {
   hub: (from: string, to: string) => get<{ calls: ListeningCall[]; capped: boolean }>(`/api/call-recordings/hub?${new URLSearchParams({ from, to }).toString()}`),
   listened: (id: string) => post<{ ok: true }>(`/api/call-recordings/${encodeURIComponent(id)}/listened`, {}),
   review: (id: string, body: { stars: number; outcome: string; notes?: string }) => put<{ ok: true }>(`/api/call-recordings/${encodeURIComponent(id)}/review`, body),
+  checkin: (body: {
+    device: string; androidVersion: string; appVersion: string; recorderOn: boolean; switchedOn: boolean; micOk: boolean; phoneOk: boolean;
+    callLogOk: boolean; batteryOk: boolean | null; autostartDone: boolean; waiting: number; failed: number; lastError?: string; lastRecordingAt: string | null;
+  }) => post<{ ok: true }>("/api/call-recordings/checkin", body),
+  phones: () => get<{ phones: RecorderPhone[] }>("/api/call-recordings/phones"),
+  marks: (id: string) => get<{ marks: CallMark[] }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`),
+  addMark: (id: string, body: { atSeconds: number; note: string }) => post<{ mark: CallMark }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`, body),
+  removeMark: (markId: string) => del<{ ok: true }>(`/api/call-recordings/marks/${encodeURIComponent(markId)}`),
   setPaused: (userId: string, paused: boolean) => put<{ ok: true; paused: boolean }>(`/api/call-recordings/reps/${encodeURIComponent(userId)}/pause`, { paused })
 };
 

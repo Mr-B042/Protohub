@@ -11,8 +11,9 @@ const real = params.get("real") === "1";
 const setupDone = params.get("setup") !== "0";
 let status = {
   microphone: true, phone: true, callLog: true, notifications: setupDone, accessibility: setupDone, enabled: true, source: 0,
-  sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14", whatsAppOk: Number(params.get("waok") ?? 2), whatsAppSilent: Number(params.get("wasilent") ?? 0)
-};
+  sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14", whatsAppOk: Number(params.get("waok") ?? 2), whatsAppSilent: Number(params.get("wasilent") ?? 0),
+  batteryOk: params.get("battery") === "1", brand: params.get("brand") ?? "tecno", appVersion: "1.5"
+} as any;
 let recordings: any[] = params.get("empty") === "1" ? [] : [
   { name: "wa_20261207_093010_VOICE_RECOGNITION.m4a", bytes: 640_000, seconds: 158, savedAt: 0, phone: "+2348031234567", direction: "", app: "whatsapp", upload: { state: "uploaded", orderId: "6021" } },
   { name: "wa_20261207_090244_VOICE_RECOGNITION.m4a", bytes: 90_000, seconds: 22, savedAt: 0, phone: "", direction: "", app: "whatsapp", silent: true },
@@ -48,7 +49,9 @@ const sample: any = {
   getLog: () => ok({ log }),
   clearLog: () => ok(undefined),
   setPendingCall: () => ok(undefined),
-  markUploaded: () => ok(undefined)
+  markUploaded: () => ok(undefined),
+  askBatteryExemption: () => { status = { ...status, batteryOk: true }; return ok(status); },
+  openAutoStart: () => ok({ opened: "autostart" })
 };
 // ?rep=1 shows what a rep sees (no switch, no team panel).
 const leader = params.get("rep") !== "1";

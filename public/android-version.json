@@ -1,12 +1,12 @@
 {
-  "versionCode": 5,
-  "versionName": "1.4",
+  "versionCode": 6,
+  "versionName": "1.5",
   "minVersionCode": 1,
   "releasedAt": "2026-12-07",
   "url": "https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk",
   "notes": [
-    "WhatsApp calls with customers are recorded and added to their order",
-    "Silent recordings are spotted and not sent",
-    "Customer calls are sent to Protohub and added to their order or cart"
+    "Battery and auto-start step so the phone does not stop the call recorder",
+    "The phone tells Protohub whether the recorder is working",
+    "WhatsApp calls with customers are recorded and added to their order"
   ]
 }

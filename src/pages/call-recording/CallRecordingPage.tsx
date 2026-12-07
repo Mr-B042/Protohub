@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility, AlertTriangle, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
+  Accessibility, AlertTriangle, BatteryCharging, Power, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
-import { CallRecorder, callRecorderAvailable, inAndroidApp, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
+import { CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
 import { callRecordingsApi, usersApi } from "../../lib/api";
 import { syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
@@ -467,7 +467,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
         </div>
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div className="space-y-5">
           {/* ── Set-up checklist ─────────────────────── */}
           <Card>
@@ -529,6 +529,9 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
               </li>
             </ul>
           </Card>
+
+          {/* ── Keep it running (app 1.5) ─────────────── */}
+          <KeepRunning status={status} busy={busy} run={run} />
 
           {/* ── On / off ─────────────────────────────── */}
           <Card>
@@ -719,5 +722,85 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
         </div>
       </div>
     </div>
+  );
+}
+
+// Phones like Tecno, Infinix, itel and Xiaomi close apps in the background to
+// save battery, which switches the recorder off without anyone noticing.
+const BRAND_NAMES: Record<string, string> = {
+  tecno: "Tecno", infinix: "Infinix", itel: "itel", xiaomi: "Xiaomi", redmi: "Redmi", poco: "Poco", oppo: "Oppo", realme: "Realme",
+  vivo: "Vivo", huawei: "Huawei", honor: "Honor", samsung: "Samsung", oneplus: "OnePlus", asus: "Asus"
+};
+const AUTOSTART_HOW: Record<string, string> = {
+  tecno: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  infinix: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  itel: "Find Protohub in the list and switch it on. If you see \"Allow background running\", switch that on too.",
+  xiaomi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  redmi: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  poco: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
+  samsung: "Under Background usage limits, make sure Protohub is not in \"Sleeping apps\" or \"Deep sleeping apps\".",
+};
+
+function KeepRunning({ status, busy, run }: {
+  status: CallRecorderStatus | null;
+  busy: string | null;
+  run: (key: string, action: () => Promise<unknown>, failMessage: string) => Promise<void>;
+}) {
+  const [autoDone, setAutoDone] = useState(autostartDone());
+  const [opened, setOpened] = useState(false);
+  if (!status) return null;
+  const oldApp = typeof status.batteryOk !== "boolean";
+  const brandKey = (status.brand || status.device.split(" ")[0] || "").toLowerCase();
+  const brand = BRAND_NAMES[brandKey] ?? "";
+  const howTo = AUTOSTART_HOW[brandKey] ?? "Find Protohub and switch on Auto-start or \"Allow background activity\". If you only see App info, tap Battery and pick \"Unrestricted\".";
+  const done = (oldApp ? 0 : status.batteryOk ? 1 : 0) + (autoDone ? 1 : 0);
+  return (
+    <Card>
+      <CardHead icon={Power} title="Keep the recorder running" sub={`So ${brand ? `your ${brand}` : "the phone"} does not switch it off to save battery`}
+        right={<span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${done === 2 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{done} of 2</span>} />
+      <ul className="space-y-2 p-4 sm:p-5">
+        <li className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${status.batteryOk ? "border-emerald-100 bg-emerald-50/40" : "border-gray-200 bg-white"}`}>
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${status.batteryOk ? "bg-emerald-100 text-emerald-700" : "bg-amber-50 text-amber-600"}`}><BatteryCharging className="h-4 w-4" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-gray-900">No battery limits</p>
+            <p className="text-xs text-gray-500">{oldApp ? "Update the Protohub app to do this step" : "Tap Allow on the message that opens"}</p>
+          </div>
+          {status.batteryOk ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
+          ) : oldApp ? (
+            <a href="/protohub.apk" className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm">Update</a>
+          ) : (
+            <button type="button" disabled={busy !== null} onClick={() => run("battery", () => CallRecorder.askBatteryExemption(), "Could not open battery settings")}
+              className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Allow</button>
+          )}
+        </li>
+        <li className={`rounded-xl border px-3 py-2.5 ${autoDone ? "border-emerald-100 bg-emerald-50/40" : "border-gray-200 bg-white"}`}>
+          <div className="flex items-center gap-3">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${autoDone ? "bg-emerald-100 text-emerald-700" : "bg-amber-50 text-amber-600"}`}><Power className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-gray-900">Auto-start</p>
+              <p className="text-xs text-gray-500">Lets the recorder start again after the phone restarts</p>
+            </div>
+            {autoDone ? (
+              <button type="button" onClick={() => { setAutostartDone(false); setAutoDone(false); }}
+                className="!min-h-0 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</button>
+            ) : oldApp ? null : (
+              <button type="button" disabled={busy !== null} onClick={() => run("autostart", async () => { await CallRecorder.openAutoStart(); setOpened(true); }, "Could not open the auto-start screen")}
+                className="!min-h-0 inline-flex items-center gap-1 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Open <ChevronRight className="h-3.5 w-3.5" /></button>
+            )}
+          </div>
+          {!autoDone && !oldApp && (
+            <div className="mt-3 space-y-2 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-700">
+              <p>{howTo}</p>
+              <button type="button" disabled={!opened} onClick={() => { setAutostartDone(true); setAutoDone(true); }}
+                className="!min-h-0 inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 font-bold text-emerald-700 disabled:opacity-40">
+                <Check className="h-3.5 w-3.5" /> I've switched it on
+              </button>
+              {!opened && <p className="text-[11px] text-gray-400">Tap Open first.</p>}
+            </div>
+          )}
+        </li>
+      </ul>
+    </Card>
   );
 }

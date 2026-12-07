@@ -107,6 +107,7 @@ import salesScriptRoutes from "./routes/sales-scripts.js";
 import salesScriptingRoutes from "./routes/sales-scripting.js";
 import bugReportRoutes, { runIssueResponseAlerts } from "./routes/bug-reports.js";
 import callRecordingRoutes, { deleteOldCallRecordings } from "./routes/call-recordings.js";
+import { runCallRecorderAlerts } from "./lib/call-recorder-health.js";
 import { runWeeklyReportReminders } from "./lib/weekly-report-data.js";
 import { runHeadOfSalesDeliveryAlerts } from "./lib/hos-delivery-alerts.js";
 import recoveryRepKpiRoutes from "./routes/recovery-rep-kpi.js";
@@ -620,6 +621,18 @@ cron.schedule("*/10 7-20 * * *", async () => {
 }
 
 // ── Follow-up KPI nightly close — 22:00 Africa/Lagos (21:00 UTC) ──
+// Call recorder health (Bright, 7 Dec 2026): a rep's recorder off, or their
+// phone quiet for 3 hours, alerts leaders once a day. Working hours are checked
+// in Lagos time inside the job, so the cron itself can run wide.
+if (ENABLE_BACKGROUND_JOBS) {
+cron.schedule("*/15 * * * *", async () => {
+  try {
+    const sent = await runCallRecorderAlerts();
+    if (sent > 0) logger.info("cron: call recorder alerts", { sent });
+  } catch (e) { logger.error("cron: call recorder alerts crashed", { error: (e as Error).message }); }
+});
+}
+
 // Recovery callbacks. A rep promising "I'll call you Thursday" had nothing
 // reminding them: the order follow-up notifier fires on the DELIVERY schedule
 // and skips Failed/Cancelled, which is every order a Recovery Rep owns.
