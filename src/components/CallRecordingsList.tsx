@@ -147,7 +147,7 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
                     {row.direction === "out" ? <PhoneOutgoing className="h-3.5 w-3.5 text-slate-400" /> : row.direction === "in" ? <PhoneIncoming className="h-3.5 w-3.5 text-slate-400" /> : null}
                     <span className="truncate">{row.repName || "A rep"} · {when(row.startedAt)}</span>
                   </p>
-                  <p className="text-[11px] text-slate-500">{row.method?.startsWith("WHATSAPP") ? "WhatsApp call" : row.direction === "out" ? "Rep called the customer" : row.direction === "in" ? "Customer called" : row.matchedBy === "added" ? "Added from an iPhone" : "Call"}{row.seconds ? ` · ${clock(row.seconds)}` : ""}</p>
+                  <p className="text-[11px] text-slate-500">{row.method?.startsWith("WHATSAPP") ? "WhatsApp call" : row.direction === "out" ? "Rep called the customer" : row.direction === "in" ? "Customer called" : row.matchedBy === "added" ? "Added from an iPhone" : "Call"}{row.seconds ? ` · ${clock(row.seconds)}` : ""}{row.method?.startsWith("PHONE_RECORDER") ? " · both voices" : ""}{row.method?.endsWith("_HEADSET") ? " · on a headset" : ""}</p>
                   {row.elsewhere && (
                     <span className="mt-1 inline-flex max-w-full items-center gap-1 truncate rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
                       {row.elsewhere.kind === "order" ? `From their order ${row.elsewhere.id}` : "From their cart"}

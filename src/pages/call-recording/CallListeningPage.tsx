@@ -454,7 +454,7 @@ export default function CallListeningPage({
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${c.kind === "whatsapp" ? "bg-emerald-50 text-emerald-700" : c.kind === "iphone" ? "bg-slate-100 text-slate-700" : "bg-blue-50 text-blue-700"}`}>
-                        <KindIcon size={12} /> {KIND_LABEL[c.kind]}{c.direction ? (c.direction === "in" ? " · in" : " · out") : ""}
+                        <KindIcon size={12} /> {KIND_LABEL[c.kind]}{c.direction ? (c.direction === "in" ? " · in" : " · out") : ""}{c.method?.endsWith("_HEADSET") ? " · headset" : ""}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-700">{clock(c.seconds)}</td>

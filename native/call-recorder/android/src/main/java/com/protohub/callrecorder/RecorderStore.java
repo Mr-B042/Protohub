@@ -105,8 +105,17 @@ final class RecorderStore {
         prefs(c).edit().putString("pf_" + name, json).apply();
     }
 
+    /** App 1.7: the call went through a headset ("bluetooth" / "wired"). */
+    static String headset(Context c, String name) {
+        return prefs(c).getString("hs_" + name, null);
+    }
+
+    static void setHeadset(Context c, String name, String kind) {
+        prefs(c).edit().putString("hs_" + name, kind).apply();
+    }
+
     static void forget(Context c, String name) {
-        prefs(c).edit().remove("up_" + name).remove("call_" + name).remove("silent_" + name).remove("pf_" + name).apply();
+        prefs(c).edit().remove("up_" + name).remove("call_" + name).remove("silent_" + name).remove("pf_" + name).remove("hs_" + name).apply();
     }
 
     // ---- WhatsApp: number handed over by Protohub when the rep opened WhatsApp from an order ----

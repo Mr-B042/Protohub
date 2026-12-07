@@ -659,8 +659,12 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                             {rec.phoneFile
                               ? <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700"><AudioLines className="h-3 w-3" />Phone recorder · both voices</span>
                               : d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
+                            {rec.headset && <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-amber-700"><Headphones className="h-3 w-3" />{rec.headset === "bluetooth" ? "Bluetooth headset" : "Wired headset"}</span>}
                             <UploadChip rec={rec} callLogAllowed={!!status?.callLog} />
                           </div>
+                          {rec.headset && !rec.phoneFile && (
+                            <p className="mt-1.5 text-[11px] leading-snug text-amber-800">On a headset Protohub hears only you. Switch on your phone's automatic call recording (in "Record both voices" above) so the customer is recorded too.</p>
+                          )}
                           {rec.upload?.state === "not_customer" && !rec.silent && account.customerSearch && (
                             <button type="button" onClick={() => setLinking(rec)}
                               className="!min-h-0 mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#1F8FE0]">

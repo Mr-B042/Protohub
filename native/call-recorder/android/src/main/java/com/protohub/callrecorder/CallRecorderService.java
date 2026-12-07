@@ -78,6 +78,9 @@ public class CallRecorderService extends AccessibilityService {
     // Loudness while recording: a file that never gets loud is silent.
     private volatile int peak = 0;
     private volatile boolean recordingWhatsApp = false;
+    // App 1.7: the call went through a headset ("bluetooth" / "wired"). The phone's
+    // microphone is then not used, so our own recording hears little or nothing.
+    private volatile String headset = null;
 
     /**
      * Backup check every 2 seconds. The call listener can go quiet (seen on the
@@ -108,6 +111,11 @@ public class CallRecorderService extends AccessibilityService {
                 MediaRecorder r = recorder;
                 if (r != null) {
                     try { peak = Math.max(peak, r.getMaxAmplitude()); } catch (Exception ignored) {}
+                    // A headset can be connected part-way through the call.
+                    if (headset == null) {
+                        headset = headsetNow(am);
+                        if (headset != null) RecorderStore.add(CallRecorderService.this, "Call moved to a " + headsetLabel(headset));
+                    }
                 }
             } catch (Exception ignored) {
             }
@@ -247,6 +255,8 @@ public class CallRecorderService extends AccessibilityService {
             recorder = r;
             currentFile = file;
             peak = 0;
+            headset = headsetNow((AudioManager) getSystemService(Context.AUDIO_SERVICE));
+            if (headset != null) RecorderStore.add(this, "Call is on a " + headsetLabel(headset));
             recordingWhatsApp = waActive;
             if (waActive) RecorderStore.setCallInfo(this, file.getName(), whatsAppInfo());
             startedAt = System.currentTimeMillis();
@@ -271,6 +281,10 @@ public class CallRecorderService extends AccessibilityService {
             // Real speech peaks in the thousands; a blocked microphone stays near 0.
             boolean silent = secs >= 5 && peak < 300;
             RecorderStore.markLoudness(this, currentFile.getName(), recordingWhatsApp, silent);
+            if (headset != null) {
+                RecorderStore.setHeadset(this, currentFile.getName(), headset);
+                RecorderStore.add(this, "PROBLEM: this call was on a " + headsetLabel(headset) + ". Protohub's own recording hears only you. The phone's own call recorder still records both voices.");
+            }
             if (silent) {
                 RecorderStore.add(this, "PROBLEM: " + (recordingWhatsApp ? "this WhatsApp call" : "this call") + " was recorded silent. This phone blocks recording with this method. Try another way to record.");
             }
@@ -284,7 +298,35 @@ public class CallRecorderService extends AccessibilityService {
         recorder = null;
         currentFile = null;
         recordingWhatsApp = false;
+        headset = null;
         leaveForeground();
+    }
+
+    /**
+     * App 1.7: is the call going through a headset? Android 12+ says which device
+     * carries the call; older phones only say whether Bluetooth / a wired headset is on.
+     * Needs no permission.
+     */
+    static String headsetNow(AudioManager am) {
+        if (am == null) return null;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                android.media.AudioDeviceInfo d = am.getCommunicationDevice();
+                if (d == null) return null;
+                int t = d.getType();
+                if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == 26 /* TYPE_BLE_HEADSET */) return "bluetooth";
+                if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) return "wired";
+                return null;
+            }
+            if (am.isBluetoothScoOn()) return "bluetooth";
+            if (am.isWiredHeadsetOn()) return "wired";
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    static String headsetLabel(String kind) {
+        return "bluetooth".equals(kind) ? "Bluetooth headset" : "wired headset";
     }
 
     /** A visible "Recording call" notice; also keeps Android from stopping the microphone mid-call. */

@@ -1,12 +1,12 @@
 {
-  "versionCode": 7,
-  "versionName": "1.6",
+  "versionCode": 8,
+  "versionName": "1.7",
   "minVersionCode": 1,
   "releasedAt": "2026-12-07",
   "url": "https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk",
   "notes": [
-    "Calls are sent with both voices: Protohub uses the recording your phone's own Phone app makes",
-    "New set-up step: switch on your phone's automatic call recording once",
-    "Ordinary songs and WhatsApp voice notes are never touched"
+    "Calls made on a Bluetooth or wired headset are marked, so you know why Protohub's own recording hears only you",
+    "Calls are sent with both voices when your phone's own call recording is on",
+    "New set-up step: switch on your phone's automatic call recording once"
   ]
 }

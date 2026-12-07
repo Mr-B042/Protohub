@@ -22,7 +22,7 @@ const phoneFiles: any[] = params.get("pf") === "0" ? [] : [
 let recordings: any[] = params.get("empty") === "1" ? [] : [
   { name: "wa_20261207_093010_VOICE_RECOGNITION.m4a", bytes: 640_000, seconds: 158, savedAt: 0, phone: "+2348031234567", direction: "", app: "whatsapp", upload: { state: "uploaded", orderId: "6021" } },
   { name: "wa_20261207_090244_VOICE_RECOGNITION.m4a", bytes: 90_000, seconds: 22, savedAt: 0, phone: "", direction: "", app: "whatsapp", silent: true },
-  { name: "call_20261206_151502_VOICE_RECOGNITION.m4a", bytes: 220_000, seconds: 52, savedAt: Date.now() - 5000, phone: "08031234567", direction: "out" },
+  { name: "call_20261206_151502_VOICE_RECOGNITION.m4a", bytes: 220_000, seconds: 52, savedAt: Date.now() - 5000, phone: "08031234567", direction: "out", headset: "bluetooth" },
   { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0, phone: "08168580493", direction: "out", upload: { state: "uploaded", orderId: "5918" }, ...(phoneFiles[0] ? { phoneFile: phoneFiles[0] } : {}) },
   { name: "call_20261206_112045_MIC.m4a", bytes: 402_000, seconds: 97, savedAt: 0, phone: "07012345678", direction: "in", upload: { state: "uploaded", cartId: "c1" } },
   { name: "call_20261205_164730_VOICE_RECOGNITION.m4a", bytes: 61_000, seconds: 15, savedAt: 0, phone: "08099998888", direction: "in", upload: { state: "not_customer" } }
