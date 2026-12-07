@@ -32,6 +32,7 @@ const phone = (over: Partial<RecorderPhone>): RecorderPhone => ({
   callLogOk: true, batteryOk: true, autostartDone: true, failed: 0, waiting: 0, lastError: null, lastRecordingAt: ago(40), checkedAt: ago(3), firstSeenAt: ago(9000),
   health: "ok", reasons: [], leader: false, ...over
 });
+const recReps = ["Chelsea", "Chidinma", "Delight Ogbonna", "Esther", "Precious"].map((name, i) => ({ userId: `r${i}`, name, role: "Sales Rep", on: false }));
 const phones: RecorderPhone[] = [
   phone({ userId: "r1", name: "Chioma Okafor" }),
   phone({ userId: "r2", name: "Tunde Bello", device: "Infinix X6831", recorderOn: false, health: "off", reasons: ["The recorder switch (Accessibility) is off"], checkedAt: ago(12) }),
@@ -43,10 +44,11 @@ let marks: CallMark[] = [
   { id: "m2", atSeconds: 241, note: "Offered the 2-pack here. Use this line!", by: "Divine Manager", byId: "m2", at: ago(400) }
 ];
 const api: CallListeningApi = {
-  phones: async () => ({ phones, canGrant: true, notSetUp: [
+  phones: async () => ({ phones, canGrant: true, recordingReps: recReps.map((r) => ({ ...r })), notSetUp: [
     { userId: "n1", name: "Emeka Obi", role: "Sales Rep", hasPage: false }, { userId: "n2", name: "Fatima Sani", role: "Recovery Rep", hasPage: false },
     { userId: "n3", name: "Grace Udo", role: "Sales Rep", hasPage: true }
   ] }),
+  setPaused: async (id, paused) => { const r = recReps.find((x) => x.userId === id); if (r) r.on = !paused; return { ok: true, paused }; },
   enableReps: async (ids) => ({ ok: true, added: ids.length, told: ids.length }),
   coverage: async (day) => ({ day, reps: [
     { repId: "u1", repName: "Chelsea", day, logged: 14, recorded: 6, customers: { "order|6900": "Ngozi Okafor", "order|6911": "Ibrahim Musa", "cart|c-91": "Ada" },
