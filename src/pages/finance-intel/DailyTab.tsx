@@ -11,7 +11,7 @@ import PeriodBar, { type SetView, type View } from "./PeriodBar";
 import {
   AD, PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
   inRange, insights as buildInsights, isDelivered, matches, pct, periodLabel, presetOf, presetPeriod, recovery, shiftPeriod, shortDay,
-  agentStockAtEnd, stockAtEnd, stockSnapshot, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
+  agentSnapshot, agentStockAtEnd, stockAtEnd, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
 } from "./model";
 
 /** "486 + 56 on the way": pieces with agents, and what is travelling to them. */
@@ -131,7 +131,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
   const cashIn = sum(agentRows, (a) => a.remitted);
 
   // ── Stock and money put into it ──
-  const snap = useMemo(() => (stock ? stockSnapshot(stock, cp, filter.productId) : null), [stock, cp.from, cp.to, filter.productId]);
+  const snap = useMemo(() => (stock ? agentSnapshot(stock, cp, filter.productId, filter.agentId || undefined) : null), [stock, cp.from, cp.to, filter.productId, filter.agentId]);
   const overall = useMemo(() => (stock ? recovery(stock, ctx.orders, ctx.unitCost, filter.productId ?? null) : null), [stock, ctx.orders, ctx.unitCost, filter.productId]);
   const perProduct = useMemo(() => (stock ? ctx.products.filter((p) => p.onForm).map((p) => ({ p, r: recovery(stock, ctx.orders, ctx.unitCost, p.id) }))
     .filter((x) => x.r.investment > 0).sort((a, b) => b.r.investment - a.r.investment) : []), [stock, ctx.orders, ctx.unitCost, ctx.products]);
@@ -142,7 +142,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
     const now = stockAtEnd(stock, stock.today);
     return ctx.products.filter((p) => p.onForm).map((p) => ({ name: p.name, left: Math.max(0, now.get(p.id) ?? 0) })).filter((x) => x.left <= 20).sort((a, b) => a.left - b.left);
   }, [stock, ctx.products]);
-  const deliveredPieces = sum(deliveredFor(ctx.orders, cp, "calendar", { productId: filter.productId }), (o) => sum(o.lines.filter((l) => !filter.productId || l.productId === filter.productId), (l) => l.qty));
+  const deliveredPieces = sum(deliveredFor(ctx.orders, cp, "calendar", { productId: filter.productId, agentId: filter.agentId }), (o) => sum(o.lines.filter((l) => !filter.productId || l.productId === filter.productId), (l) => l.qty));
 
   const ins = useMemo(() => buildInsights(productRows, agentRows, money), [productRows, agentRows, money]);
   const alertRows = buildAlerts({ agents: agentRows, lowStock, netProfit: head.now.netProfit, sharedCostsLeftOut: head.now.sharedCostsLeftOut, money });
@@ -228,7 +228,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       ...productRows.map((x) => [x.name, x.placed, x.delivered, x.rate?.toFixed(1), x.units, r(x.revenue), r(x.cogs), r(x.adSpend), r(x.net), x.margin?.toFixed(1), x.stockLeft ?? "", x.onTheWay ?? ""]),
       [], ["Agent", "Orders", "Delivered", "DR %", "Revenue", "Cash remitted", "Holding now"],
       ...agentRows.map((a) => [a.name, a.placed, a.delivered, a.rate?.toFixed(1), r(a.revenue), r(a.remitted), r(a.holding)]),
-      ...(snap?.known ? [[], ["Stock (pieces)", ""], ["Opening", snap.opening], ["Received", snap.received], ["Sent to agents", snap.toAgents], ["Taken off for deliveries", snap.delivered], ["Corrections & put-backs", snap.adjust], ["Remaining", snap.closing]] : [])
+      ...(snap?.known ? [[], ["Stock with agents (pieces)", ""], ["Opening", snap.opening], ["Received by agents", snap.received], ["Taken off for deliveries", snap.delivered], ["Sent back or moved on", snap.sentOut], ["Corrections & put-backs", snap.adjust], ["Stock with agents", snap.closing], ...(snap.onTheWay !== null ? [["On the way to agents", snap.onTheWay]] : [])] : [])
     ]);
   };
 
@@ -364,21 +364,21 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
           )}
         </Panel>
 
-        <Panel title="Inventory Snapshot" sub={filter.productId ? productName.get(filter.productId) : "Warehouse + agent hubs + waybills on the way"}>
+        <Panel title="Inventory Snapshot" sub={`${filter.productId ? productName.get(filter.productId) : "All products"} · stock with agents (warehouse not included)`}>
           {snap ? !snap.known ? <Empty>The stock log is exact from {dayLabel(stock!.start)}. Pick dates from then on.</Empty> : (
             <div className="space-y-1.5">
               {([
-                [Boxes, "Opening stock", snap.opening, ""], [PackagePlus, "Goods received", snap.received, "into the warehouse from suppliers"],
-                [Truck, "Sent to agents", snap.toAgents, "moved inside the network"], [PackageCheck, "Taken off for deliveries", snap.delivered, "when the stock check closes them"],
-                [Undo2, "Corrections & put-backs", snap.adjust, "+ / −"], [Layers, "Remaining stock", snap.closing, ""]
+                [Boxes, "Opening stock with agents", snap.opening, ""], [PackagePlus, "Received by agents", snap.received, "from the warehouse and other agents"],
+                [PackageCheck, "Taken off for deliveries", snap.delivered, "when the stock check closes them"], [Truck, "Sent back or moved on", snap.sentOut, "to the warehouse or another agent"],
+                [Undo2, "Corrections & put-backs", snap.adjust, "+ / −"], [Layers, "Stock with agents", snap.closing, ""]
               ] as Array<[Icon, string, number, string]>).map(([I, l, v, hint], i) => (
                 <div key={l} className={`flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 ${i === 5 ? "bg-violet-50 dark:bg-violet-500/10" : ""}`}>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/15"><I className="h-4 w-4" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-[13px] text-gray-800 dark:text-slate-200">{l}</span>{hint && <span className="block text-[10.5px] text-gray-500">{hint}</span>}</span>
-                  <b className="text-[14px] text-gray-900 dark:text-slate-50">{i === 4 && v > 0 ? "+" : ""}{n0(v)} pcs</b>
+                  <b className="whitespace-nowrap text-[14px] text-gray-900 dark:text-slate-50">{i === 4 && v > 0 ? "+" : ""}{i === 3 && v > 0 ? "−" : ""}{n0(v)} pcs{i === 5 && snap.onTheWay ? <span className="font-bold text-sky-600"> + {n0(snap.onTheWay)} on the way</span> : null}</b>
                 </div>
               ))}
-              <p className="m-0 pt-1 text-[11px] text-gray-500">Delivered in these dates: <b>{n0(deliveredPieces)} pcs</b>. Pieces come off stock when the stock check closes a delivery, which can be a day or two later. Back to warehouse from agents: {n0(snap.toWarehouse)} pcs.</p>
+              <p className="m-0 pt-1 text-[11px] text-gray-500">Delivered in these dates: <b>{n0(deliveredPieces)} pcs</b>. Pieces come off stock when the stock check closes a delivery, which can be a day or two later. Warehouse stock is not counted here.</p>
             </div>
           ) : <StockState loading={stockLoading} error={stockError} retry={reloadStock} />}
         </Panel>
