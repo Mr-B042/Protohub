@@ -89,6 +89,7 @@ cp android/app/build/outputs/apk/debug/app-debug.apk public/protohub.apk
 | 4 (1.3) | 6 Dec 2026 | Call recorder: + READ_CALL_LOG (asked on the Call Recording page as "Call history") to read which number each recorded call was with; new `markUploaded` method; recordings of customer calls upload to Protohub (migration 380) |
 | 5 (1.4) | 7 Dec 2026 | Call recorder: WhatsApp / WhatsApp Business calls (accessibility events from those two packages only, canRetrieveWindowContent to read the number on the call screen, MODE_IN_COMMUNICATION), silence check (getMaxAmplitude), `setPendingCall` |
 | 6 (1.5) | 7 Dec 2026 | Call recorder: REQUEST_IGNORE_BATTERY_OPTIMIZATIONS + `askBatteryExemption`, `openAutoStart` (maker auto-start screens via <queries> packages, falls back to app info), status gains batteryOk/brand/appVersion; the web app checks in every 5 min (`/api/call-recordings/checkin`) |
+| 7 (1.6) | 7 Dec 2026 | Call recorder: READ_MEDIA_AUDIO (+ READ_EXTERNAL_STORAGE ≤ Android 12) asked as "music and audio"; finds the phone's OWN call recording of each call in MediaStore (folder/name says call, not WhatsApp/Telegram; saved within the call window; similar length; browser-playable type) and `listRecordings` returns it as `phoneFile`; `readRecording({phoneFile:true})`, `listPhoneRecordings`, `openCallSettings` (TelecomManager.ACTION_SHOW_CALL_SETTINGS) |
 
 ## Cutting a Play Store release (in Android Studio)
 

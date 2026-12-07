@@ -1,12 +1,12 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5",
+  "versionCode": 7,
+  "versionName": "1.6",
   "minVersionCode": 1,
   "releasedAt": "2026-12-07",
   "url": "https://raw.githubusercontent.com/Mr-B042/Protohub/main/public/protohub.apk",
   "notes": [
-    "Battery and auto-start step so the phone does not stop the call recorder",
-    "The phone tells Protohub whether the recorder is working",
-    "WhatsApp calls with customers are recorded and added to their order"
+    "Calls are sent with both voices: Protohub uses the recording your phone's own Phone app makes",
+    "New set-up step: switch on your phone's automatic call recording once",
+    "Ordinary songs and WhatsApp voice notes are never touched"
   ]
 }

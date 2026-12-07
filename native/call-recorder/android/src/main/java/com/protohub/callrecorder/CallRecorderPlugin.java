@@ -38,7 +38,11 @@ import java.util.List;
                 @Permission(alias = "microphone", strings = {Manifest.permission.RECORD_AUDIO}),
                 @Permission(alias = "phone", strings = {Manifest.permission.READ_PHONE_STATE}),
                 @Permission(alias = "notifications", strings = {"android.permission.POST_NOTIFICATIONS"}),
-                @Permission(alias = "callLog", strings = {Manifest.permission.READ_CALL_LOG})
+                @Permission(alias = "callLog", strings = {Manifest.permission.READ_CALL_LOG}),
+                // App 1.6: the phone's own call recordings. Two aliases because
+                // Android 13 replaced the storage permission with "audio files".
+                @Permission(alias = "audioFiles", strings = {"android.permission.READ_MEDIA_AUDIO"}),
+                @Permission(alias = "storage", strings = {Manifest.permission.READ_EXTERNAL_STORAGE})
         }
 )
 public class CallRecorderPlugin extends Plugin {
@@ -70,7 +74,17 @@ public class CallRecorderPlugin extends Plugin {
         r.put("batteryOk", batteryOk());
         r.put("brand", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase());
         r.put("appVersion", appVersion());
+        // App 1.6: may Protohub read the phone's own call recordings?
+        r.put("phoneRecordings", phoneRecordingsAllowed());
         return r;
+    }
+
+    private String audioAlias() {
+        return Build.VERSION.SDK_INT >= 33 ? "audioFiles" : "storage";
+    }
+
+    private boolean phoneRecordingsAllowed() {
+        return granted(audioAlias());
     }
 
     private boolean granted(String alias) {
@@ -88,6 +102,11 @@ public class CallRecorderPlugin extends Plugin {
     @PluginMethod
     public void requestAccess(PluginCall call) {
         String name = call.getString("name", "");
+        if ("phoneRecordings".equals(name)) {
+            if (phoneRecordingsAllowed()) { call.resolve(status()); return; }
+            requestPermissionForAlias(audioAlias(), call, "audioCallback");
+            return;
+        }
         if (!"microphone".equals(name) && !"phone".equals(name) && !"notifications".equals(name) && !"callLog".equals(name)) {
             call.reject("Unknown permission: " + name);
             return;
@@ -107,6 +126,157 @@ public class CallRecorderPlugin extends Plugin {
         RecorderStore.add(getContext(), label + (ok ? " allowed" : " NOT allowed"));
         if ("phone".equals(name) && ok && CallRecorderService.running != null) CallRecorderService.running.listenForCalls();
         call.resolve(status());
+    }
+
+    @PermissionCallback
+    private void audioCallback(PluginCall call) {
+        boolean ok = phoneRecordingsAllowed();
+        RecorderStore.add(getContext(), "Phone's own recordings " + (ok ? "allowed" : "NOT allowed"));
+        call.resolve(status());
+    }
+
+    /** Opens the phone app's call settings, where its own "record calls automatically" switch lives. */
+    @PluginMethod
+    public void openCallSettings(PluginCall call) {
+        JSObject r = new JSObject();
+        Intent[] tries = {
+                new Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS),
+                new Intent(Intent.ACTION_DIAL)
+        };
+        for (Intent i : tries) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getActivity().startActivity(i);
+                r.put("opened", i.getAction() != null && i.getAction().equals(Intent.ACTION_DIAL) ? "dialer" : "settings");
+                RecorderStore.add(getContext(), "Opened the phone app's " + r.getString("opened"));
+                call.resolve(r);
+                return;
+            } catch (Exception ignored) {
+                // Not on this phone: try the next one.
+            }
+        }
+        call.reject("This phone did not open its call settings. Open the Phone app, then its Settings.");
+    }
+
+    /**
+     * App 1.6: the phone's own call recordings from the last few days (newest first), so the
+     * page can show that the phone's recorder is working and where it saves.
+     */
+    @PluginMethod
+    public void listPhoneRecordings(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("allowed", phoneRecordingsAllowed());
+        JSArray out = new JSArray();
+        if (phoneRecordingsAllowed()) {
+            long now = System.currentTimeMillis();
+            for (JSObject o : queryPhoneRecordings(now - 7L * 86_400_000L, now + 60_000L)) {
+                out.put(o);
+                if (out.length() >= 20) break;
+            }
+        }
+        r.put("recordings", out);
+        call.resolve(r);
+    }
+
+    // Words in the folder or file name that mark a phone's own CALL recording
+    // (Xiaomi MIUI/sound_recorder/call_rec, Samsung Recordings/Call, Tecno/Infinix
+    // Recordings/Call or PhoneRecord, Oppo/Realme Music/Recordings/Call Recordings).
+    private static final String[] CALL_WORDS = {"call", "phonerecord", "phone_record", "voicecall"};
+    // Never someone else's app: WhatsApp voice notes, Telegram etc.
+    private static final String[] NOT_CALL_WORDS = {"whatsapp", "telegram", "voice notes", "voice_notes"};
+
+    private static boolean looksLikeCallRecording(String folder, String name) {
+        String s = ((folder == null ? "" : folder) + "/" + (name == null ? "" : name)).toLowerCase(java.util.Locale.ROOT);
+        for (String w : NOT_CALL_WORDS) if (s.contains(w)) return false;
+        for (String w : CALL_WORDS) if (s.contains(w)) return true;
+        return false;
+    }
+
+    /** Call-like audio files the phone saved (by time of last change) between from and to (ms). */
+    private List<JSObject> queryPhoneRecordings(long fromMs, long toMs) {
+        List<JSObject> found = new ArrayList<>();
+        Uri uri = Build.VERSION.SDK_INT >= 29
+                ? android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+                : android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        String folderCol = Build.VERSION.SDK_INT >= 29 ? android.provider.MediaStore.MediaColumns.RELATIVE_PATH : android.provider.MediaStore.MediaColumns.DATA;
+        String[] cols = {
+                android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE,
+                android.provider.MediaStore.MediaColumns.MIME_TYPE,
+                android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+                android.provider.MediaStore.Audio.AudioColumns.DURATION,
+                folderCol
+        };
+        String where = android.provider.MediaStore.MediaColumns.DATE_MODIFIED + " BETWEEN ? AND ?";
+        String[] args = {String.valueOf(fromMs / 1000), String.valueOf(toMs / 1000)};
+        try (android.database.Cursor c = getContext().getContentResolver().query(uri, cols, where, args,
+                android.provider.MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+            if (c == null) return found;
+            while (c.moveToNext()) {
+                String name = c.getString(1);
+                String folder = c.getString(6);
+                if (Build.VERSION.SDK_INT < 29 && folder != null) {
+                    // DATA is the full path: keep the folder part only.
+                    int cut = folder.lastIndexOf('/');
+                    folder = cut > 0 ? folder.substring(0, cut) : folder;
+                }
+                if (!looksLikeCallRecording(folder, name)) continue;
+                JSObject o = new JSObject();
+                o.put("id", c.getLong(0));
+                o.put("name", name == null ? "" : name);
+                o.put("bytes", c.getLong(2));
+                o.put("mimeType", c.getString(3) == null ? "" : c.getString(3));
+                o.put("savedAt", c.getLong(4) * 1000L);
+                o.put("seconds", c.getLong(5) / 1000L);
+                o.put("folder", folder == null ? "" : folder);
+                found.add(o);
+            }
+        } catch (Exception e) {
+            RecorderStore.add(getContext(), "Could not look for the phone's own recordings: " + e.getMessage());
+        }
+        return found;
+    }
+
+    // Sound types a web browser can play; others (AMR, 3GP) stay on the phone.
+    private static boolean playable(String mime, String name) {
+        String m = mime == null ? "" : mime.toLowerCase(java.util.Locale.ROOT);
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("amr") || m.contains("3gp") || n.endsWith(".amr") || n.endsWith(".3gp")) return false;
+        return m.startsWith("audio/") || n.endsWith(".mp3") || n.endsWith(".m4a") || n.endsWith(".aac") || n.endsWith(".wav") || n.endsWith(".ogg") || n.endsWith(".opus");
+    }
+
+    /**
+     * The phone's own recording of the same call as our file: saved between just before the call
+     * started and a few minutes after it ended, about as long as the call, closest to the end.
+     * Found once, then kept; null while the phone has not saved (or indexed) it yet.
+     */
+    private JSObject phoneFileFor(File f, long started, long seconds, java.util.Set<Long> taken) {
+        String saved = RecorderStore.phoneFile(getContext(), f.getName());
+        if (saved != null) {
+            try { return new JSObject(saved); } catch (Exception ignored) {}
+        }
+        if (!phoneRecordingsAllowed() || f.getName().startsWith("wa_")) return null;
+        long end = Math.max(started + seconds * 1000L, f.lastModified());
+        JSObject best = null;
+        long bestGap = Long.MAX_VALUE;
+        for (JSObject o : queryPhoneRecordings(started - 30_000L, end + 5 * 60_000L)) {
+            if (taken.contains(o.optLong("id", -1))) continue; // already another call's
+            long len = o.optLong("seconds", 0);
+            // Ours can start up to ~30 s late (microphone busy) and the phone's can be a little longer.
+            if (len > 0 && seconds > 0 && (len < seconds - 20 || len > seconds + 90)) continue;
+            if (!playable(o.optString("mimeType", ""), o.optString("name", ""))) {
+                RecorderStore.add(getContext(), "The phone's recording " + o.optString("name", "") + " is a sound type browsers cannot play, so Protohub's own is sent");
+                continue;
+            }
+            long gap = Math.abs(o.optLong("savedAt", 0) - end);
+            if (gap < bestGap) { best = o; bestGap = gap; }
+        }
+        if (best != null) {
+            RecorderStore.setPhoneFile(getContext(), f.getName(), best.toString());
+            taken.add(best.optLong("id", -1));
+        }
+        return best;
     }
 
     @PluginMethod
@@ -227,6 +397,13 @@ public class CallRecorderPlugin extends Plugin {
         File[] files = RecorderStore.folder(getContext()).listFiles((d, n) -> RecorderStore.isSafeName(n));
         List<File> list = files == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(files));
         list.sort((a, b) -> b.getName().compareTo(a.getName()));
+        // Phone recordings already paired with one of our files are not offered to another call.
+        java.util.Set<Long> taken = new java.util.HashSet<>();
+        for (File f : list) {
+            String pf = RecorderStore.phoneFile(getContext(), f.getName());
+            if (pf == null) continue;
+            try { taken.add(new JSObject(pf).optLong("id", -1)); } catch (Exception ignored) {}
+        }
         JSArray out = new JSArray();
         for (File f : list) {
             JSObject o = new JSObject();
@@ -243,6 +420,12 @@ public class CallRecorderPlugin extends Plugin {
             }
             o.put("app", f.getName().startsWith("wa_") ? "whatsapp" : "phone");
             o.put("silent", RecorderStore.isSilent(getContext(), f.getName()));
+            // App 1.6: the phone's own recording of this call (both voices), when it saved one.
+            // Only looked for until Protohub has dealt with the call.
+            if (RecorderStore.uploadInfo(getContext(), f.getName()) == null || RecorderStore.phoneFile(getContext(), f.getName()) != null) {
+                JSObject pf = phoneFileFor(f, started, o.optLong("seconds", 0), taken);
+                if (pf != null) o.put("phoneFile", pf);
+            }
             String up = RecorderStore.uploadInfo(getContext(), f.getName());
             if (up != null) {
                 try { o.put("upload", new JSObject(up)); } catch (Exception ignored) {}
@@ -345,6 +528,10 @@ public class CallRecorderPlugin extends Plugin {
     public void readRecording(PluginCall call) {
         File f = file(call);
         if (f == null) return;
+        if (Boolean.TRUE.equals(call.getBoolean("phoneFile", false))) {
+            readPhoneFile(call, f);
+            return;
+        }
         if (f.length() > MAX_READ_BYTES) {
             call.reject("This recording is too big to play here. Use Send instead.");
             return;
@@ -363,6 +550,39 @@ public class CallRecorderPlugin extends Plugin {
             call.resolve(r);
         } catch (Exception e) {
             call.reject("Could not open the recording: " + e.getMessage());
+        }
+    }
+
+    /** The phone's own recording paired with our file, as base64 with its real sound type. */
+    private void readPhoneFile(PluginCall call, File f) {
+        String saved = RecorderStore.phoneFile(getContext(), f.getName());
+        if (saved == null) { call.reject("The phone saved no recording of this call."); return; }
+        try {
+            JSObject pf = new JSObject(saved);
+            if (pf.optLong("bytes", 0) > MAX_READ_BYTES) { call.reject("The phone's recording is too big to send."); return; }
+            Uri base = Build.VERSION.SDK_INT >= 29
+                    ? android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+                    : android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            Uri uri = android.content.ContentUris.withAppendedId(base, pf.optLong("id", -1));
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new java.io.FileNotFoundException("gone");
+                byte[] chunk = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(chunk)) > 0) {
+                    buf.write(chunk, 0, n);
+                    if (buf.size() > MAX_READ_BYTES) { call.reject("The phone's recording is too big to send."); return; }
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("base64", Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP));
+            String mime = pf.optString("mimeType", "");
+            r.put("mimeType", mime.isEmpty() ? "audio/mpeg" : mime);
+            call.resolve(r);
+        } catch (java.io.FileNotFoundException e) {
+            call.reject("The phone's recording of this call was deleted.");
+        } catch (Exception e) {
+            call.reject("Could not open the phone's recording: " + e.getMessage());
         }
     }
 

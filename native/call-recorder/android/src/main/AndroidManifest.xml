@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- App 1.5: one "Allow" so battery saver does not stop the recorder. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- App 1.6: read the phone's OWN call recordings (both voices), to send the
+         customer ones with the call. Android 13+: audio files only; older: storage. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Lets the app check whether the phone maker's auto-start screen exists. -->
     <queries>
         <package android:name="com.transsion.phonemaster" />

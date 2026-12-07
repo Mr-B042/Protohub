@@ -96,8 +96,17 @@ final class RecorderStore {
         prefs(c).edit().putString("call_" + name, json).apply();
     }
 
+    /** App 1.6: the phone's own recording of the same call (MediaStore id etc.), found once, then kept. */
+    static String phoneFile(Context c, String name) {
+        return prefs(c).getString("pf_" + name, null);
+    }
+
+    static void setPhoneFile(Context c, String name, String json) {
+        prefs(c).edit().putString("pf_" + name, json).apply();
+    }
+
     static void forget(Context c, String name) {
-        prefs(c).edit().remove("up_" + name).remove("call_" + name).remove("silent_" + name).apply();
+        prefs(c).edit().remove("up_" + name).remove("call_" + name).remove("silent_" + name).remove("pf_" + name).apply();
     }
 
     // ---- WhatsApp: number handed over by Protohub when the rep opened WhatsApp from an order ----

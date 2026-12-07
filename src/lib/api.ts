@@ -5363,7 +5363,7 @@ export const callRecordingsApi = {
   }>("/api/call-recordings/me"),
   /** Customers to put an unmatched call on (the rep's own; leaders see all). */
   customerSearch: (q: string) => get<{ results: CallCustomerOption[] }>(`/api/call-recordings/customer-search?${new URLSearchParams({ q }).toString()}`),
-  startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; device?: string; orderId?: string; cartId?: string }) =>
+  startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; mimeType?: string; device?: string; orderId?: string; cartId?: string }) =>
     post<CallUploadAnswer>("/api/call-recordings/uploads", body),
   /** iPhone: a recording made with the iPhone's own record button, added to an order or cart. */
   startAdded: (body: { orderId?: string; cartId?: string; mimeType: string; bytes: number; seconds?: number; startedAt?: string }) =>

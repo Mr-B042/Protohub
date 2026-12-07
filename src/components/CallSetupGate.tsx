@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Lock, Smartphone } from "lucide-react";
 import { callRecordingsApi } from "../lib/api";
 import {
-  AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone,
+  AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autoRecordDone, autoRecordHow, autostartDone, callRecorderAvailable, inAndroidApp, setAutoRecordDone, setAutostartDone,
   type CallRecorderStatus
 } from "../lib/call-recorder";
 
@@ -16,9 +16,12 @@ type Me = Awaited<ReturnType<typeof callRecordingsApi.me>>;
 type Step = { key: string; title: string; why: string; done: boolean; button: string; act: () => Promise<unknown> };
 
 /** Every step the recorder needs, in the order a rep should do them. */
-type Recorder = Pick<typeof CallRecorder, "getStatus" | "requestAccess" | "openAccessibilitySettings" | "setEnabled" | "askBatteryExemption" | "openAutoStart">;
+type Recorder = Pick<typeof CallRecorder, "getStatus" | "requestAccess" | "openAccessibilitySettings" | "setEnabled" | "askBatteryExemption" | "openAutoStart">
+  & Partial<Pick<typeof CallRecorder, "listPhoneRecordings" | "openCallSettings">>;
 
-export function setupSteps(status: CallRecorderStatus, autostart: boolean, openedAutostart: boolean, CallRecorder: Recorder): Step[] {
+/** autoRecord: the phone's own recorder is on (a recording of it was found, or the rep confirmed). */
+export function setupSteps(status: CallRecorderStatus, autostart: boolean, openedAutostart: boolean, CallRecorder: Recorder,
+  autoRecord = true, openedCallSettings = false): Step[] {
   const brandKey = (status.brand || status.device.split(" ")[0] || "").toLowerCase();
   const brand = BRAND_NAMES[brandKey] ?? "";
   const steps: Step[] = [
@@ -41,6 +44,13 @@ export function setupSteps(status: CallRecorderStatus, autostart: boolean, opene
     steps.push({ key: "autostart", title: "Allow auto-start", why: AUTOSTART_HOW[brandKey] ?? "Find Protohub and switch on Auto-start or \"Allow background activity\".",
       done: autostart, button: openedAutostart ? "I have allowed it" : "Open", act: async () => { /* handled by the gate */ } });
   }
+  // App 1.6 (Bright, 7 Dec 2026): the phone's own recorder hears the customer; Protohub sends its file.
+  if (typeof status.phoneRecordings === "boolean") {
+    steps.push({ key: "phoneRecordings", title: "Allow music and audio", why: "So Protohub can find the phone's call recordings (both voices).", done: status.phoneRecordings,
+      button: "Allow", act: () => CallRecorder.requestAccess({ name: "phoneRecordings" }) });
+    steps.push({ key: "autoRecord", title: "Record every call automatically", why: autoRecordHow(brandKey),
+      done: autoRecord, button: openedCallSettings ? "I switched it on" : "Open", act: async () => { /* handled by the gate */ } });
+  }
   return steps;
 }
 
@@ -59,6 +69,9 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
   const [status, setStatus] = useState<CallRecorderStatus | null>(null);
   const [autostart, setAutostart] = useState(autostartDone());
   const [openedAutostart, setOpenedAutostart] = useState(false);
+  const [autoRecordConfirmed, setAutoRecordConfirmed] = useState(autoRecordDone());
+  const [phoneRecordingSeen, setPhoneRecordingSeen] = useState(false);
+  const [openedCallSettings, setOpenedCallSettings] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const meAt = useRef(0);
@@ -69,12 +82,20 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
   }, [loadMeFn]);
   const loadStatus = useCallback(async () => {
     if (!hasRecorder) return;
-    try { setStatus(await recorder.getStatus()); } catch { /* keep the last status */ }
+    try {
+      const next = await recorder.getStatus();
+      setStatus(next);
+      // A phone recording from the last 7 days proves its auto-record is on.
+      if (next.phoneRecordings && recorder.listPhoneRecordings) {
+        const found = await recorder.listPhoneRecordings().catch(() => null);
+        if (found) setPhoneRecordingSeen(found.recordings.length > 0);
+      }
+    } catch { /* keep the last status */ }
   }, [hasRecorder, recorder]);
 
   useEffect(() => { void loadMe(); void loadStatus(); }, [loadMe, loadStatus]);
 
-  const steps = status ? setupSteps(status, autostart, openedAutostart, recorder) : [];
+  const steps = status ? setupSteps(status, autostart, openedAutostart, recorder, phoneRecordingSeen || autoRecordConfirmed, openedCallSettings) : [];
   const missing = steps.filter((s) => !s.done);
   const locked = android && !!me?.mustRecord && (!hasRecorder || (status !== null && missing.length > 0));
   // Computer / phone browser (cannot record calls): locked too, until the rep's
@@ -103,6 +124,9 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
       if (step.key === "autostart") {
         if (openedAutostart) { setAutostartDone(true); setAutostart(true); }
         else { await recorder.openAutoStart(); setOpenedAutostart(true); }
+      } else if (step.key === "autoRecord") {
+        if (openedCallSettings || !recorder.openCallSettings) { setAutoRecordDone(true); setAutoRecordConfirmed(true); }
+        else { await recorder.openCallSettings(); setOpenedCallSettings(true); }
       } else {
         await step.act();
       }
