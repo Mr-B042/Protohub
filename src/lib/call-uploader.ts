@@ -19,6 +19,9 @@ let running: Promise<CallSyncResult> | null = null;
 const CHECKIN_MS = 5 * 60_000;
 let lastCheckin = 0;
 const RECHECK_MS = 3 * 86_400_000;
+// App 1.6: the phone's own recorder saves its file a moment after the call; wait
+// this long for it before sending Protohub's own recording instead.
+const PHONE_FILE_WAIT_MS = 3 * 60_000;
 const rechecked = new Set<string>();
 
 function base64ToBlob(base64: string, type: string): Blob {
@@ -28,9 +31,9 @@ function base64ToBlob(base64: string, type: string): Blob {
   return new Blob([bytes], { type });
 }
 
-async function putFile(url: string, blob: Blob) {
+async function putFile(url: string, blob: Blob, type: string) {
   // x-upsert true: a retry after a dropped connection replaces the half-sent file.
-  const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "audio/mp4", "x-upsert": "true" }, body: blob });
+  const res = await fetch(url, { method: "PUT", headers: { "Content-Type": type, "x-upsert": "true" }, body: blob });
   if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
 }
 
@@ -48,15 +51,18 @@ async function sendOne(recorder: Recorder, rec: CallRecording, device: string, t
     await recorder.markUploaded({ name: rec.name, state: "not_customer" });
     return "kept";
   }
+  // The phone's own recording has both voices: send it instead of ours (app 1.6).
+  const pf = rec.phoneFile;
   const answer = await callRecordingsApi.startUpload({
     clientKey: rec.name,
     phone: phone || "unknown",
     ...(target ?? {}),
     direction: rec.direction === "in" || rec.direction === "out" ? rec.direction : null,
     startedAt: new Date(rec.startedAt ?? rec.savedAt).toISOString(),
-    seconds: Math.max(0, Math.round(rec.seconds)),
-    bytes: Math.max(1, rec.bytes),
-    method: methodOf(rec.name),
+    seconds: Math.max(0, Math.round(pf?.seconds || rec.seconds)),
+    bytes: Math.max(1, pf?.bytes || rec.bytes),
+    method: pf ? "PHONE_RECORDER" : methodOf(rec.name),
+    ...(pf?.mimeType ? { mimeType: pf.mimeType } : {}),
     device
   });
   if ("skip" in answer) {
@@ -67,8 +73,9 @@ async function sendOne(recorder: Recorder, rec: CallRecording, device: string, t
     await recorder.markUploaded({ name: rec.name, state: "uploaded", orderId: answer.orderId ?? "", cartId: answer.cartId ?? "" });
     return "uploaded";
   }
-  const file = await recorder.readRecording({ name: rec.name });
-  await putFile(answer.uploadUrl, base64ToBlob(file.base64, file.mimeType || "audio/mp4"));
+  const file = await recorder.readRecording(pf ? { name: rec.name, phoneFile: true } : { name: rec.name });
+  const type = file.mimeType || "audio/mp4";
+  await putFile(answer.uploadUrl, base64ToBlob(file.base64, type), type);
   await callRecordingsApi.done(answer.id);
   await recorder.markUploaded({ name: rec.name, state: "uploaded", orderId: answer.orderId ?? "", cartId: answer.cartId ?? "" });
   return "uploaded";
@@ -101,8 +108,12 @@ async function run(recorder: Recorder): Promise<CallSyncResult> {
       continue;
     }
     if (rec.upload) continue;
-    // A silent file has nothing to hear: keep it off Protohub (the page says why).
-    if (rec.silent) {
+    // App 1.6: give the phone's own recorder a few minutes to save its file (both voices).
+    const phoneCall = rec.app !== "whatsapp" && !rec.name.startsWith("wa_");
+    if (phoneCall && status.phoneRecordings && !rec.phoneFile && now - rec.savedAt < PHONE_FILE_WAIT_MS) { result.waiting += 1; continue; }
+    // A silent file has nothing to hear: keep it off Protohub (the page says why),
+    // unless the phone's own recorder caught the call.
+    if (rec.silent && !rec.phoneFile) {
       try { await recorder.markUploaded({ name: rec.name, state: "silent" }); } catch { /* next pass */ }
       result.kept += 1;
       continue;

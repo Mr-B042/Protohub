@@ -12,13 +12,18 @@ const setupDone = params.get("setup") !== "0";
 let status = {
   microphone: true, phone: true, callLog: true, notifications: setupDone, accessibility: setupDone, enabled: true, source: 0,
   sources: ["VOICE_RECOGNITION", "MIC", "VOICE_COMMUNICATION", "VOICE_CALL"], device: "samsung SM-A155F", androidVersion: "14", whatsAppOk: Number(params.get("waok") ?? 2), whatsAppSilent: Number(params.get("wasilent") ?? 0),
-  batteryOk: params.get("battery") === "1", brand: params.get("brand") ?? "tecno", appVersion: "1.5"
+  batteryOk: params.get("battery") === "1", brand: params.get("brand") ?? "tecno", appVersion: "1.6",
+  // ?pr=0: "music and audio" not allowed yet; ?pf=0: no phone recording found yet
+  phoneRecordings: params.get("pr") !== "0"
 } as any;
+const phoneFiles: any[] = params.get("pf") === "0" ? [] : [
+  { id: 41, name: "08168580493(08168580493)_20261206143210.mp3", bytes: 2_270_000, mimeType: "audio/mpeg", savedAt: Date.now() - 40 * 60_000, seconds: 286, folder: "MIUI/sound_recorder/call_rec/" }
+];
 let recordings: any[] = params.get("empty") === "1" ? [] : [
   { name: "wa_20261207_093010_VOICE_RECOGNITION.m4a", bytes: 640_000, seconds: 158, savedAt: 0, phone: "+2348031234567", direction: "", app: "whatsapp", upload: { state: "uploaded", orderId: "6021" } },
   { name: "wa_20261207_090244_VOICE_RECOGNITION.m4a", bytes: 90_000, seconds: 22, savedAt: 0, phone: "", direction: "", app: "whatsapp", silent: true },
   { name: "call_20261206_151502_VOICE_RECOGNITION.m4a", bytes: 220_000, seconds: 52, savedAt: Date.now() - 5000, phone: "08031234567", direction: "out" },
-  { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0, phone: "08168580493", direction: "out", upload: { state: "uploaded", orderId: "5918" } },
+  { name: "call_20261206_143212_VOICE_RECOGNITION.m4a", bytes: 1_184_000, seconds: 284, savedAt: 0, phone: "08168580493", direction: "out", upload: { state: "uploaded", orderId: "5918" }, ...(phoneFiles[0] ? { phoneFile: phoneFiles[0] } : {}) },
   { name: "call_20261206_112045_MIC.m4a", bytes: 402_000, seconds: 97, savedAt: 0, phone: "07012345678", direction: "in", upload: { state: "uploaded", cartId: "c1" } },
   { name: "call_20261205_164730_VOICE_RECOGNITION.m4a", bytes: 61_000, seconds: 15, savedAt: 0, phone: "08099998888", direction: "in", upload: { state: "not_customer" } }
 ];
@@ -51,7 +56,9 @@ const sample: any = {
   setPendingCall: () => ok(undefined),
   markUploaded: () => ok(undefined),
   askBatteryExemption: () => { status = { ...status, batteryOk: true }; return ok(status); },
-  openAutoStart: () => ok({ opened: "autostart" })
+  openAutoStart: () => ok({ opened: "autostart" }),
+  listPhoneRecordings: () => ok({ allowed: !!status.phoneRecordings, recordings: status.phoneRecordings ? phoneFiles : [] }),
+  openCallSettings: () => ok({ opened: "settings" })
 };
 // ?rep=1 shows what a rep sees (no switch, no team panel).
 const leader = params.get("rep") !== "1";

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility, AlertTriangle, BatteryCharging, Power, Search, ShoppingCart, UserSearch, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
+  Accessibility, AlertTriangle, AudioLines, BatteryCharging, FolderOpen, Power, Search, ShoppingCart, UserSearch, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
-import { AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
+import { AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autoRecordDone, autoRecordHow, autostartDone, callRecorderAvailable, inAndroidApp, setAutoRecordDone, setAutostartDone, type CallRecorderStatus, type CallRecording, type PhoneFile } from "../../lib/call-recorder";
 import { callRecordingsApi, usersApi, type CallCustomerOption, type MyCall } from "../../lib/api";
 import { sendToCustomer, syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
@@ -394,9 +394,10 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
     }
     setBusy(`play:${rec.name}`);
     try {
-      const { base64, mimeType } = await CallRecorder.readRecording({ name: rec.name });
+      // The phone's own recording (both voices) when it saved one.
+      const { base64, mimeType } = await CallRecorder.readRecording(rec.phoneFile ? { name: rec.name, phoneFile: true } : { name: rec.name });
       setPosition(0);
-      setLength(rec.seconds);
+      setLength(rec.phoneFile?.seconds || rec.seconds);
       setPlayer({ name: rec.name, url: base64ToBlobUrl(base64, mimeType || "audio/mp4") });
     } catch (err: any) {
       setError(`Could not play this recording: ${err?.message || "unknown problem"}. Use Send to hear it in another app.`);
@@ -547,6 +548,9 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
           {/* ── Keep it running (app 1.5) ─────────────── */}
           <KeepRunning status={status} busy={busy} run={run} />
 
+          {/* ── The phone's own recorder: both voices (app 1.6) ── */}
+          <PhoneRecorderCard status={status} busy={busy} run={run} recorder={CallRecorder} />
+
           {/* ── On / off ─────────────────────────────── */}
           <Card>
             <div className="flex items-center gap-4 p-4 sm:p-5">
@@ -652,7 +656,9 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                             <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-1.5 py-0.5"><Clock className="h-3 w-3" />{clock(rec.seconds)}</span>
                             <span className="rounded-md bg-gray-100 px-1.5 py-0.5">{kb(rec.bytes)}</span>
                             {rec.app === "whatsapp" && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700">WhatsApp</span>}
-                            {d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
+                            {rec.phoneFile
+                              ? <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700"><AudioLines className="h-3 w-3" />Phone recorder · both voices</span>
+                              : d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
                             <UploadChip rec={rec} callLogAllowed={!!status?.callLog} />
                           </div>
                           {rec.upload?.state === "not_customer" && !rec.silent && account.customerSearch && (
@@ -758,6 +764,86 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
 
 // Phones like Tecno, Infinix, itel and Xiaomi close apps in the background to
 // save battery, which switches the recorder off without anyone noticing.
+/**
+ * App 1.6 (Bright, 7 Dec 2026): Android lets no app record the customer's voice
+ * from the call on many phones, but the phone's OWN Phone app can. Switched on
+ * once, it records every call; Protohub finds that recording after each call
+ * and sends it (both voices) instead of its own microphone recording.
+ */
+function PhoneRecorderCard({ status, busy, run, recorder }: {
+  status: CallRecorderStatus | null; busy: string | null; run: (key: string, action: () => Promise<unknown>, failMessage: string) => Promise<void>;
+  recorder: Recorder;
+}) {
+  const CallRecorder = recorder;
+  const [found, setFound] = useState<PhoneFile[] | null>(null);
+  const [confirmed, setConfirmed] = useState(autoRecordDone());
+  const [opened, setOpened] = useState(false);
+  const allowed = !!status?.phoneRecordings;
+  useEffect(() => {
+    if (!allowed) return;
+    CallRecorder.listPhoneRecordings().then((r) => setFound(r.recordings)).catch(() => setFound([]));
+  }, [allowed, status]);
+  if (!status || typeof status.phoneRecordings !== "boolean") return null;
+  const brandKey = (status.brand || status.device.split(" ")[0] || "").toLowerCase();
+  const brand = BRAND_NAMES[brandKey] ?? "";
+  const newest = found?.[0] ?? null;
+  const autoOk = !!newest || confirmed;
+  const done = (allowed ? 1 : 0) + (autoOk ? 1 : 0);
+  return (
+    <Card>
+      <CardHead icon={AudioLines} title="Record both voices" sub={`${brand ? `Your ${brand}` : "Your phone"} records the customer clearly. Protohub sends that recording.`}
+        right={<span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${done === 2 ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-600"}`}>{done} of 2</span>} />
+      <ul className="space-y-2 p-4 sm:p-5">
+        <li className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 ${allowed ? "border-emerald-100 bg-emerald-50/40" : "border-gray-200 bg-white"}`}>
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${allowed ? "bg-emerald-100 text-emerald-700" : "bg-amber-50 text-amber-600"}`}><FolderOpen className="h-4 w-4" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-gray-900">Allow music and audio</p>
+            <p className="text-xs text-gray-500">So Protohub can find the phone's call recordings. Only customer calls are sent.</p>
+          </div>
+          {allowed ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
+          ) : (
+            <button type="button" disabled={busy !== null} onClick={() => run("perm:phoneRecordings", () => CallRecorder.requestAccess({ name: "phoneRecordings" }), "Could not ask for music and audio")}
+              className="!min-h-0 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Allow</button>
+          )}
+        </li>
+        <li className={`rounded-xl border px-3 py-2.5 ${autoOk ? "border-emerald-100 bg-emerald-50/40" : "border-gray-200 bg-white"}`}>
+          <div className="flex items-center gap-3">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${autoOk ? "bg-emerald-100 text-emerald-700" : "bg-amber-50 text-amber-600"}`}><PhoneCall className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-gray-900">Record every call automatically</p>
+              <p className="text-xs text-gray-500">{newest ? `Working: last phone recording ${describeTime(newest.savedAt)}` : "Switch it on once in the Phone app. No tapping on each call."}</p>
+            </div>
+            {autoOk ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700"><Check className="h-3.5 w-3.5" /> Done</span>
+            ) : opened ? (
+              <button type="button" onClick={() => { setAutoRecordDone(true); setConfirmed(true); }}
+                className="!min-h-0 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm">I switched it on</button>
+            ) : (
+              <button type="button" disabled={busy !== null} onClick={() => run("callsettings", async () => { await CallRecorder.openCallSettings(); setOpened(true); }, "Could not open the Phone app's settings")}
+                className="!min-h-0 inline-flex items-center gap-1 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1873b8] disabled:opacity-50">Open <ChevronRight className="h-3.5 w-3.5" /></button>
+            )}
+          </div>
+          {!newest && (
+            <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-700">
+              <p><strong>{brand ? `On your ${brand}:` : "How:"}</strong> {autoRecordHow(brandKey)}</p>
+              <p className="text-gray-500">Then make one call. When the phone's recording shows here, this step ticks itself.</p>
+            </div>
+          )}
+          {newest && newest.folder && <p className="mt-2 text-[11px] text-gray-500">Saved in {newest.folder}</p>}
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
+function describeTime(ms: number) {
+  const d = new Date(ms);
+  const today = new Date();
+  const time = d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
+  return d.toDateString() === today.toDateString() ? `today ${time}` : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
+}
+
 function KeepRunning({ status, busy, run }: {
   status: CallRecorderStatus | null;
   busy: string | null;

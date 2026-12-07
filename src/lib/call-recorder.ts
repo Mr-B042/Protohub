@@ -24,7 +24,12 @@ export type CallRecorderStatus = {
   /** Phone maker, lower case, e.g. "tecno", "infinix", "samsung" (app 1.5+). */
   brand?: string;
   appVersion?: string;
+  /** App 1.6+: Protohub may read the phone's own call recordings (undefined on older apps). */
+  phoneRecordings?: boolean;
 };
+
+/** App 1.6+: a recording the phone's own Phone app saved (both voices). */
+export type PhoneFile = { id: number; name: string; bytes: number; mimeType: string; savedAt: number; seconds: number; folder: string };
 
 export type CallRecording = {
   name: string;
@@ -40,19 +45,22 @@ export type CallRecording = {
   app?: "phone" | "whatsapp";
   /** Never got loud: the phone blocked the microphone. Not sent to Protohub. */
   silent?: boolean;
+  /** App 1.6+: the phone's own recording of the same call; sent instead of ours. */
+  phoneFile?: PhoneFile;
   /** What Protohub did with it. */
   upload?: { state: "uploaded" | "not_customer" | "silent"; orderId?: string; cartId?: string; at?: number };
 };
 
 type CallRecorderPlugin = {
   getStatus(): Promise<CallRecorderStatus>;
-  requestAccess(options: { name: "microphone" | "phone" | "notifications" | "callLog" }): Promise<CallRecorderStatus>;
+  requestAccess(options: { name: "microphone" | "phone" | "notifications" | "callLog" | "phoneRecordings" }): Promise<CallRecorderStatus>;
   openAccessibilitySettings(): Promise<void>;
   openAppInfo(): Promise<void>;
   setEnabled(options: { enabled: boolean }): Promise<CallRecorderStatus>;
   setSource(options: { index: number }): Promise<CallRecorderStatus>;
   listRecordings(): Promise<{ recordings: CallRecording[] }>;
-  readRecording(options: { name: string }): Promise<{ base64: string; mimeType: string }>;
+  /** phoneFile: read the phone's own recording paired with this call (app 1.6+). */
+  readRecording(options: { name: string; phoneFile?: boolean }): Promise<{ base64: string; mimeType: string }>;
   shareRecording(options: { name: string }): Promise<void>;
   deleteRecording(options: { name: string }): Promise<void>;
   markUploaded(options: { name: string; state: "uploaded" | "not_customer" | "silent"; orderId?: string; cartId?: string }): Promise<void>;
@@ -61,6 +69,10 @@ type CallRecorderPlugin = {
   askBatteryExemption(): Promise<CallRecorderStatus>;
   /** App 1.5+: opens the phone maker's auto-start screen (or app info). */
   openAutoStart(): Promise<{ opened: "autostart" | "appinfo" }>;
+  /** App 1.6+: the phone's own call recordings from the last 7 days, newest first. */
+  listPhoneRecordings(): Promise<{ allowed: boolean; recordings: PhoneFile[] }>;
+  /** App 1.6+: opens the Phone app's call settings (its own auto-record switch). */
+  openCallSettings(): Promise<{ opened: "settings" | "dialer" }>;
   getLog(): Promise<{ log: string }>;
   clearLog(): Promise<void>;
 };
@@ -110,3 +122,29 @@ export const AUTOSTART_HOW: Record<string, string> = {
   poco: "Switch Protohub on under Autostart. Then in Battery saver, pick \"No restrictions\" for Protohub.",
   samsung: "Under Background usage limits, make sure Protohub is not in \"Sleeping apps\" or \"Deep sleeping apps\".",
 };
+
+// The phone's own recorder: where its "record every call" switch is (Bright, 7 Dec 2026).
+// Turned on once; after that the phone records every call by itself and Protohub
+// sends the customer ones (both voices) with the call.
+const AUTO_RECORD_HOW: Record<string, string> = {
+  xiaomi: "Phone app › Settings › Call recording › switch on \"Record calls automatically\" › All numbers.",
+  samsung: "Phone app › ⋮ › Settings › Record calls › switch on \"Auto record calls\" › All calls.",
+  tecno: "Phone app › Settings › Call recording › switch on \"Auto call recording\" › All calls.",
+  oppo: "Phone app › Settings › Call recording › switch on \"Auto record calls\" › All calls."
+};
+const SAME_STEPS: Record<string, keyof typeof AUTO_RECORD_HOW> = {
+  redmi: "xiaomi", poco: "xiaomi", infinix: "tecno", itel: "tecno", realme: "oppo", oneplus: "oppo", vivo: "oppo"
+};
+export function autoRecordHow(brand: string): string {
+  const key = (brand || "").toLowerCase();
+  return AUTO_RECORD_HOW[key] ?? AUTO_RECORD_HOW[SAME_STEPS[key] ?? ""] ?? "Phone app › Settings › Call recording › switch on automatic recording for all calls.";
+}
+
+// No phone recording can be seen yet, so the rep confirms the switch once (like auto-start).
+const AUTO_RECORD_KEY = "protohub.callRecorder.autoRecordDone";
+export function autoRecordDone(): boolean {
+  try { return localStorage.getItem(AUTO_RECORD_KEY) === "1"; } catch { return false; }
+}
+export function setAutoRecordDone(done: boolean) {
+  try { if (done) localStorage.setItem(AUTO_RECORD_KEY, "1"); else localStorage.removeItem(AUTO_RECORD_KEY); } catch { /* private mode */ }
+}

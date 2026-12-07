@@ -161,6 +161,11 @@ router.get("/me", async (req, res) => {
 });
 
 // ── The phone: may I upload this call? ──────────────────────────────────────
+// Sound types Protohub stores and plays (phone uploads and recordings added by hand).
+const EXTENSIONS: Record<string, string> = {
+  "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/mp3": "mp3",
+  "audio/wav": "wav", "audio/x-wav": "wav", "audio/x-caf": "caf", "audio/webm": "webm", "audio/ogg": "ogg", "audio/3gpp": "3gp", "audio/amr": "amr"
+};
 const uploadSchema = z.object({
   /** Put on this customer by hand (a number on neither the phone nor WhatsApp field). */
   orderId: z.string().min(1).max(80).optional(),
@@ -172,6 +177,8 @@ const uploadSchema = z.object({
   seconds: z.number().int().min(0).max(24 * 3600),
   bytes: z.number().int().min(1).max(MAX_BYTES),
   method: z.string().max(40).optional(),
+  /** App 1.6: the phone's own recording can be MP3 etc.; older apps send none (m4a). */
+  mimeType: z.string().max(60).optional(),
   device: z.string().max(120).optional()
 });
 
@@ -289,7 +296,9 @@ router.post("/uploads", async (req, res) => {
         client_key: body.clientKey
       }).select("id, status, storage_path, order_id, cart_id").single();
       if (insert.error) throw insert.error;
-      const path = `${orgId}/${insert.data.id}.m4a`;
+      // The name's ending is only a label: the sound type sent with the file decides playback.
+      const ext = (body.mimeType && EXTENSIONS[body.mimeType.toLowerCase().split(";")[0].trim()]) || "m4a";
+      const path = `${orgId}/${insert.data.id}.${ext}`;
       const upd = await supabase.from("call_recordings").update({ storage_path: path }).eq("id", insert.data.id);
       if (upd.error) throw upd.error;
       row = { ...insert.data, storage_path: path };
@@ -304,10 +313,7 @@ router.post("/uploads", async (req, res) => {
 // ── iPhone (or any phone): add a recording to an order or cart by hand ──────
 // The iPhone's own record button saves the call in Notes; the rep shares the
 // file here. The rep who adds it counts as the rep on the call.
-const EXTENSIONS: Record<string, string> = {
-  "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/mp3": "mp3",
-  "audio/wav": "wav", "audio/x-wav": "wav", "audio/x-caf": "caf", "audio/webm": "webm", "audio/ogg": "ogg", "audio/3gpp": "3gp", "audio/amr": "amr"
-};
+
 const addedSchema = z.object({
   orderId: z.string().min(1).max(80).optional(),
   cartId: z.string().min(1).max(80).optional(),
