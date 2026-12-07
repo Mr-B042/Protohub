@@ -18,6 +18,8 @@ let running: Promise<CallSyncResult> | null = null;
 // leaders see a recorder that is off (Call Listening › Phones) and get an alert.
 const CHECKIN_MS = 5 * 60_000;
 let lastCheckin = 0;
+const RECHECK_MS = 3 * 86_400_000;
+const rechecked = new Set<string>();
 
 function base64ToBlob(base64: string, type: string): Blob {
   const bin = atob(base64);
@@ -39,16 +41,17 @@ function methodOf(name: string) {
   return name.startsWith("wa_") ? `WHATSAPP_${m[1]}` : m[1];
 }
 
-async function sendOne(recorder: Recorder, rec: CallRecording, device: string): Promise<"uploaded" | "kept"> {
+async function sendOne(recorder: Recorder, rec: CallRecording, device: string, target?: { orderId?: string; cartId?: string }): Promise<"uploaded" | "kept"> {
   const phone = rec.phone ?? "";
-  if (!phone) {
+  if (!phone && !target) {
     // A hidden number cannot belong to an order or cart.
     await recorder.markUploaded({ name: rec.name, state: "not_customer" });
     return "kept";
   }
   const answer = await callRecordingsApi.startUpload({
     clientKey: rec.name,
-    phone,
+    phone: phone || "unknown",
+    ...(target ?? {}),
     direction: rec.direction === "in" || rec.direction === "out" ? rec.direction : null,
     startedAt: new Date(rec.startedAt ?? rec.savedAt).toISOString(),
     seconds: Math.max(0, Math.round(rec.seconds)),
@@ -86,6 +89,17 @@ async function run(recorder: Recorder): Promise<CallSyncResult> {
   const { recordings } = await recorder.listRecordings();
   const now = Date.now();
   for (const rec of recordings) {
+    // "Not a customer" is asked again once per app start for 3 days: the order
+    // may come in after the call, and calls now also match WhatsApp numbers.
+    if (rec.upload?.state === "not_customer" && rec.phone && !rechecked.has(rec.name)
+      && now - (rec.startedAt ?? rec.savedAt) < RECHECK_MS) {
+      rechecked.add(rec.name);
+      try {
+        const done = await sendOne(recorder, rec, status.device);
+        if (done === "uploaded") result.uploaded += 1;
+      } catch { /* next app start */ }
+      continue;
+    }
     if (rec.upload) continue;
     // A silent file has nothing to hear: keep it off Protohub (the page says why).
     if (rec.silent) {
@@ -133,6 +147,16 @@ async function checkIn(status: CallRecorderStatus, result: CallSyncResult, newes
   } catch {
     lastCheckin = 0; // offline: try again next minute
   }
+}
+
+/**
+ * The rep puts a call on the right customer by hand: a number that is on
+ * neither the order's phone nor its WhatsApp. Protohub remembers the number for
+ * that customer, so their next call from it is added by itself.
+ */
+export async function sendToCustomer(rec: CallRecording, target: { orderId?: string; cartId?: string }, recorder: Recorder = CallRecorder) {
+  const status = await recorder.getStatus();
+  return sendOne(recorder, rec, status.device, target);
 }
 
 /** One pass over the phone's recordings. Safe to call often: only one pass runs at a time. */

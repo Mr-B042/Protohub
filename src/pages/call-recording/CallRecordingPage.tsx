@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Accessibility, AlertTriangle, BatteryCharging, Power, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
+  Accessibility, AlertTriangle, BatteryCharging, Power, Search, ShoppingCart, UserSearch, MessageCircle, Bell, Check, ChevronRight, Clock, CloudUpload, Ear, Headphones, History, Info, Lock, Mic, Pause,
   PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Play, Send, ShieldCheck, Smartphone, Trash2, Users, Volume2, Waves, X
 } from "lucide-react";
 import { CallRecorder, autostartDone, callRecorderAvailable, inAndroidApp, setAutostartDone, type CallRecorderStatus, type CallRecording } from "../../lib/call-recorder";
-import { callRecordingsApi, usersApi } from "../../lib/api";
-import { syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
+import { callRecordingsApi, usersApi, type CallCustomerOption } from "../../lib/api";
+import { sendToCustomer, syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
 
 // Call Recording (Bright, 6 Dec 2026). The Android app records a rep's calls.
@@ -160,6 +160,9 @@ type Account = {
   people: () => Promise<Person[]>;
   pauses: () => Promise<string[]>;
   setPaused: (userId: string, paused: boolean) => Promise<unknown>;
+  /** A call that matched nobody: find the customer and put it on them. */
+  customerSearch?: (q: string) => Promise<CallCustomerOption[]>;
+  sendTo?: (rec: CallRecording, target: { orderId?: string; cartId?: string }) => Promise<unknown>;
 };
 
 const REAL_ACCOUNT: Account = {
@@ -167,7 +170,9 @@ const REAL_ACCOUNT: Account = {
   sync: () => syncCallRecordings(),
   people: async () => (await usersApi.list()).map((u: any) => ({ id: u.id, name: u.name, role: u.role, active: u.active })),
   pauses: async () => (await callRecordingsApi.pauses()).paused.map((p) => p.userId),
-  setPaused: (userId, paused) => callRecordingsApi.setPaused(userId, paused)
+  setPaused: (userId, paused) => callRecordingsApi.setPaused(userId, paused),
+  customerSearch: async (q) => (await callRecordingsApi.customerSearch(q)).results,
+  sendTo: (rec, target) => sendToCustomer(rec, target)
 };
 
 const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
@@ -358,6 +363,8 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
       setBusy(null);
     }
   };
+
+  const [linking, setLinking] = useState<CallRecording | null>(null);
 
   const run = async (key: string, action: () => Promise<unknown>, failMessage: string) => {
     setBusy(key);
@@ -580,6 +587,15 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
             </div>
           </Card>
           {leader && <PausePanel account={account} onToast={onToast} />}
+          {linking && account.customerSearch && account.sendTo && (
+            <CustomerPicker rec={linking} search={account.customerSearch} onClose={() => setLinking(null)}
+              onPick={async (target, label) => {
+                await account.sendTo!(linking, target);
+                setLinking(null);
+                await refresh();
+                onToast(`Call added to ${label}. Next time this number calls, it is added by itself.`);
+              }} />
+          )}
         </div>
 
         <div className="space-y-5">
@@ -630,6 +646,12 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                             {d.method && <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[#1565a8]">{methodTitle(d.method)}</span>}
                             <UploadChip rec={rec} callLogAllowed={!!status?.callLog} />
                           </div>
+                          {rec.upload?.state === "not_customer" && !rec.silent && account.customerSearch && (
+                            <button type="button" onClick={() => setLinking(rec)}
+                              className="!min-h-0 mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#1F8FE0]">
+                              <UserSearch className="h-3.5 w-3.5" /> Add to a customer
+                            </button>
+                          )}
                         </div>
                         <button type="button" aria-label="Send recording" onClick={() => run(`send:${rec.name}`, () => CallRecorder.shareRecording({ name: rec.name }), "Could not send the recording")}
                           className="!min-h-0 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:border-[#1F8FE0] hover:text-[#1F8FE0]"><Send className="h-4 w-4" /></button>
@@ -802,5 +824,82 @@ function KeepRunning({ status, busy, run }: {
         </li>
       </ul>
     </Card>
+  );
+}
+
+/**
+ * A call whose number is on no order or cart (the customer called from a third
+ * number). The rep finds the customer and puts the call on them; Protohub then
+ * remembers the number for that customer.
+ */
+function CustomerPicker({ rec, search, onPick, onClose }: {
+  rec: CallRecording;
+  search: (q: string) => Promise<CallCustomerOption[]>;
+  onPick: (target: { orderId?: string; cartId?: string }, label: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<CallCustomerOption[] | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const t = window.setTimeout(() => {
+      setError("");
+      search(q).then((r) => { if (live) setResults(r); }).catch((err) => { if (live) setError(`Search did not work: ${err?.message || "try again"}.`); });
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [q, search]);
+  const pick = async (o: CallCustomerOption) => {
+    setSaving(o.id);
+    setError("");
+    try {
+      await onPick(o.kind === "order" ? { orderId: o.id } : { cartId: o.id }, `${o.customer || "the customer"}'s ${o.kind}`);
+    } catch (err: any) {
+      setError(`The call was not added: ${err?.message || "unknown problem"}. Check the internet and try again.`);
+      setSaving(null);
+    }
+  };
+  const d = describe(rec);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !saving && onClose()}>
+      <div className="max-h-[85vh] w-full max-w-lg overflow-hidden rounded-t-3xl bg-white shadow-xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-4">
+          <div>
+            <p className="text-[15px] font-bold text-gray-900">Which customer was this?</p>
+            <p className="text-xs text-gray-500">{rec.phone ? `${rec.phone} · ` : rec.app === "whatsapp" ? "WhatsApp, no number shown · " : ""}{d.day} {d.time} · {clock(rec.seconds)}</p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} className="!min-h-0 rounded-lg p-1 text-gray-400"><X className="h-5 w-5" /></button>
+        </div>
+        <div className="p-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer name or any of their numbers"
+              className="w-full rounded-xl border border-gray-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#1F8FE0]" />
+          </div>
+          <p className="mt-2 text-[11px] text-gray-500">Your orders and carts from the last 90 days. Protohub remembers this number for the customer you pick.</p>
+          {error && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
+        </div>
+        <ul className="max-h-[50vh] overflow-y-auto border-t border-gray-100">
+          {results === null && !error ? <li className="p-4 text-sm text-gray-500">Looking…</li> : null}
+          {results?.length === 0 ? <li className="p-4 text-sm text-gray-500">No order or cart found. Try the name, or another number they gave.</li> : null}
+          {results?.map((o) => (
+            <li key={`${o.kind}:${o.id}`}>
+              <button type="button" disabled={saving !== null} onClick={() => void pick(o)}
+                className="!min-h-0 flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-blue-50/50 disabled:opacity-60">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${o.kind === "order" ? "bg-blue-50 text-[#1F8FE0]" : "bg-amber-50 text-amber-600"}`}>
+                  {o.kind === "order" ? <Check className="h-4 w-4" /> : <ShoppingCart className="h-4 w-4" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-gray-900">{o.customer || "No name"} <span className="font-normal text-gray-400">· {o.kind === "order" ? `Order ${o.id}` : "Cart"}</span></span>
+                  <span className="block truncate text-[11px] text-gray-500">{o.phone}{o.whatsapp && o.whatsapp !== o.phone ? ` · WhatsApp ${o.whatsapp}` : ""}{o.product ? ` · ${o.product}` : ""}{o.status ? ` · ${o.status}` : ""}</span>
+                </span>
+                {saving === o.id ? <span className="text-xs font-semibold text-[#1F8FE0]">Adding…</span> : <ChevronRight className="h-4 w-4 text-gray-300" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }

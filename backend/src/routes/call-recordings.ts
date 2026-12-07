@@ -12,7 +12,7 @@ import { z } from "zod";
 import { supabase } from "../lib/supabase.js";
 import { requireAuth, scopeOf } from "../middleware/auth.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
-import { nigerianPhoneForSave } from "../lib/ng-phone.js";
+import { nigerianPhoneCore, nigerianPhoneForSave } from "../lib/ng-phone.js";
 import { phoneVariants } from "../lib/call-phone-variants.js";
 import { phoneHealth } from "../lib/call-recorder-health-model.js";
 
@@ -41,22 +41,54 @@ export async function isCallLeader(req: Request): Promise<boolean> {
 
 type Match = { kind: "order" | "cart"; id: string; branchId: string; mine: boolean; at: string };
 
-/** The order or cart this number belongs to: the rep's own first, newest first. */
+/** The digits that identify a number however it was typed (last 10 in Nigeria, else last 9). */
+export function phoneCore(raw: string): string {
+  const digits = String(raw ?? "").replace(/\D/g, "");
+  const ng = nigerianPhoneCore(raw);
+  if (/^[789]\d{9}$/.test(ng)) return ng;
+  return digits.length >= 9 ? digits.slice(-9) : "";
+}
+
+/**
+ * The order or cart this number belongs to: the rep's own first, newest first.
+ * Matches the order/cart phone, its WhatsApp number (Bright, 7 Dec 2026: many
+ * customers call from one number and WhatsApp from another), and any number a
+ * rep added to that customer by hand (call_extra_numbers).
+ */
 export async function findCustomer(orgId: string, repId: string, phone: string): Promise<Match | null> {
   const variants = phoneVariants(phone);
   if (variants.length === 0) return null;
-  const list = `(${variants.join(",")})`;
-  const [orders, carts] = await Promise.all([
+  const list = variants.join(",");
+  const either = `phone.in.(${list}),whatsapp.in.(${list})`;
+  const core = phoneCore(phone);
+  const [orders, carts, extra] = await Promise.all([
     supabase.from("orders").select("id, branch_id, assigned_rep_id, created_at")
-      .eq("org_id", orgId).filter("phone", "in", list).order("created_at", { ascending: false }).limit(20),
+      .eq("org_id", orgId).or(either).order("created_at", { ascending: false }).limit(20),
     supabase.from("abandoned_carts").select("id, branch_id, assigned_rep_id, created_at")
-      .eq("org_id", orgId).filter("phone", "in", list).order("created_at", { ascending: false }).limit(20)
+      .eq("org_id", orgId).or(either).order("created_at", { ascending: false }).limit(20),
+    core ? supabase.from("call_extra_numbers").select("order_id, cart_id").eq("org_id", orgId).eq("phone_core", core).limit(20)
+      : Promise.resolve({ data: [] as any[], error: null })
   ]);
   if (orders.error) throw orders.error;
   if (carts.error) throw carts.error;
+  if (extra.error) throw extra.error;
+  const orderRows = [...(orders.data ?? [])];
+  const cartRows = [...(carts.data ?? [])];
+  const extraOrders = (extra.data ?? []).map((x: any) => x.order_id).filter((id: any) => id && !orderRows.some((r: any) => String(r.id) === String(id)));
+  const extraCarts = (extra.data ?? []).map((x: any) => x.cart_id).filter((id: any) => id && !cartRows.some((r: any) => String(r.id) === String(id)));
+  if (extraOrders.length) {
+    const more = await supabase.from("orders").select("id, branch_id, assigned_rep_id, created_at").eq("org_id", orgId).in("id", extraOrders);
+    if (more.error) throw more.error;
+    orderRows.push(...(more.data ?? []));
+  }
+  if (extraCarts.length) {
+    const more = await supabase.from("abandoned_carts").select("id, branch_id, assigned_rep_id, created_at").eq("org_id", orgId).in("id", extraCarts);
+    if (more.error) throw more.error;
+    cartRows.push(...(more.data ?? []));
+  }
   const rows: Match[] = [
-    ...(orders.data ?? []).filter((r: any) => r.branch_id).map((r: any) => ({ kind: "order" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" })),
-    ...(carts.data ?? []).filter((r: any) => r.branch_id).map((r: any) => ({ kind: "cart" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" }))
+    ...orderRows.filter((r: any) => r.branch_id).map((r: any) => ({ kind: "order" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" })),
+    ...cartRows.filter((r: any) => r.branch_id).map((r: any) => ({ kind: "cart" as const, id: String(r.id), branchId: r.branch_id, mine: r.assigned_rep_id === repId, at: r.created_at ?? "" }))
   ];
   if (rows.length === 0) return null;
   const rank = (m: Match) => (m.mine ? 0 : 2) + (m.kind === "order" ? 0 : 1);
@@ -94,6 +126,9 @@ router.get("/me", async (req, res) => {
 
 // ── The phone: may I upload this call? ──────────────────────────────────────
 const uploadSchema = z.object({
+  /** Put on this customer by hand (a number on neither the phone nor WhatsApp field). */
+  orderId: z.string().min(1).max(80).optional(),
+  cartId: z.string().min(1).max(80).optional(),
   clientKey: z.string().min(1).max(200),
   phone: z.string().min(3).max(40),
   direction: z.enum(["in", "out"]).nullable().optional(),
@@ -102,6 +137,54 @@ const uploadSchema = z.object({
   bytes: z.number().int().min(1).max(MAX_BYTES),
   method: z.string().max(40).optional(),
   device: z.string().max(120).optional()
+});
+
+/** The order or cart a rep picked by hand: a rep may only pick their own; leaders any. */
+async function chosenCustomer(req: Request, orderId?: string, cartId?: string): Promise<Match> {
+  const table = orderId ? "orders" : "abandoned_carts";
+  const { data, error } = await supabase.from(table).select("id, branch_id, assigned_rep_id, created_at")
+    .eq("org_id", req.user!.orgId).eq("id", orderId ?? cartId!).maybeSingle();
+  if (error) throw error;
+  if (!data) throw httpError(404, orderId ? "That order was not found." : "That cart was not found.");
+  if (!data.branch_id) throw httpError(400, "That record has no branch yet, so a call cannot be added to it.");
+  const mine = data.assigned_rep_id === req.user!.id;
+  if (!mine && !(await isCallLeader(req))) throw httpError(403, "You can only add a call to your own orders and carts.");
+  return { kind: orderId ? "order" : "cart", id: String(data.id), branchId: data.branch_id, mine, at: data.created_at ?? "" };
+}
+
+// ── The phone: find the customer for a call that matched nobody ─────────────
+router.get("/customer-search", async (req, res) => {
+  const q = String(req.query.q ?? "").trim().slice(0, 60);
+  try {
+    const leader = await isCallLeader(req);
+    const orgId = req.user!.orgId;
+    const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    const digits = q.replace(/\D/g, "");
+    // Safe for PostgREST .or(): letters, digits and spaces only.
+    const words = q.replace(/[^\p{L}\p{N} ]/gu, " ").trim();
+    const build = (table: "orders" | "abandoned_carts") => {
+      let query = supabase.from(table).select("id, customer, phone, whatsapp, product_name, status, created_at, assigned_rep_id")
+        .eq("org_id", orgId).gte("created_at", since).order("created_at", { ascending: false }).limit(15);
+      if (!leader) query = query.eq("assigned_rep_id", req.user!.id);
+      if (digits.length >= 4) {
+        const tail = digits.replace(/^(234|0)/, "").slice(-10);
+        query = query.or(`phone.ilike.%${tail}%,whatsapp.ilike.%${tail}%`);
+      } else if (words) {
+        query = query.ilike("customer", `%${words}%`);
+      }
+      return query;
+    };
+    const [orders, carts] = await Promise.all([build("orders"), build("abandoned_carts")]);
+    if (orders.error) throw orders.error;
+    if (carts.error) throw carts.error;
+    const pick = (kind: "order" | "cart") => (r: any) => ({
+      kind, id: String(r.id), customer: r.customer ?? "", phone: r.phone ?? "", whatsapp: r.whatsapp ?? "",
+      product: r.product_name ?? "", status: String(r.status ?? ""), createdAt: r.created_at
+    });
+    const results = [...(orders.data ?? []).map(pick("order")), ...(carts.data ?? []).map(pick("cart"))]
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 20);
+    res.json({ results });
+  } catch (error) { sendError(res, error, "Could not search your customers."); }
 });
 
 router.post("/uploads", async (req, res) => {
@@ -122,10 +205,34 @@ router.post("/uploads", async (req, res) => {
       return;
     }
 
-    const match = await findCustomer(orgId, repId, body.phone);
+    let match: Match | null;
+    let byHand = false;
+    if (body.orderId || body.cartId) {
+      match = await chosenCustomer(req, body.orderId, body.cartId);
+      byHand = true;
+      // Remember the number, so this customer's next call from it matches by itself.
+      const core = phoneCore(body.phone);
+      if (core) {
+        const ins = await supabase.from("call_extra_numbers").insert({
+          org_id: orgId, phone_core: core, order_id: body.orderId ?? null, cart_id: body.orderId ? null : body.cartId ?? null, added_by: repId
+        });
+        if (ins.error && ins.error.code !== "23505") throw ins.error;
+      }
+    } else {
+      match = await findCustomer(orgId, repId, body.phone);
+    }
     if (!match) { res.json({ skip: true, reason: "not_customer" }); return; }
 
     let row = existing.data;
+    if (row && byHand) {
+      // A half-sent upload from before: move it to the customer the rep picked.
+      const moved = await supabase.from("call_recordings").update({
+        order_id: match.kind === "order" ? match.id : null, cart_id: match.kind === "cart" ? match.id : null,
+        branch_id: match.branchId, matched_by: "added"
+      }).eq("id", row.id).select("id, status, storage_path, order_id, cart_id").single();
+      if (moved.error) throw moved.error;
+      row = moved.data;
+    }
     if (!row) {
       const insert = await supabase.from("call_recordings").insert({
         org_id: orgId,
@@ -141,7 +248,7 @@ router.post("/uploads", async (req, res) => {
         device: body.device ?? null,
         order_id: match.kind === "order" ? match.id : null,
         cart_id: match.kind === "cart" ? match.id : null,
-        matched_by: `${match.mine ? "rep_" : ""}${match.kind}`,
+        matched_by: byHand ? "added" : `${match.mine ? "rep_" : ""}${match.kind}`,
         storage_path: "pending",
         client_key: body.clientKey
       }).select("id, status, storage_path, order_id, cart_id").single();
