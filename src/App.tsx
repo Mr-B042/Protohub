@@ -313,7 +313,7 @@ import type { RepWeek, RepChallenge, RepTeamChallenge } from "./pages/my-bonuses
 import type { MgrWeek, MgrChallenge } from "./pages/my-bonuses/ManagerBonuses";
 import type { HosTier, HosRep, HosWeek } from "./pages/my-bonuses/HeadOfSalesBonuses";
 import type { RecoverySummary, RecoveryOrder, RecoveryMonth } from "./pages/my-bonuses/RecoveryBonuses";
-import type { StaffRow, StaffMonthRow, StaffChartWeek, StaffPerson, StaffTab } from "./pages/my-bonuses/StaffBonuses";
+import type { StaffRow, StaffMonthRow, StaffChartWeek, StaffPerson, StaffTab, StaffRepDetail } from "./pages/my-bonuses/StaffBonuses";
 import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
@@ -27086,6 +27086,21 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // Staff Bonuses (Owner): the Head of Sales weeks, and this month's Recovery
   // and Sales Closer bonuses, each from its own endpoint.
   const [staffHosPayouts, setStaffHosPayouts] = useState<any>(null);
+  // The running team challenge, per member, for each rep's breakdown.
+  const [staffTeam, setStaffTeam] = useState<{ detail: import("./lib/api").TeamChallengeDetail } | null>(null);
+  useEffect(() => {
+    if (activePage !== "Staff Bonuses" || currentRole !== "Owner") return;
+    let cancelled = false;
+    teamChallengesApi.list()
+      .then(async ({ challenges }) => {
+        const running = (challenges ?? []).find((c) => c.status === "active") ?? null;
+        if (!running) { if (!cancelled) setStaffTeam(null); return; }
+        const detail = await teamChallengesApi.detail(running.id);
+        if (!cancelled) setStaffTeam({ detail });
+      })
+      .catch(() => { if (!cancelled) setStaffTeam(null); });
+    return () => { cancelled = true; };
+  }, [activePage, currentRole, activeBranchId]);
   const [staffMonthly, setStaffMonthly] = useState<{ recovery: Record<string, RecoverySummary>; closers: Record<string, SalesCloserBonus> }>({ recovery: {}, closers: {} });
   useEffect(() => {
     if (activePage !== "Staff Bonuses" || currentRole !== "Owner") return;
@@ -33530,7 +33545,33 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           : st === "submitted" ? { status: "pending", statusLabel: "With manager" } : st === "returned" ? { status: "pending", statusLabel: "Returned" }
           : st === "manager_approved" ? { status: "pending", statusLabel: "With you" } : { status: "approved" };
         const isHead = Boolean(users.find((user) => user.id === repId)?.isHeadOfSalesRep);
-        rows.push({ key: `rep-${repId}`, name: nameOf(repId), role: "Sales Rep", roleLabel: isHead ? "Sales Rep · Head of Sales" : "Sales Rep", weekStart, weekEnd,
+        // Everything below is the rep's own weekly report - the figures it pays.
+        const challengeRows = (weeklyChallenges?.rows ?? weeklyChallengeRowsRef.current ?? []).filter((c) => c.status !== "draft" && c.startDate <= weekEnd && c.endDate >= weekStart);
+        const team = staffTeam?.detail ?? null;
+        const myTeam = team ? team.teams.find((item) => item.members.some((m) => m.id === repId)) ?? null : null;
+        const member = myTeam?.members.find((m) => m.id === repId) ?? null;
+        const detail: StaffRepDetail = {
+          orders: t.orders, delivered: t.delivered, rate: t.deliveryRate, upsellOrders: t.upsellOrders ?? 0, crossSellOrders: t.crossSellOrders ?? 0,
+          base: Math.round(t.baseBonus), upsell: Math.round(t.upsellBonus), crossSell: Math.round(t.crossSellBonus),
+          delivery: Math.round(t.deliveryBonus ?? 0), review: Math.round(t.reviewBonus ?? 0), corrections: Math.round(t.adjustments ?? 0),
+          rateCut: Math.round(t.rateCut ?? 0), rateCutLabel: t.rateCutLabel, fines: Math.round(t.fines ?? 0), payoutChange: Math.round(t.payoutChange ?? 0), final: Math.round(t.finalBonus),
+          lines: (snap.orders ?? []).map((o) => ({
+            id: o.id, customer: o.customer, product: o.product, type: o.type, delivered: Boolean(o.deliveredDate) && o.status === "Delivered", status: o.status, amount: o.amount,
+            base: Math.round(o.baseBonus ?? Math.max(0, o.bonus - (o.upsellBonus ?? 0) - (o.crossSellBonus ?? 0))), upsell: Math.round(o.upsellBonus ?? 0), crossSell: Math.round(o.crossSellBonus ?? 0),
+            bonus: Math.round(o.bonus), note: o.bonusNote
+          })),
+          challenges: challengeRows.flatMap((c) => {
+            const line = c.incentive?.reps.find((r) => r.personId === repId) ?? null;
+            if (!line) return [];
+            return [{ id: c.id, product: c.name, from: c.startDate, to: c.endDate, placed: line.placed, delivered: line.delivered, rate: line.rate, tierPercent: line.tier.percent, earned: line.earned, payable: line.paid ? line.paid.amount : line.payable, paid: Boolean(line.paid) }];
+          }),
+          team: team && myTeam && member ? {
+            challenge: team.challenge.name, sellTo: team.challenge.sellTo, teamName: myTeam.name, teamColor: myTeam.color, teamPoints: myTeam.points,
+            rivals: team.teams.filter((item) => item.id !== myTeam.id).map((item) => ({ name: item.name, points: item.points, color: item.color })),
+            points: member.points, orders: member.orders, upsells: member.upsells, crossSells: member.crossSells, pending: member.pending
+          } : null
+        };
+        rows.push({ key: `rep-${repId}`, name: nameOf(repId), role: "Sales Rep", roleLabel: isHead ? "Sales Rep · Head of Sales" : "Sales Rep", weekStart, weekEnd, detail,
           earned: Math.round(t.finalBonus + takenOff), takenOff, paid: Math.round(t.finalBonus), ...status, onView: () => openPersonBonuses(repId, "Sales Rep") });
       }
     }
@@ -33623,6 +33664,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return (
       <StaffBonuses
         people={people} onOpenPerson={openPersonBonuses}
+        onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }}
         money={(value) => formatMoney(value)}
         period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}
         weekText={weekStart === thisWeek ? "This week" : myBonusWeekLabel(weekStart, weekEnd)}
