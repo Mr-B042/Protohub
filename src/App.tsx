@@ -181,7 +181,7 @@ import {
 import {
   productsApi, ordersApi, publicOrdersApi, agentsApi, deliveryDistanceAuditsApi, weekendStockSummaryApi, weeklyAccountingApi, financeSummaryApi, remittanceTransactionsApi, stockApi, batchesApi,
   expensesApi, waybillsApi, notificationsApi, customersApi, teamApi, authApi, cartsApi, ordersExtraApi, productCostApi, stockApi as _stockApi,
-  weeklyReportsApi, managerFundsApi, logMissApi, salesScriptApi, embedSettingsApi, marketingLinkVariantsApi, marketingSpendApi, metaCapiSettingsApi, emailReportsApi, emailSettingsApi, smsSettingsApi, usersApi, salesTeamsApi, payStructuresApi, payrollApi, penaltiesApi, bonusCoachApi, managerBonusApi, managerProductChallengesApi, upsellBonusApi, repWeeklyTargetsApi, managerDashboardAlertsApi, salesBonusesApi, salesExpansionApi, upsellPerformanceApi, whatsappSettingsApi, whatsappUserAccountApi, whatsappDestinationsApi, whatsappOrderDispatchApi, ordersWhatsAppResendApi, followUpKpiApi, recoveryRepKpiApi, recoveryTemplatesApi, customerOptOutApi, customerRetentionApi, personalDeliveryAgentsApi, deliveryGoalsApi, targetPeriodsApi, cashFlowApi, headOfSalesApi, salesLeadsApi,
+  weeklyReportsApi, teamChallengesApi, logisticsBonusApi, type LbPage, managerFundsApi, logMissApi, salesScriptApi, embedSettingsApi, marketingLinkVariantsApi, marketingSpendApi, metaCapiSettingsApi, emailReportsApi, emailSettingsApi, smsSettingsApi, usersApi, salesTeamsApi, payStructuresApi, payrollApi, penaltiesApi, bonusCoachApi, managerBonusApi, managerProductChallengesApi, upsellBonusApi, repWeeklyTargetsApi, managerDashboardAlertsApi, salesBonusesApi, salesExpansionApi, upsellPerformanceApi, whatsappSettingsApi, whatsappUserAccountApi, whatsappDestinationsApi, whatsappOrderDispatchApi, ordersWhatsAppResendApi, followUpKpiApi, recoveryRepKpiApi, recoveryTemplatesApi, customerOptOutApi, customerRetentionApi, personalDeliveryAgentsApi, deliveryGoalsApi, targetPeriodsApi, cashFlowApi, headOfSalesApi, salesLeadsApi,
   branchesApi, setApiSpyUserId, type ApprovedPayoutChange, type CartAssignmentPanel, type CartHandOutRules,
   setApiPreviewReadOnly, pageVisitsApi, payRateApi, fineAppealsApi, trackingHubApi, socialLeadsApi,
   PreviewReadOnlyError, type BranchWorkspace,
@@ -284,6 +284,14 @@ const ManagerProductChallenges = lazyPage(() => import("./components/ManagerProd
 const InventoryLogisticsOperationsPage = lazyPage(() => import("./pages/InventoryLogisticsOperationsPage").then((m) => ({ default: m.InventoryLogisticsOperationsPage })));
 const WaybillFollowUpCenter = lazyPage(() => import("./pages/waybill-follow-up/WaybillFollowUpCenter"));
 const LogisticsBonusPage = lazyPage(() => import("./pages/logistics-bonus/LogisticsBonusPage"));
+// My Bonuses (Bright, 7 Dec 2026): one page per role that earns a bonus, plus the Owner's Staff Bonuses.
+const SalesRepBonuses = lazyPage(() => import("./pages/my-bonuses/SalesRepBonuses"));
+const ManagerBonuses = lazyPage(() => import("./pages/my-bonuses/ManagerBonuses"));
+const HeadOfSalesBonuses = lazyPage(() => import("./pages/my-bonuses/HeadOfSalesBonuses"));
+const LogisticsBonuses = lazyPage(() => import("./pages/my-bonuses/LogisticsBonuses"));
+const RecoveryBonuses = lazyPage(() => import("./pages/my-bonuses/RecoveryBonuses"));
+const SalesCloserBonuses = lazyPage(() => import("./pages/my-bonuses/SalesCloserBonuses"));
+const StaffBonuses = lazyPage(() => import("./pages/my-bonuses/StaffBonuses"));
 const StockCheckPage = lazyPage(() => import("./pages/stock-check/StockCheckPage"));
 const EmailMarketingPage = lazyPage(() => import("./pages/email-marketing/EmailMarketingPage"));
 const SalesCloserWorkspacePage = lazyPage(() => import("./pages/SalesCloserWorkspacePage").then((m) => ({ default: m.SalesCloserWorkspacePage })));
@@ -300,6 +308,12 @@ const RepProductPerformancePage = lazyPage(() => import("./pages/RepProductPerfo
 const RepWeeklyReportPage = lazyPage(() => import("./pages/RepWeeklyReportPage"));
 const TrackingHubPage = lazyPage(() => import("./pages/TrackingHubPage"));
 import SmartSticky from "./components/SmartSticky";
+import { weeksFor as myBonusWeeksFor, weekLabel as myBonusWeekLabel, type PeriodKey as MyBonusPeriod, type Status as MyBonusStatus } from "./pages/my-bonuses/kit";
+import type { RepWeek, RepChallenge, RepTeamChallenge } from "./pages/my-bonuses/SalesRepBonuses";
+import type { MgrWeek, MgrChallenge } from "./pages/my-bonuses/ManagerBonuses";
+import type { HosTier, HosRep, HosWeek } from "./pages/my-bonuses/HeadOfSalesBonuses";
+import type { RecoverySummary, RecoveryOrder, RecoveryMonth } from "./pages/my-bonuses/RecoveryBonuses";
+import type { StaffRow, StaffMonthRow, StaffChartWeek } from "./pages/my-bonuses/StaffBonuses";
 import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
@@ -362,7 +376,7 @@ type CurrencyCode = "NGN" | "GHS" | "KES" | "ZMW" | "XOF" | "XAF" | "TZS" | "MWK
 // currency no product can be priced in.
 type ProductCurrencyCode = CurrencyCode;
 type ModalType = "createTeam" | "editTeam" | "notifications" | "help" | "signout" | "carts" | "addProduct" | "updateStock" | "addSalesRep" | "addAgent" | "setRate" | "addExpense" | "addUser" | "editUser" | "addBranch" | "cartAssignmentRules" | "resetUserPassword" | "deleteUser" | "productDetails" | "deleteProduct" | "addPricing" | "editPricing" | "addPackage" | "editPackage" | "deletePackage" | "createOrder" | "orderDetails" | "orderWorkflow" | "changeOrderStatus" | "salesExpansionLog" | "editOrderCustomer" | "editOrderItems" | "deleteOrder" | "reassignOrder" | "sendToAgent" | "scheduleOrder" | "logFollowUpAttempt" | "cartDetails" | "convertCart" | "assignCart" | "agentDetails" | "assignAgentStock" | "reconcileAgentStock" | "editAgent" | "deleteAgent" | "salesRepDetails" | "editSalesRep" | "recordRemittance" | "recordBatchRemittance" | "remittanceReceipts" | "bonusBreakdown" | "bonusSettings" | "stateAvailability" | "addCrossSell" | "addExtraItems" | "addFreeGift" | "salesBonusFullReport" | "manualBonus" | "addPenalty" | "editProduct" | "createWaybill" | "editWaybill" | "receiveWaybill" | "waybillDetails" | "expenseDetails" | "flagCustomer" | "newStockCount" | "stockCountEntry" | "adjustStockCount" | "cartFollowUp" | "addPersonalDeliveryAgent" | "pdaGuarantor" | "pdaContact" | "pdaDelivered" | "pdaFailed" | "pdaReschedule" | "pdaSendStock" | "pdaRemittance" | "pdaAssignOrder" | "pdaFeeRule" | "pdaIncident" | "pdaCodDiscrepancy" | "pdaReport" | "pdaReject" | "pdaStatusLink" | "pdaMediaViewer" | "pdaPortalCredentials" | null;
-type ActivePage = "Our Store" | "Dashboard" | "Products & Stock" | "Manager Dashboard" | "Orders" | "Follow-up Queue" | "Closed Orders" | "Abandoned Carts" | "Social Leads Inbox" | "Scheduled Deliveries" | "Deliveries" | "Inventory & Logistics Operations" | "Inventory" | "Sales Reps" | "Sales Teams" | "Sales Rep Bonuses" | "Sales Rep Workspace" | "My Targets & Incentives" | "Team Challenges" | "Recovery Rep Dashboard" | "Head of Sales Rep" | "Upsell & Cross-sell Log" | "Bonuses" | "Call Rep Console" | "Weekend Stock Summary" | "Agents" | "Personal Delivery Agents" | "My Deliveries" | "Waybill" | "Payroll" | "Customers" | "Expenses" | "Finance & Accounting" | "Stock Buying" | "Call Recording" | "Call Listening" | "Product Trend" | "Product Launch" | "Ad Tracking" | "Tracking Hub" | "Marketing" | "Marketing Performance" | "Email Marketing" | "User Management" | "Round-Robin" | "Embed Form" | "Notifications" | "Settings" | "WhatsApp" | "Telegram Bot" | "Sales Closer Workspace" | "Sales Closers" | "Weekly Reports" | "Report a Bug" | "My Reports" | "Issue Management";
+type ActivePage = "Our Store" | "Dashboard" | "Products & Stock" | "Manager Dashboard" | "Orders" | "Follow-up Queue" | "Closed Orders" | "Abandoned Carts" | "Social Leads Inbox" | "Scheduled Deliveries" | "Deliveries" | "Inventory & Logistics Operations" | "Inventory" | "Sales Reps" | "Sales Teams" | "Sales Rep Bonuses" | "Sales Rep Workspace" | "My Targets & Incentives" | "Team Challenges" | "Recovery Rep Dashboard" | "Head of Sales Rep" | "Upsell & Cross-sell Log" | "Bonuses" | "My Bonuses" | "Staff Bonuses" | "Call Rep Console" | "Weekend Stock Summary" | "Agents" | "Personal Delivery Agents" | "My Deliveries" | "Waybill" | "Payroll" | "Customers" | "Expenses" | "Finance & Accounting" | "Stock Buying" | "Call Recording" | "Call Listening" | "Product Trend" | "Product Launch" | "Ad Tracking" | "Tracking Hub" | "Marketing" | "Marketing Performance" | "Email Marketing" | "User Management" | "Round-Robin" | "Embed Form" | "Notifications" | "Settings" | "WhatsApp" | "Telegram Bot" | "Sales Closer Workspace" | "Sales Closers" | "Weekly Reports" | "Report a Bug" | "My Reports" | "Issue Management";
 type OrderStatus = "All Orders" | "New" | "Confirmed" | "In Process" | "Dispatched" | "Delivered" | "Cancelled" | "Postponed" | "Failed";
 type OrderStatusAction = Exclude<OrderStatus, "All Orders"> | "Reschedule";
 type PendingSalesExpansionAction =
@@ -3067,25 +3081,25 @@ const roleAllowedPages: Record<EditableUserRole, AccessiblePage[]> = {
   "Owner": [
     "Dashboard", "Products & Stock", "Manager Dashboard", "Orders", "Follow-up Queue", "Closed Orders", "Abandoned Carts", "Social Leads Inbox", "Scheduled Deliveries", "Deliveries",
     "Inventory & Logistics Operations", "Inventory", "Sales Reps", "Sales Teams", "Sales Rep Workspace", "Sales Closer Workspace", "Recovery Rep Dashboard", "Head of Sales Rep", "Sales Closers", "Upsell & Cross-sell Log", "Call Rep Console", "Weekend Stock Summary",
-    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Stock Buying", "Call Recording", "Call Listening", "Product Trend", "Product Launch",
+    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Stock Buying", "Call Recording", "Call Listening", "Product Trend", "Product Launch", "Staff Bonuses",
     "Tracking Hub", "Ad Tracking", "Marketing", "Marketing Performance", "Email Marketing", "User Management", "Round-Robin", "Embed Form", "Notifications", "Settings", "WhatsApp", "Telegram Bot", "Weekly Reports"
   ],
   "Admin": [
     "Products & Stock", "Manager Dashboard", "Orders", "Follow-up Queue", "Closed Orders", "Abandoned Carts", "Social Leads Inbox", "Scheduled Deliveries", "Deliveries",
     "Inventory & Logistics Operations", "Inventory", "Sales Reps", "Sales Teams", "Sales Rep Workspace", "Sales Closer Workspace", "Recovery Rep Dashboard", "Head of Sales Rep", "Sales Closers", "Upsell & Cross-sell Log", "Call Rep Console", "Weekend Stock Summary",
-    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Call Listening", "Product Trend",
+    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Call Listening", "Product Trend", "My Bonuses",
     "Ad Tracking", "Marketing", "Email Marketing", "Round-Robin", "Embed Form", "Notifications", "Settings", "WhatsApp"
   ],
   "Manager": [
     "Products & Stock", "Manager Dashboard", "Orders", "Follow-up Queue", "Closed Orders", "Abandoned Carts", "Social Leads Inbox", "Scheduled Deliveries", "Deliveries",
-    "Sales Reps", "Sales Teams", "Sales Rep Workspace", "Sales Closer Workspace", "Recovery Rep Dashboard", "Head of Sales Rep", "Sales Closers", "Upsell & Cross-sell Log", "Weekend Stock Summary", "Customers", "Expenses", "Personal Delivery Agents", "Call Listening", "Product Trend", "Round-Robin", "Notifications", "Settings", "WhatsApp"
+    "Sales Reps", "Sales Teams", "Sales Rep Workspace", "Sales Closer Workspace", "Recovery Rep Dashboard", "Head of Sales Rep", "Sales Closers", "Upsell & Cross-sell Log", "Weekend Stock Summary", "Customers", "Expenses", "Personal Delivery Agents", "Call Listening", "Product Trend", "Round-Robin", "My Bonuses", "Notifications", "Settings", "WhatsApp"
   ],
   // "Head of Sales Rep" is NOT listed here - a Sales Rep only gets it at
   // runtime when currentManagedUser?.isHeadOfSalesRep is true (see
   // currentAllowedPages), the same way extraPages layers on top of this
   // static list. Most Sales Reps must never see the page in their sidebar.
   "Sales Rep": [
-    "Sales Rep Workspace", "My Targets & Incentives", "Team Challenges", "Products & Stock", "Bonuses", "Weekly Reports", "Call Rep Console", "Weekend Stock Summary", "Personal Delivery Agents", "Notifications", "Settings", "WhatsApp", "Social Leads Inbox"
+    "Sales Rep Workspace", "My Bonuses", "My Targets & Incentives", "Team Challenges", "Products & Stock", "Bonuses", "Weekly Reports", "Call Rep Console", "Weekend Stock Summary", "Personal Delivery Agents", "Notifications", "Settings", "WhatsApp", "Social Leads Inbox"
   ],
   // "Products & Stock" (Bright, 17 Oct 2026): inventory roles use its
   // Manage Stock; they see no stock value and (logistics) no prices there.
@@ -3093,7 +3107,7 @@ const roleAllowedPages: Record<EditableUserRole, AccessiblePage[]> = {
     "Inventory & Logistics Operations", "Inventory", "Products & Stock", "Weekend Stock Summary", "Agents", "Waybill", "Expenses", "Notifications", "Settings", "WhatsApp"
   ],
   "Inventory Manager & Logistics Operations": [
-    "Inventory & Logistics Operations", "Inventory", "Products & Stock", "Weekend Stock Summary", "Agents", "Waybill", "Notifications"
+    "Inventory & Logistics Operations", "Inventory", "Products & Stock", "Weekend Stock Summary", "Agents", "Waybill", "My Bonuses", "Notifications"
   ],
   // Accountant (Bright, 16 Nov 2026): records expenses as requests that wait
   // for Owner/Admin/Manager; sees the expense list and their own requests,
@@ -3116,7 +3130,7 @@ const roleAllowedPages: Record<EditableUserRole, AccessiblePage[]> = {
     // Blessing had N250 recorded against one order on a screen she could not
     // open. GET /api/orders scopes a frontline rep to their own orders, and
     // the follow-up board/grid scope by rep too, so they see only theirs.
-    "Recovery Rep Dashboard", "Sales Rep Workspace", "Products & Stock", "Follow-up Queue", "Customers", "Notifications", "Settings", "WhatsApp"
+    "Recovery Rep Dashboard", "My Bonuses", "Sales Rep Workspace", "Products & Stock", "Follow-up Queue", "Customers", "Notifications", "Settings", "WhatsApp"
   ],
   // A Personal Delivery Agent is an outside individual, not staff. They get
   // their own portal and nothing else - no customer list, no company data.
@@ -3194,6 +3208,8 @@ const dashboardHashByPage: Record<ActivePage, string> = {
   "Finance & Accounting": "#/dashboard/admin/reports",
   "Stock Buying": "#/dashboard/admin/stock-buying",
   "Call Recording": "#/dashboard/admin/call-recording",
+  "My Bonuses": "#/dashboard/admin/my-bonuses",
+  "Staff Bonuses": "#/dashboard/admin/staff-bonuses",
   "Call Listening": "#/dashboard/admin/call-listening",
   "Ad Tracking": "#/dashboard/admin/utm-tracking",
   "Tracking Hub": "#/dashboard/admin/tracking-hub",
@@ -26781,7 +26797,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     : defaultWeeklyReportSubPage(currentRole);
 
   const weeklyAreaOpen = activePage === "Weekly Reports"
-    || (activePage === "Manager Dashboard" && managerDashboardTab === "Weekly Reports");
+    || (activePage === "Manager Dashboard" && managerDashboardTab === "Weekly Reports")
+    // My Bonuses (7 Dec 2026): a rep's page reads the same weekly report.
+    || (activePage === "My Bonuses" && (weeklyIsRep || currentRole === "Manager" || currentRole === "Admin"))
+    // Staff Bonuses (Owner, 7 Dec 2026): every person's bonus from the same report.
+    || (activePage === "Staff Bonuses" && currentRole === "Owner");
   // Head of Sales bonus, script and who it helped (Bright, 1 Oct 2026):
   // leadership sees it on the weekly report; the head sees her own.
   const weeklyHeadOfSales = useHeadOfSalesReview(weeklyReportWeekStart, weeklyAreaOpen && (!weeklyIsRep || Boolean(currentManagedUser?.isHeadOfSalesRep)));
@@ -26836,7 +26856,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         if (weeklyIsRep) {
           const mineJob = Promise.all([
             weeklyReportsApi.mine(weekStart),
-            weeklySubPage === "My Reports History" ? weeklyReportsApi.myHistory() : Promise.resolve(null)
+            weeklySubPage === "My Reports History" || activePage === "My Bonuses" ? weeklyReportsApi.myHistory() : Promise.resolve(null)
           ]).then(([mine, history]) => {
             if (cancelled) return;
             setWeeklyMine(mine);
@@ -26848,7 +26868,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         } else {
           const weekJob = Promise.all([
             weeklyReportsApi.week(weekStart),
-            weeklySubPage === "Report History" ? weeklyReportsApi.history() : Promise.resolve(null),
+            weeklySubPage === "Report History" || activePage === "My Bonuses" || activePage === "Staff Bonuses" ? weeklyReportsApi.history() : Promise.resolve(null),
             managerBonusApi.summary(weekStart).catch(() => null)
           ]).then(([week, history, bonus]) => {
             if (cancelled) return;
@@ -26858,7 +26878,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
             // reports to approve or send, go there - once per visit, so moving
             // between weeks by hand afterwards is never undone.
             const earliestWaiting = (week.waitingWeeks ?? [])[0]?.weekStart;
-            if (!weeklyAutoOpenedRef.current && (currentRole === "Manager" || currentRole === "Admin")) {
+            // Not on My Bonuses: its period buttons choose the week there.
+            if (activePage !== "My Bonuses" && activePage !== "Staff Bonuses" && !weeklyAutoOpenedRef.current && (currentRole === "Manager" || currentRole === "Admin")) {
               weeklyAutoOpenedRef.current = true;
               if (earliestWaiting && earliestWaiting < weekStart) { setWeeklyReportWeekStart(earliestWaiting); return; }
             }
@@ -26881,6 +26902,185 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weeklyAreaOpen, weeklyReportWeekStart, weeklyReload, weeklySubPage, currentRole, weeklyFundsManagerId]);
+
+  // ── My Bonuses · Sales Rep (Bright, 7 Dec 2026) ──
+  // The period buttons move the weekly report's week, so the page reads the
+  // exact report the rep sends and the manager approves.
+  const [myBonusPeriod, setMyBonusPeriod] = useState<MyBonusPeriod>("this_week");
+  const [myBonusCustom, setMyBonusCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [myTeamChallenge, setMyTeamChallenge] = useState<RepTeamChallenge>(null);
+  useEffect(() => {
+    const staff = activePage === "Staff Bonuses" && currentRole === "Owner";
+    if (!staff && (activePage !== "My Bonuses" || !(weeklyIsRep || currentRole === "Manager" || currentRole === "Admin"))) return;
+    const weeks = myBonusWeeksFor(myBonusPeriod, lagosDateKeyNow(), myBonusCustom).filter((week) => week >= FIRST_REPORT_WEEK);
+    const target = weeks[weeks.length - 1];
+    if (target && target !== weeklyReportWeekStart) setWeeklyReportWeekStart(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, weeklyIsRep, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to]);
+  // The manager's weeks (Bright, 7 Dec 2026): each week's own manager bonus
+  // summary from the server, for "Your weeks" and the period totals.
+  const [myMgrSummaries, setMyMgrSummaries] = useState<Record<string, ManagerBonusSummary>>({});
+  useEffect(() => {
+    if (activePage !== "My Bonuses" || (currentRole !== "Manager" && currentRole !== "Admin")) return;
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    const wanted = new Set<string>(myBonusWeeksFor(myBonusPeriod, today, myBonusCustom));
+    for (let i = 0; i < 6; i += 1) wanted.add(windowShiftDay(thisWeek, -7 * i));
+    const latest = [...wanted].sort().pop();
+    if (latest) wanted.add(windowShiftDay(latest, -7));
+    const branchKey = activeBranchId ?? "";
+    const missing = [...wanted].filter((week) => week >= FIRST_REPORT_WEEK && !myMgrSummaries[`${branchKey}:${week}`]);
+    if (!missing.length) return;
+    let cancelled = false;
+    Promise.all(missing.map((week) => managerBonusApi.summary(week).then((row) => [week, row] as const).catch(() => null)))
+      .then((rows) => {
+        if (cancelled) return;
+        const next: Record<string, ManagerBonusSummary> = {};
+        for (const row of rows) if (row && row[1]) next[`${branchKey}:${row[0]}`] = row[1] as ManagerBonusSummary;
+        if (Object.keys(next).length) setMyMgrSummaries((current) => ({ ...current, ...next }));
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to, activeBranchId]);
+  useEffect(() => {
+    if (activePage !== "My Bonuses" || !weeklyIsRep) return;
+    let cancelled = false;
+    teamChallengesApi.list()
+      .then(async ({ challenges }) => {
+        const running = (challenges ?? []).find((c) => c.status === "active") ?? null;
+        if (!running) { if (!cancelled) setMyTeamChallenge(null); return; }
+        const detail = await teamChallengesApi.detail(running.id);
+        const mine = detail.teams.find((t) => t.id === detail.me.teamId);
+        if (!mine) { if (!cancelled) setMyTeamChallenge(null); return; }
+        const member = mine.members.find((m) => m.id === detail.me.id);
+        const next = [...(detail.challenge.milestones ?? [])].sort((a, b) => a.target - b.target).find((m) => m.target > mine.points) ?? null;
+        if (!cancelled) setMyTeamChallenge({
+          name: detail.challenge.name, sellTo: detail.challenge.sellTo, teamName: mine.name, teamColor: mine.color, teamPoints: mine.points,
+          rivals: detail.teams.filter((t) => t.id !== mine.id).map((t) => ({ name: t.name, points: t.points, color: t.color })),
+          myPoints: member?.points ?? 0, myOrders: member?.orders ?? 0, myPending: member?.pending ?? 0,
+          next: next ? { target: next.target, winnerAmount: next.winnerAmount, runnerUpAmount: next.runnerUpAmount } : null
+        });
+      })
+      .catch(() => { if (!cancelled) setMyTeamChallenge(null); });
+    return () => { cancelled = true; };
+  }, [activePage, weeklyIsRep, activeBranchId]);
+
+  // The Head of Sales part of My Bonuses (Bright, 7 Dec 2026): the Owner's
+  // level settings + saved weeks (bonus-payouts) and the team's per-rep
+  // figures (team-performance) for the shown week.
+  const [myHosPayouts, setMyHosPayouts] = useState<any>(null);
+  const [myHosTeam, setMyHosTeam] = useState<any>(null);
+  const [myHosError, setMyHosError] = useState("");
+  const [myHosLoading, setMyHosLoading] = useState(false);
+  const [myHosReload, setMyHosReload] = useState(0);
+  useEffect(() => {
+    const me = currentManagedUser;
+    if (activePage !== "My Bonuses" || currentRole !== "Sales Rep" || !me?.isHeadOfSalesRep || !weeklyReportWeekStart) return;
+    let cancelled = false;
+    setMyHosLoading(true);
+    setMyHosError("");
+    Promise.all([headOfSalesApi.bonusPayouts(me.id, weeklyReportWeekStart), headOfSalesApi.teamPerformance(me.id, weeklyReportWeekStart)])
+      .then(([payouts, team]) => { if (!cancelled) { setMyHosPayouts(payouts); setMyHosTeam(team); } })
+      .catch((err: any) => { if (!cancelled) setMyHosError(err?.message ?? "Could not load your Head of Sales bonus. Check your connection and try again."); })
+      .finally(() => { if (!cancelled) setMyHosLoading(false); });
+    return () => { cancelled = true; };
+  }, [activePage, currentRole, currentManagedUser?.id, currentManagedUser?.isHeadOfSalesRep, weeklyReportWeekStart, myHosReload]);
+
+  // My Bonuses · Logistics and Recovery (Bright, 7 Dec 2026): each reads the
+  // same endpoint its own bonus page already uses.
+  const myBonusIsLogistics = currentRole === "Inventory Manager & Logistics Operations" || currentRole === "Inventory Manager";
+  const [myLbPage, setMyLbPage] = useState<LbPage | null>(null);
+  const [myRecovery, setMyRecovery] = useState<{ key: string; summary: RecoverySummary | null; months: Record<string, RecoverySummary> }>({ key: "", summary: null, months: {} });
+  const [myRoleBonusLoading, setMyRoleBonusLoading] = useState(false);
+  const [myRoleBonusError, setMyRoleBonusError] = useState("");
+  const [myRoleBonusReload, setMyRoleBonusReload] = useState(0);
+  /** The dates a My Bonuses period covers (custom needs both dates). */
+  const myBonusRange = (): { from: string; to: string; month?: string } | null => {
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    if (myBonusPeriod === "this_week") return { from: thisWeek, to: today };
+    if (myBonusPeriod === "last_week") return { from: windowShiftDay(thisWeek, -7), to: windowShiftDay(thisWeek, -1) };
+    if (myBonusPeriod === "this_month") return { from: `${today.slice(0, 7)}-01`, to: today, month: today.slice(0, 7) };
+    if (myBonusPeriod === "last_month") {
+      const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1);
+      const month = d.toISOString().slice(0, 7);
+      return { from: `${month}-01`, to: windowShiftDay(`${today.slice(0, 7)}-01`, -1), month };
+    }
+    if (myBonusPeriod === "last_3_months") {
+      const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 2);
+      return { from: d.toISOString().slice(0, 10), to: today };
+    }
+    if (myBonusPeriod === "last_4") return { from: windowShiftDay(thisWeek, -21), to: today };
+    return myBonusCustom.from && myBonusCustom.to && myBonusCustom.from <= myBonusCustom.to ? { from: myBonusCustom.from, to: myBonusCustom.to } : null;
+  };
+  useEffect(() => {
+    if (!(activePage === "My Bonuses" && myBonusIsLogistics) && !(activePage === "Staff Bonuses" && currentRole === "Owner")) return;
+    const range = myBonusRange();
+    if (!range) return;
+    let cancelled = false;
+    setMyRoleBonusLoading(true);
+    setMyRoleBonusError("");
+    logisticsBonusApi.page(windowWeekStart(range.to))
+      .then((page) => { if (!cancelled) setMyLbPage(page); })
+      .catch((err: any) => { if (!cancelled) setMyRoleBonusError(err?.message ?? "Could not load your logistics bonus. Check your connection and try again."); })
+      .finally(() => { if (!cancelled) setMyRoleBonusLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, myBonusIsLogistics, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to, myRoleBonusReload, activeBranchId]);
+  useEffect(() => {
+    if (activePage !== "My Bonuses" || currentRole !== "Recovery Rep") return;
+    const range = myBonusRange();
+    if (!range) return;
+    const today = lagosDateKeyNow();
+    const months: string[] = [];
+    for (let i = 0; i < 3; i += 1) { const d = new Date(`${today.slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - i); months.push(d.toISOString().slice(0, 7)); }
+    const key = `${range.from}:${range.to}:${range.month ?? ""}`;
+    let cancelled = false;
+    setMyRoleBonusLoading(true);
+    setMyRoleBonusError("");
+    Promise.all([
+      recoveryRepKpiApi.summary(range.month ? { month: range.month } : { dateFrom: range.from, dateTo: range.to }),
+      ...months.map((month) => recoveryRepKpiApi.summary({ month }).catch(() => null))
+    ])
+      .then(([summary, ...monthRows]) => {
+        if (cancelled) return;
+        const byMonth: Record<string, RecoverySummary> = {};
+        monthRows.forEach((row, i) => { if (row?.recovery) byMonth[months[i]] = row as RecoverySummary; });
+        setMyRecovery({ key, summary: summary as RecoverySummary, months: byMonth });
+      })
+      .catch((err: any) => { if (!cancelled) setMyRoleBonusError(err?.message ?? "Could not load your recovery bonus. Check your connection and try again."); })
+      .finally(() => { if (!cancelled) setMyRoleBonusLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, currentRole, myBonusPeriod, myBonusCustom.from, myBonusCustom.to, myRoleBonusReload]);
+
+  // Staff Bonuses (Owner): the Head of Sales weeks, and this month's Recovery
+  // and Sales Closer bonuses, each from its own endpoint.
+  const [staffHosPayouts, setStaffHosPayouts] = useState<any>(null);
+  const [staffMonthly, setStaffMonthly] = useState<{ recovery: Record<string, RecoverySummary>; closers: Record<string, SalesCloserBonus> }>({ recovery: {}, closers: {} });
+  useEffect(() => {
+    if (activePage !== "Staff Bonuses" || currentRole !== "Owner") return;
+    const month = lagosDateKeyNow().slice(0, 7);
+    const head = users.find((user) => user.isHeadOfSalesRep && user.active !== false);
+    const recoveryReps = users.filter((user) => user.role === "Recovery Rep" && user.active !== false);
+    const closers = users.filter((user) => user.role === "Sales Closer" && user.active !== false);
+    let cancelled = false;
+    if (head) headOfSalesApi.bonusPayouts(head.id, weeklyReportWeekStart).then((row) => { if (!cancelled) setStaffHosPayouts(row); }).catch(() => { if (!cancelled) setStaffHosPayouts(null); });
+    else setStaffHosPayouts(null);
+    Promise.all([
+      Promise.all(recoveryReps.map((user) => recoveryRepKpiApi.summary({ repId: user.id, month }).then((row) => [user.id, row] as const).catch(() => null))),
+      Promise.all(closers.map((user) => salesLeadsApi.bonus(`${month}-01`, user.id).then((row) => [user.id, row] as const).catch(() => null)))
+    ]).then(([rec, clo]) => {
+      if (cancelled) return;
+      const recovery: Record<string, RecoverySummary> = {};
+      for (const row of rec) if (row?.[1]?.recovery) recovery[row[0]] = row[1] as RecoverySummary;
+      const closerMap: Record<string, SalesCloserBonus> = {};
+      for (const row of clo) if (row?.[1]) closerMap[row[0]] = row[1];
+      setStaffMonthly({ recovery, closers: closerMap });
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage, currentRole, weeklyReportWeekStart, activeBranchId, users.length]);
 
   /** The month's incentive when this report week is the week a month ends. */
   const weeklyIncentiveFor = (weekStart: string, keep?: (line: { kind: string; personId: string | null }) => boolean) =>
@@ -29281,6 +29481,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       "finance-accounting": "Finance & Accounting",
       "stock-buying": "Stock Buying",
       "call-recording": "Call Recording",
+      "my-bonuses": "My Bonuses",
+      "staff-bonuses": "Staff Bonuses",
       "call-listening": "Call Listening",
       "finance-and-accounting": "Finance & Accounting",
       "utm-tracking": "Ad Tracking",
@@ -33054,6 +33256,484 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                   </div>
                 );
   })();
+
+  // My Bonuses · Sales Rep (Bright, 7 Dec 2026). Each week is the rep's own
+  // weekly report: the sent (frozen) one when there is one, otherwise the live
+  // figures the Weekly Reports page shows. Never a second calculation.
+  const myBonusCustomPicker = () => {
+    const today = lagosDateKeyNow();
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[12.5px]">
+        <input type="date" value={myBonusCustom.from} max={today} onChange={(e) => setMyBonusCustom((c) => ({ ...c, from: e.target.value }))} className="!min-h-0 rounded-lg border border-gray-200 px-2 py-1" />
+        <span>to</span>
+        <input type="date" value={myBonusCustom.to} max={today} onChange={(e) => setMyBonusCustom((c) => ({ ...c, to: e.target.value }))} className="!min-h-0 rounded-lg border border-gray-200 px-2 py-1" />
+      </span>
+    );
+  };
+  const renderSalesRepMyBonuses = (headTabs?: ReactNode) => {
+    const me = currentManagedUser;
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    const mine = weeklyMine && weeklyMine.weekStart === weeklyReportWeekStart ? weeklyMine : null;
+    const liveSnap: WeeklyReportSnapshot | null = me && mine
+      ? (mine.report && mine.report.status !== "draft" && mine.report.snapshot
+        ? mine.report.snapshot as WeeklyReportSnapshot
+        : buildWeeklyRepSnapshot({ id: me.id, name: me.name }, weeklyReportWeekStart, mine.fines ?? [], mine.previousFines ?? [], mine.adjustments ?? [], mine.previousAdjustments ?? [], mine.logMisses ?? [], mine.previousLogMisses ?? [], mine.carriedFines ?? 0, mine.reviewBonuses ?? [], mine.previousReviewBonuses ?? []))
+      : null;
+    const historyByWeek = new Map(weeklyMyHistory.map((row) => [row.weekStart, row]));
+    const statusOf = (weekStart: string, status: string | null | undefined): { status: MyBonusStatus; statusLabel?: string } => {
+      if (!status || status === "draft") return weekStart >= thisWeek ? { status: "earning" } : { status: "not_sent", statusLabel: "Not sent yet" };
+      if (status === "submitted") return { status: "pending", statusLabel: "With manager" };
+      if (status === "returned") return { status: "pending", statusLabel: "Returned to you" };
+      if (status === "manager_approved") return { status: "pending", statusLabel: "With owner" };
+      return { status: "approved" };
+    };
+    const repWeek = (weekStart: string): RepWeek => {
+      const weekEnd = windowShiftDay(weekStart, 6);
+      const live = weekStart === thisWeek;
+      if (weekStart === weeklyReportWeekStart && mine) return { weekStart, weekEnd, snapshot: liveSnap, live, ...statusOf(weekStart, mine.report?.status) };
+      const row = historyByWeek.get(weekStart);
+      if (row && row.snapshot && row.status !== "draft") return { weekStart, weekEnd, snapshot: row.snapshot as WeeklyReportSnapshot, live, ...statusOf(weekStart, row.status) };
+      return { weekStart, weekEnd, snapshot: null, live, ...statusOf(weekStart, row?.status) };
+    };
+    const wanted = myBonusWeeksFor(myBonusPeriod, today, myBonusCustom).filter((week) => week >= FIRST_REPORT_WEEK);
+    const weeks = wanted.map(repWeek);
+    const before = wanted.length ? repWeek(windowShiftDay(wanted[0], -7)) : null;
+    const history: RepWeek[] = [];
+    for (let week = thisWeek, i = 0; i < 8 && week >= FIRST_REPORT_WEEK; i += 1, week = windowShiftDay(week, -7)) history.push(repWeek(week));
+    const challengeRows = weeklyChallenges?.rows ?? weeklyChallengeRowsRef.current ?? [];
+    const challenges: RepChallenge[] = challengeRows
+      .filter((c) => c.status !== "draft")
+      .map((c) => {
+        const line = c.incentive?.reps.find((r) => r.personId === me?.id) ?? null;
+        return {
+          id: c.id, product: c.name, from: c.startDate, to: c.endDate, targetUnits: c.targetUnits, deliveredUnits: c.progressUnits,
+          rewardAmount: c.rewardAmount, earned: line?.earned ?? c.earnedRewardAmount, rate: line?.rate ?? null, tierPercent: line?.tier.percent ?? 0,
+          payable: line?.payable ?? 0, paid: Boolean(line?.paid),
+          milestonesHit: c.milestones.filter((m) => m.status === "Earned").length, milestones: c.milestones.length
+        };
+      })
+      // Running challenges, and finished ones until they are paid (or a month after).
+      .filter((c) => c.to >= windowShiftDay(today, -35) && !(c.paid && c.to < windowShiftDay(today, -7)));
+    const loadingWeek = weeklyLoading && !mine;
+    return (
+      <SalesRepBonuses
+        name={me?.name ?? "You"} today={today} money={(value) => formatMoney(value)}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod}
+        customPicker={myBonusCustomPicker()}
+        tabs={headTabs} roleLabel={headTabs ? "Head of Sales" : undefined}
+        weeks={weeks} before={before} history={history} challenges={challenges} team={myTeamChallenge}
+        loading={loadingWeek} error={weeklyError} onRetry={weeklyRefresh}
+        onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }} />
+    );
+  };
+
+  // My Bonuses: one screen per role that earns a bonus (Bright, 7 Dec 2026).
+  const [myBonusHeadTab, setMyBonusHeadTab] = useState<"sales" | "head">("head");
+  const myBonusPeriodText = () => {
+    const range = myBonusRange();
+    if (myBonusPeriod === "custom") return range ? myBonusWeekLabel(range.from, range.to) : "Pick two dates";
+    return ({ this_week: "This week", last_week: "Last week", last_4: "Last 4 weeks", this_month: "This month", last_month: "Last month", last_3_months: "Last 3 months", custom: "" } as const)[myBonusPeriod];
+  };
+  const renderLogisticsMyBonuses = () => {
+    const today = lagosDateKeyNow();
+    const range = myBonusRange();
+    return (
+      <LogisticsBonuses
+        money={(value) => formatMoney(value)}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        weekText={range && windowWeekStart(range.to) === windowWeekStart(today) ? "This week" : range ? myBonusWeekLabel(windowWeekStart(range.to), windowShiftDay(windowWeekStart(range.to), 6)) : "This week"}
+        thisWeek={windowWeekStart(today)}
+        periodWeeks={myBonusWeeksFor(myBonusPeriod, today, myBonusCustom)}
+        data={myLbPage} loading={myRoleBonusLoading} error={myRoleBonusError} onRetry={() => setMyRoleBonusReload((n) => n + 1)}
+        onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }} />
+    );
+  };
+  const renderRecoveryMyBonuses = () => {
+    const me = currentManagedUser;
+    const range = myBonusRange();
+    const today = lagosDateKeyNow();
+    const orders: RecoveryOrder[] = !me || !range ? [] : trackedOrders
+      .filter((o) => o.assignedRepId === me.id && o.status === "Delivered" && o.deliveredDate && o.deliveredDate.slice(0, 10) >= range.from && o.deliveredDate.slice(0, 10) <= range.to)
+      .sort((a, b) => String(b.deliveredDate).localeCompare(String(a.deliveredDate)))
+      .map((o) => ({ id: o.id, customer: o.customer, firstOrdered: o.originalCreatedAt ?? o.createdAt ?? o.date, deliveredOn: o.deliveredDate ?? "", amount: o.amount }));
+    const months: RecoveryMonth[] = Object.entries(myRecovery.months)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([month, row]) => {
+        const perOrder = row.recovery.bonusValue;
+        const surplus = row.surplusBonus ? row.surplusBonus.value : null;
+        return {
+          month, label: new Date(`${month}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }),
+          recovered: row.recovery.recoveredThisMonth, target: row.recovery.monthlyTarget, perOrder, surplus, total: perOrder + (surplus ?? 0),
+          ...(month === today.slice(0, 7) ? { status: "earning" as const, statusLabel: "Month running" }
+            : row.recovery.gatesMet ? { status: "approved" as const, statusLabel: "Final" } : { status: "withheld" as const, statusLabel: "Held back" })
+        };
+      });
+    return (
+      <RecoveryBonuses
+        money={(value) => formatMoney(value)}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        periodText={myBonusPeriodText()}
+        summary={myRecovery.summary} orders={orders} months={months}
+        loading={myRoleBonusLoading} error={myRoleBonusError} onRetry={() => setMyRoleBonusReload((n) => n + 1)}
+        onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }} />
+    );
+  };
+
+  // My Bonuses · Sales Closer (Bright, 7 Dec 2026): shown above the closer's
+  // existing bonus section. The period picks the month the server evaluates.
+  const renderSalesCloserMyBonuses = () => {
+    const today = lagosDateKeyNow();
+    const data = salesCloserBonus;
+    const month = (data?.monthStart ?? `${today.slice(0, 7)}-01`).slice(0, 7);
+    const orders = (salesOrders?.orders ?? []).filter((o) => String(o.createdAt ?? "").slice(0, 7) === month);
+    const leadByOrder: Record<string, string> = {};
+    for (const lead of salesLeads) if (lead.convertedOrderId) leadByOrder[lead.convertedOrderId] = (lead as any).leadCode ?? `L-${String(lead.id).slice(0, 6).toUpperCase()}`;
+    const monthOf = (key: MyBonusPeriod, custom: { from: string; to: string }) => {
+      if (key === "last_month" || key === "last_3_months") {
+        const d = new Date(`${today.slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - (key === "last_month" ? 1 : 0));
+        return key === "last_month" ? `${d.toISOString().slice(0, 7)}-01` : "";
+      }
+      if (key === "custom") return custom.to ? `${custom.to.slice(0, 7)}-01` : null;
+      return "";
+    };
+    const pick = (key: MyBonusPeriod) => {
+      setMyBonusPeriod(key);
+      const next = monthOf(key, myBonusCustom);
+      if (next !== null) setSalesCloserBonusMonth(next);
+    };
+    return (
+      <div className="p-4 sm:p-6 sm:pb-0">
+        <SalesCloserBonuses
+          money={(value) => formatMoney(value)} currentMonth={today.slice(0, 7)}
+          period={["this_month", "last_month", "last_3_months", "custom"].includes(myBonusPeriod) ? myBonusPeriod : "this_month"} onPeriod={pick}
+          customPicker={(
+            <span className="inline-flex items-center gap-1.5 text-[12.5px]">
+              <span>Month</span>
+              <input type="month" value={salesCloserBonusMonth.slice(0, 7)} max={today.slice(0, 7)} onChange={(e) => { if (e.target.value) { setMyBonusCustom({ from: `${e.target.value}-01`, to: `${e.target.value}-01` }); setSalesCloserBonusMonth(`${e.target.value}-01`); } }} className="!min-h-0 rounded-lg border border-gray-200 px-2 py-1" />
+            </span>
+          )}
+          data={data} orders={orders} leadByOrder={leadByOrder}
+          loading={salesCloserBonusLoading} error={salesCloserBonusError} onRetry={() => { void loadSalesCloserBonus(); }}
+          onOpenOrder={openSalesLeadOrder} />
+      </div>
+    );
+  };
+
+  // Staff Bonuses (Owner, Bright's design, 7 Dec 2026). Each row is the same
+  // figure the person's own page and the weekly report show.
+  const renderStaffBonusesPage = () => {
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    const weekStart = weeklyReportWeekStart;
+    const weekEnd = windowShiftDay(weekStart, 6);
+    const week = weeklyWeek && weeklyWeek.weekStart === weekStart ? weeklyWeek : null;
+    const nameOf = (id: string | null | undefined) => users.find((user) => user.id === id)?.name ?? "Former staff";
+    const openWeekly = () => { handleNavClick("Weekly Reports"); setWeeklyReportWeekStart(weekStart); setWeeklyReportSubPage("Owner Approval"); };
+    const rows: StaffRow[] = [];
+    if (week) {
+      const repIds = Array.from(new Set([...(week.expectedRepIds ?? []), ...week.repReports.map((report) => report.repId)]));
+      for (const repId of repIds) {
+        const report = week.repReports.find((item) => item.repId === repId) ?? null;
+        const frozen = report && report.status !== "draft" && report.snapshot ? report.snapshot as WeeklyReportSnapshot : null;
+        const snap = frozen ?? buildWeeklyRepSnapshot({ id: repId, name: nameOf(repId) }, weekStart, week.fines ?? [], week.previousFines ?? [], week.adjustments ?? [], week.previousAdjustments ?? [], week.logMisses ?? [], week.previousLogMisses ?? [], week.carriedFines?.[repId] ?? 0, week.reviewBonuses ?? [], week.previousReviewBonuses ?? []);
+        if (!snap) continue;
+        const t = snap.totals;
+        const takenOff = Math.round((t.fines ?? 0) + (t.rateCut ?? 0));
+        const st = report?.status ?? "draft";
+        const status: { status: MyBonusStatus; statusLabel?: string } = st === "draft" ? (weekStart >= thisWeek ? { status: "earning" } : { status: "not_sent", statusLabel: "Not sent" })
+          : st === "submitted" ? { status: "pending", statusLabel: "With manager" } : st === "returned" ? { status: "pending", statusLabel: "Returned" }
+          : st === "manager_approved" ? { status: "pending", statusLabel: "With you" } : { status: "approved" };
+        const isHead = Boolean(users.find((user) => user.id === repId)?.isHeadOfSalesRep);
+        rows.push({ key: `rep-${repId}`, name: nameOf(repId), role: "Sales Rep", roleLabel: isHead ? "Sales Rep · Head of Sales" : "Sales Rep", weekStart, weekEnd,
+          earned: Math.round(t.finalBonus + takenOff), takenOff, paid: Math.round(t.finalBonus), ...status, onView: openWeekly });
+      }
+    }
+    const review = weeklyHeadOfSales.review;
+    if (review?.head && review.evaluation) {
+      const hs = headOfSalesBonusStatus(review);
+      const amount = review.release?.amount ?? review.record?.amount ?? review.evaluation.amount;
+      const status: { status: MyBonusStatus; statusLabel?: string } = !hs ? { status: "pending" }
+        : hs.key === "paid" ? { status: "paid" } : hs.key === "released" ? { status: "approved", statusLabel: "Released" } : hs.key === "withheld" ? { status: "withheld" }
+        : hs.key === "none" ? { status: "not_sent", statusLabel: "No level" } : hs.key === "held" ? { status: "held", statusLabel: "On hold" } : weekStart >= thisWeek ? { status: "earning" } : { status: "pending", statusLabel: "You decide" };
+      rows.push({ key: "hos", name: review.head.name, role: "Head of Sales", roleLabel: "Head of Sales bonus", weekStart, weekEnd,
+        earned: review.evaluation.amount, takenOff: hs?.key === "withheld" ? review.evaluation.amount : 0, paid: hs?.key === "withheld" ? 0 : amount, ...status, onView: openWeekly });
+    }
+    const managerPreview = withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weekStart ? weeklyManagerBonus : null));
+    const frozenManager = week?.company?.managerBonusSnapshot as ManagerBonusPreview | null | undefined;
+    const manager = week?.company && week.company.status !== "open" && frozenManager ? frozenManager : managerPreview;
+    if (manager) {
+      const st = week?.company?.status;
+      const status: { status: MyBonusStatus; statusLabel?: string } = !st || st === "open" ? (weekStart >= thisWeek ? { status: "earning" } : { status: "not_sent", statusLabel: "Not sent" })
+        : st === "submitted_to_owner" ? { status: "pending", statusLabel: "With you" } : st === "returned_to_manager" ? { status: "pending", statusLabel: "Returned" } : { status: "approved" };
+      const managerUser = users.find((user) => user.role === "Manager" && user.active !== false) ?? users.find((user) => user.role === "Admin" && user.active !== false);
+      rows.push({ key: "manager", name: managerUser?.name ?? "Manager", role: "Manager", roleLabel: managerUser ? `Manager (${managerUser.role})` : "Manager", weekStart, weekEnd,
+        earned: Math.round(manager.total), takenOff: 0, paid: Math.round(manager.total), ...status, onView: openWeekly });
+    }
+    const lb = myLbPage;
+    const lbWeek = lb?.weeks.find((row) => row.weekStart === weekStart) ?? (lb?.week.weekStart === weekStart ? lb.week : null);
+    if (lb && lbWeek && lb.started) {
+      rows.push({ key: "logistics", name: lb.person?.name ?? "Logistics", role: "Logistics", roleLabel: "Logistics", weekStart, weekEnd,
+        earned: lbWeek.bonus, takenOff: lbWeek.lateLogCharges + lbWeek.stockCheckCharges + lbWeek.waybillFines + lbWeek.broughtForward, paid: lbWeek.payout,
+        ...(weekStart >= thisWeek ? { status: "earning" as const } : { status: "approved" as const, statusLabel: "Final" }),
+        onView: () => { handleNavClick("Inventory & Logistics Operations"); handleInventoryOperationsAction("weekly-bonus"); } });
+    }
+    const month = today.slice(0, 7);
+    const monthRows: StaffMonthRow[] = [
+      ...Object.entries(staffMonthly.recovery).map(([id, row]): StaffMonthRow => ({
+        key: `rec-${id}`, name: nameOf(id), role: "Recovery", month, amount: row.recovery.bonusValue + (row.surplusBonus?.value ?? 0),
+        status: "earning", statusLabel: "Month running", note: row.recovery.gatesMet ? undefined : `Held back: ${row.recovery.failedGates.join(", ")}`,
+        onView: () => handleNavClick("Recovery Rep Dashboard")
+      })),
+      ...Object.entries(staffMonthly.closers).map(([id, row]): StaffMonthRow => ({
+        key: `clo-${id}`, name: nameOf(id), role: "Sales Closer", month, amount: row.record?.totalAmount ?? row.preview?.totalAmount ?? 0,
+        ...(row.record?.status === "Paid" ? { status: "paid" as const } : row.record ? { status: "pending" as const } : { status: "earning" as const, statusLabel: "Month running" }),
+        onView: () => handleNavClick("Sales Closers")
+      }))
+    ].sort((a, b) => a.name.localeCompare(b.name));
+    // Bonus cost by week: sent company reports (frozen), this week live.
+    const companyByWeek = new Map(weeklyHistory.map((row) => [row.weekStart, row.company]));
+    const hosByWeek = new Map<string, number>((staffHosPayouts?.history ?? []).map((h: any) => [h.weekStart, Number(h.amount) || 0]));
+    const lbByWeek = new Map((lb?.weeks ?? []).map((row) => [row.weekStart, row.payout]));
+    const inWeek = (key: string | undefined, start: string) => !!key && key >= start && key <= windowShiftDay(start, 6);
+    const chart: StaffChartWeek[] = [];
+    for (let i = 7; i >= 0; i -= 1) {
+      const ws = windowShiftDay(thisWeek, -7 * i);
+      if (ws < FIRST_REPORT_WEEK) continue;
+      const company = companyByWeek.get(ws) ?? (week && week.weekStart === ws ? week.company : null);
+      const isShown = ws === weekStart;
+      const salesReps = company?.companySnapshot?.totals?.totalBonus != null && company.status !== "open"
+        ? Number(company.companySnapshot.totals.totalBonus) : isShown ? rows.filter((r) => r.role === "Sales Rep").reduce((sum, r) => sum + r.paid, 0) : 0;
+      const mgr = company && company.status !== "open" && company.managerBonusSnapshot ? Number((company.managerBonusSnapshot as ManagerBonusPreview).total ?? 0) : isShown ? rows.filter((r) => r.role === "Manager").reduce((sum, r) => sum + r.paid, 0) : 0;
+      const hos = hosByWeek.get(ws) ?? (isShown ? rows.filter((r) => r.role === "Head of Sales").reduce((sum, r) => sum + r.paid, 0) : 0);
+      const logistics = Number(lbByWeek.get(ws) ?? 0);
+      const delivered = trackedOrders.filter((order) => (order.status ?? "New") === "Delivered" && inWeek(orderDeliveredKey(order), ws));
+      const placed = trackedOrders.filter((order) => !order.reviewHold && inWeek(orderCreatedKey(order), ws));
+      const weekExpenses = expenses.filter((expense) => inWeek(normalizeDateKey(expense.date), ws));
+      const econ = summarizeRecognizedProfit(delivered, weekExpenses, { placedRows: placed, includeManagerBonus: true, payoutChangeWeeks: [weekFromAnchor(ws)] });
+      const total = salesReps + mgr + hos + logistics;
+      chart.push({ weekStart: ws, salesReps: Math.round(salesReps), headOfSales: Math.round(hos), manager: Math.round(mgr), logistics: Math.round(logistics),
+        sharePct: econ.netProfit > 0 ? Math.round((total / econ.netProfit) * 1000) / 10 : null });
+    }
+    // Paid this month: weeks in this month the Owner has locked, plus Head of
+    // Sales weeks marked paid and logistics weeks that have finished.
+    let paidThisMonth = 0;
+    for (const row of weeklyHistory) {
+      if (!row.weekStart.startsWith(month) || row.company?.status !== "locked") continue;
+      paidThisMonth += Number(row.company.companySnapshot?.totals?.totalBonus ?? 0) + Number((row.company.managerBonusSnapshot as ManagerBonusPreview | null)?.total ?? 0);
+    }
+    for (const h of staffHosPayouts?.history ?? []) if (String(h.weekStart).startsWith(month) && h.status === "Paid") paidThisMonth += Number(h.amount) || 0;
+    for (const row of lb?.weeks ?? []) if (row.weekStart.startsWith(month) && row.weekStart < thisWeek) paidThisMonth += row.payout;
+    return (
+      <StaffBonuses
+        money={(value) => formatMoney(value)}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        weekText={weekStart === thisWeek ? "This week" : myBonusWeekLabel(weekStart, weekEnd)}
+        branchName={activeBranch?.name ?? "This branch"}
+        rows={rows} monthRows={monthRows} paidThisMonth={Math.round(paidThisMonth)} chart={chart}
+        loading={weeklyLoading} error={weeklyError} onRetry={weeklyRefresh} />
+    );
+  };
+
+  // My Bonuses · Head of Sales (Bright, 7 Dec 2026): her own sales bonus, or
+  // the team bonus - levels from the Owner's settings, the week's level from
+  // the server's review, the Owner's decision from the release/record.
+  const renderHeadOfSalesMyBonuses = () => {
+    const tabs = (
+      <div className="flex flex-wrap gap-2">
+        {([["sales", "My sales bonus"], ["head", "Head of Sales bonus"]] as const).map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setMyBonusHeadTab(key)}
+            className={`!min-h-0 rounded-full border px-4 py-1.5 text-[13px] font-bold ${myBonusHeadTab === key ? "border-[#7C3AED] bg-[#7C3AED] text-white" : "border-gray-200 bg-white text-gray-700 hover:border-violet-300"}`}>{label}</button>
+        ))}
+      </div>
+    );
+    if (myBonusHeadTab === "sales") return renderSalesRepMyBonuses(tabs);
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    const week = weeklyReportWeekStart;
+    const weekText = week === thisWeek ? "This week" : week === windowShiftDay(thisWeek, -7) ? "Last week" : myBonusWeekLabel(week, windowShiftDay(week, 6));
+    const review = weeklyHeadOfSales.review;
+    const rawTiers: any[] = myHosPayouts?.settings?.tiers ?? [];
+    const sortedTiers = [...rawTiers].sort((a, b) => Number(a.minTeamAov) - Number(b.minTeamAov));
+    const tiers: HosTier[] = sortedTiers.map((t) => ({
+      label: String(t.label ?? ""), amount: Number(t.amount) || 0, minAov: Number(t.minTeamAov) || 0, minRate: Number(t.minDeliveryRate) || 0,
+      extra: t.requiresInitiativeSuccess ? "Reps used your sales scripts" : t.requiresUpsellImprovement ? "Upgrades/add-ons beat last 4 weeks" : undefined
+    }));
+    const levelName = (id: string | null | undefined) => {
+      const i = sortedTiers.findIndex((t) => t.id === id);
+      return i >= 0 ? String(sortedTiers[i].label ?? "").split(" - ")[0] : "Not reached";
+    };
+    const reached = sortedTiers.findIndex((t) => t.id === review?.evaluation?.level);
+    const status = headOfSalesBonusStatus(review);
+    const amount = review?.release?.amount ?? review?.record?.amount ?? review?.evaluation?.amount ?? 0;
+    const banner: { amount: number; text: string; tone: "info" | "good" | "warn" | "bad" } = !status
+      ? { amount: 0, text: "Owner decides on Tuesday", tone: "info" }
+      : status.key === "paid" ? { amount, text: "Paid", tone: "good" }
+      : status.key === "released" ? { amount, text: "The Owner released it", tone: "good" }
+      : status.key === "withheld" ? { amount: 0, text: review?.release?.note ? `The Owner withheld it: ${review.release.note}` : "The Owner withheld it", tone: "bad" }
+      : status.key === "none" ? { amount: 0, text: tiers[0] ? `Your team needs ${tiers[0].label.split(" - ")[0]} to earn` : "No level reached yet", tone: "info" }
+      : status.key === "held" ? { amount, text: "On hold · Owner decides on Tuesday", tone: "warn" }
+      : { amount, text: review?.weekOver ? "Owner decides on Tuesday" : "Week still running · Owner decides on Tuesday", tone: "info" };
+    const influence = new Map((review?.reps ?? []).map((r) => [r.repId, r]));
+    const reps: HosRep[] = (myHosTeam && myHosTeam.weekStart === week ? myHosTeam.reps ?? [] : []).map((r: any) => ({
+      id: r.repId, name: r.name, orders: Number(r.ordersAssigned) || 0, delivered: Number(r.ordersDelivered) || 0,
+      rate: Math.round((Number(r.deliveryRate) || 0) * 10) / 10, aov: Math.round(Number(r.aov) || 0),
+      expansion: influence.get(r.repId)?.expansionOrders ?? 0, script: influence.get(r.repId)?.scriptOrders ?? 0
+    }));
+    const weekStatus = (s: string | null | undefined): { status: MyBonusStatus; statusLabel?: string } =>
+      s === "Paid" ? { status: "paid" } : s === "Withheld" ? { status: "withheld" } : { status: "held", statusLabel: s || "Held" };
+    const saved: HosWeek[] = (myHosPayouts?.history ?? []).map((h: any) => ({
+      weekStart: h.weekStart, weekEnd: windowShiftDay(h.weekStart, 6), aov: Math.round(Number(h.teamAov) || 0),
+      rate: Math.round((Number(h.teamDeliveryRate) || 0) * 10) / 10, level: levelName(h.bonusLevel), amount: Number(h.amount) || 0, ...weekStatus(h.status)
+    }));
+    const weeks = saved.some((w) => w.weekStart === week) || !review?.team ? saved : [{
+      weekStart: week, weekEnd: windowShiftDay(week, 6), aov: Math.round(review.team.aov), rate: Math.round(review.team.deliveryRate * 10) / 10,
+      level: levelName(review.evaluation?.level), amount: banner.amount,
+      ...(status?.key === "withheld" ? { status: "withheld" as const } : status?.key === "released" ? { status: "approved" as const, statusLabel: "Released" } : week === thisWeek ? { status: "earning" as const } : { status: "held" as const, statusLabel: status?.key === "held" ? "On hold" : "Waiting for Owner" })
+    }, ...saved];
+    return (
+      <HeadOfSalesBonuses
+        money={(value) => formatMoney(value)} tabs={tabs}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod} customPicker={myBonusCustomPicker()}
+        weekText={weekText} tiers={tiers} reached={reached}
+        teamAov={review?.team ? Math.round(review.team.aov) : null}
+        teamRate={review?.team ? Math.round(review.team.deliveryRate * 10) / 10 : null}
+        banner={banner} reasons={status?.key === "held" ? review?.hold?.reasons ?? [] : []}
+        reps={reps} weeks={[...weeks].sort((a, b) => b.weekStart.localeCompare(a.weekStart))}
+        loading={myHosLoading || weeklyHeadOfSales.loading} error={myHosError || weeklyHeadOfSales.error}
+        onRetry={() => { setMyHosReload((n) => n + 1); void weeklyHeadOfSales.reload(); }} />
+    );
+  };
+
+
+  const renderMyBonusesPage = () => {
+    const note = (text: string) => <section className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-500">{text}</section>;
+    if (currentRole === "Sales Rep") {
+      if (!currentManagedUser?.isHeadOfSalesRep) return renderSalesRepMyBonuses();
+      return renderHeadOfSalesMyBonuses();
+    }
+    if (currentRole === "Manager" || currentRole === "Admin") return renderManagerMyBonuses();
+    if (currentRole === "Inventory Manager & Logistics Operations" || currentRole === "Inventory Manager") return renderLogisticsMyBonuses();
+    if (currentRole === "Recovery Rep") return renderRecoveryMyBonuses();
+    if (currentRole === "Owner") return note("My Bonuses shows each person their own bonus. Open Staff Bonuses for everyone, or use View as to see one person's page.");
+    return note("Your role does not earn a bonus on this page.");
+  };
+
+  // My Bonuses · Manager (Bright, 7 Dec 2026). Weekly = the server's manager
+  // bonus summary; growth = the Upsell Bonus tab's sum (as withManagerUpsellBonus);
+  // challenges = the monthly product challenges. Same figures the weekly report freezes.
+  const renderManagerMyBonuses = () => {
+    const today = lagosDateKeyNow();
+    const thisWeek = windowWeekStart(today);
+    const branchKey = activeBranchId ?? "";
+    const summaryFor = (week: string): ManagerBonusSummary | null =>
+      (weeklyManagerBonus && weeklyManagerBonus.weekStart === week ? weeklyManagerBonus : null) ?? myMgrSummaries[`${branchKey}:${week}`] ?? null;
+    const wanted = myBonusWeeksFor(myBonusPeriod, today, myBonusCustom).filter((week) => week >= FIRST_REPORT_WEEK);
+    const detailWeek = weeklyReportWeekStart;
+    const detail = summaryFor(detailWeek);
+    const previous = summaryFor(windowShiftDay(detailWeek, -7));
+    // Growth bonus for the detail week, worked out exactly as withManagerUpsellBonus does.
+    const settings = upsellBonusSettings;
+    const attribution = weeklyBonusMaps && weeklyBonusMaps.weekStart === detailWeek ? weeklyBonusMaps.attribution : null;
+    const detailEnd = windowShiftDay(detailWeek, 6);
+    const qualifying = trackedOrders.filter((order) => {
+      if (order.reviewHold || (order.status ?? "New") !== "Delivered") return false;
+      const key = normalizeDateKey(orderDeliveredKey(order) ?? "");
+      return key >= detailWeek && key <= detailEnd && (orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
+    });
+    const byRepMap = new Map<string, { name: string; orders: number; profit: number }>();
+    let growthProfit: number | null = null;
+    if (attribution) {
+      growthProfit = 0;
+      for (const order of qualifying) {
+        const profit = expansionProfitBreakdownForOrder(order, attribution as Record<string, SalesBonusOrderAttribution[]>).contributionProfit;
+        growthProfit += profit;
+        const key = order.assignedRepId ?? "none";
+        const row = byRepMap.get(key) ?? { name: salesRepUsers.find((u) => u.id === key)?.name ?? (key === "none" ? "No rep" : "Rep"), orders: 0, profit: 0 };
+        row.orders += 1; row.profit += profit;
+        byRepMap.set(key, row);
+      }
+    }
+    const growthEval = settings && detail && growthProfit !== null
+      ? evaluateUpsellBonusClient(settings, Number(detail.metrics?.netProfitOps ?? 0), Number(detail.metrics?.deliveryRate ?? 0), growthProfit)
+      : null;
+    const growthAmount = growthEval ? Math.round(growthEval.finalAmount) : null;
+    // Frozen manager figures from sent company reports.
+    const companyByWeek = new Map(weeklyHistory.map((row) => [row.weekStart, row.company]));
+    const frozenGrowth = (week: string): number | null => {
+      if (week === detailWeek && growthAmount !== null) return growthAmount;
+      const snap = companyByWeek.get(week)?.managerBonusSnapshot as ManagerBonusPreview | null | undefined;
+      return snap && typeof snap.upsellBonus === "number" ? snap.upsellBonus : null;
+    };
+    const statusOf = (week: string): { status: MyBonusStatus; statusLabel?: string } => {
+      const company = companyByWeek.get(week) ?? (weeklyWeek && weeklyWeek.weekStart === week ? weeklyWeek.company : null);
+      const st = company?.status;
+      if (!st || st === "open") return week >= thisWeek ? { status: "earning" } : { status: "pending", statusLabel: "Not sent" };
+      if (st === "submitted_to_owner") return { status: "pending", statusLabel: "With owner" };
+      if (st === "returned_to_manager") return { status: "pending", statusLabel: "Returned" };
+      return { status: "approved" };
+    };
+    const weeks: MgrWeek[] = [];
+    for (let week = thisWeek, i = 0; i < 6 && week >= FIRST_REPORT_WEEK; i += 1, week = windowShiftDay(week, -7)) {
+      const sum = summaryFor(week);
+      weeks.push({
+        weekStart: week, weekEnd: windowShiftDay(week, 6),
+        netProfitOps: sum ? Number(sum.metrics?.netProfitOps ?? 0) : null, deliveryRate: sum ? Number(sum.metrics?.deliveryRate ?? 0) : null,
+        weekly: sum ? Number(sum.evaluation?.amount ?? 0) : null, growth: frozenGrowth(week), ...statusOf(week)
+      });
+    }
+    const challengeRows = weeklyChallenges?.rows ?? weeklyChallengeRowsRef.current ?? [];
+    const challenges: MgrChallenge[] = challengeRows
+      .filter((c) => c.status !== "draft" && c.endDate >= windowShiftDay(today, -35))
+      .map((c) => {
+        const line = c.incentive?.manager ?? null;
+        const product = catalogProducts.find((item) => item.id === c.productId) as any;
+        return {
+          id: c.id, product: c.name, image: product?.packages?.[0]?.imageUrl || undefined,
+          target: c.teamTargetUnits ?? c.targetUnits, progress: c.teamProgressUnits ?? c.progressUnits,
+          milestonesHit: c.milestones.filter((m) => m.status === "Earned").length, milestones: c.milestones.length,
+          rate: line?.rate ?? null, tierPercent: line?.tier.percent ?? 0,
+          reward: line ? (line.paid ? line.paid.amount : line.rate !== null ? line.payable : line.earned) : (c.managerEarnedRewardAmount ?? 0),
+          paid: Boolean(line?.paid)
+        };
+      });
+    const periodWeekly = wanted.reduce((sum, week) => sum + Number(summaryFor(week)?.evaluation?.amount ?? 0), 0);
+    const periodGrowth = wanted.reduce((sum, week) => sum + (frozenGrowth(week) ?? 0), 0);
+    const challengeTotal = challenges.filter((c) => !c.paid).reduce((sum, c) => sum + c.reward, 0);
+    const tiers = (detail?.settings?.tiers ?? []).map((t: any) => ({ label: t.label ?? "", minRate: Number(t.minRate), maxRate: t.maxRate == null ? null : Number(t.maxRate), amount: Number(t.amount) }));
+    const metrics = detail?.metrics;
+    const pctChange = (now: number, before: number | undefined | null) => (before ? Math.round(((now - before) / Math.abs(before)) * 100) : null);
+    const multi = wanted.length > 1;
+    return (
+      <ManagerBonuses
+        money={(value) => formatMoney(value)}
+        period={myBonusPeriod} onPeriod={setMyBonusPeriod}
+        customPicker={myBonusCustomPicker()}
+        detailWeekLabel={multi ? `week of ${new Date(`${detailWeek}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}` : ""}
+        headline={{ total: periodWeekly + periodGrowth + challengeTotal, weekly: periodWeekly, growth: periodGrowth, challenges: challengeTotal, eligible: Boolean(detail?.evaluation?.profitGateMet) }}
+        weekly={detail ? {
+          netProfitOps: Number(metrics?.netProfitOps ?? 0), gate: Number(detail.settings?.profitGateAmount ?? 0), gateMet: Boolean(detail.evaluation?.profitGateMet),
+          rate: Number(metrics?.deliveryRate ?? 0), tiers, belowTierAmount: Number((detail.settings as any)?.belowTierAmount ?? 0),
+          support: Number(detail.settings?.supportBonusAmount ?? 0), amount: Number(detail.evaluation?.amount ?? 0)
+        } : null}
+        growth={settings && detail ? {
+          profit: growthProfit ?? 0, profitGate: settings.profitGateAmount, profitOk: Number(metrics?.netProfitOps ?? 0) >= settings.profitGateAmount,
+          netProfitOps: Number(metrics?.netProfitOps ?? 0), rateGate: settings.deliveryRateGatePct, rateOk: Number(metrics?.deliveryRate ?? 0) >= settings.deliveryRateGatePct,
+          rate: Number(metrics?.deliveryRate ?? 0), capPct: settings.contributionCapPct,
+          tiers: settings.tiers.map((t) => ({ label: t.label, minProfit: t.minProfit, maxProfit: t.maxProfit, amount: t.amount })),
+          amount: growthAmount, note: growthProfit === null ? "Working out the upgrade and add-on profit…" : ""
+        } : null}
+        challenges={challenges}
+        snapshot={metrics ? {
+          netProfitOps: Number(metrics.netProfitOps ?? 0), netChange: pctChange(Number(metrics.netProfitOps ?? 0), previous?.metrics?.netProfitOps),
+          rate: Number(metrics.deliveryRate ?? 0), ratePp: previous ? Math.round(Number(metrics.deliveryRate ?? 0) - Number(previous.metrics?.deliveryRate ?? 0)) : null,
+          growthProfit, growthChange: null, orders: Number(metrics.cohortOrders ?? 0), delivered: Number(metrics.deliveredInCohort ?? 0)
+        } : null}
+        byRep={[...byRepMap.values()].sort((a, b) => b.profit - a.profit)}
+        weeks={weeks}
+        loading={weeklyLoading} error={weeklyError} onRetry={weeklyRefresh} />
+    );
+  };
 
   const renderWeeklyReportsArea = (context: "sidebar" | "dashboard") => {
     // Weekly Report approvals (Bright's three designs, 1 Oct 2026).
@@ -38764,6 +39444,8 @@ ${waybillLineItems(w).length > 1
       "Finance & Accounting": "#/dashboard/admin/reports",
       "Stock Buying": "#/dashboard/admin/stock-buying",
   "Call Recording": "#/dashboard/admin/call-recording",
+  "My Bonuses": "#/dashboard/admin/my-bonuses",
+  "Staff Bonuses": "#/dashboard/admin/staff-bonuses",
   "Call Listening": "#/dashboard/admin/call-listening",
       "Ad Tracking": "#/dashboard/admin/utm-tracking",
       "Tracking Hub": "#/dashboard/admin/tracking-hub",
@@ -38875,7 +39557,7 @@ ${waybillLineItems(w).length > 1
       return;
     }
 
-    if (label === "Manager Dashboard" || label === "Scheduled Deliveries" || label === "Deliveries" || label === "Inventory & Logistics Operations" || label === "Inventory" || label === "Sales Reps" || label === "Sales Teams" || label === "Sales Rep Bonuses" || label === "Sales Rep Workspace" || label === "Recovery Rep Dashboard" || label === "Head of Sales Rep" || label === "Sales Closers" || label === "Call Rep Console" || label === "Weekend Stock Summary" || label === "Agents" || label === "Personal Delivery Agents" || label === "My Deliveries" || label === "Waybill" || label === "Payroll" || label === "Customers" || label === "Expenses" || label === "Finance & Accounting" || label === "Stock Buying" || label === "Call Recording" || label === "Call Listening" || label === "Ad Tracking" || label === "Tracking Hub" || label === "Marketing" || label === "Marketing Performance" || label === "Email Marketing" || label === "Product Trend" || label === "Our Store" || label === "Product Launch" || label === "Weekly Reports" || label === "User Management" || label === "Round-Robin" || label === "Embed Form" || label === "AI Agent" || label === "AI Sandbox" || label === "AI/SMS Tokens" || label === "Notifications" || label === "Settings" || label === "WhatsApp" || label === "Telegram Bot" || label === "Social Leads Inbox" || label === "Report a Bug" || label === "My Reports" || label === "Issue Management") {
+    if (label === "Manager Dashboard" || label === "Scheduled Deliveries" || label === "Deliveries" || label === "Inventory & Logistics Operations" || label === "Inventory" || label === "Sales Reps" || label === "Sales Teams" || label === "Sales Rep Bonuses" || label === "Sales Rep Workspace" || label === "Recovery Rep Dashboard" || label === "Head of Sales Rep" || label === "Sales Closers" || label === "Call Rep Console" || label === "Weekend Stock Summary" || label === "Agents" || label === "Personal Delivery Agents" || label === "My Deliveries" || label === "Waybill" || label === "Payroll" || label === "Customers" || label === "Expenses" || label === "Finance & Accounting" || label === "Stock Buying" || label === "Call Recording" || label === "My Bonuses" || label === "Staff Bonuses" || label === "Call Listening" || label === "Ad Tracking" || label === "Tracking Hub" || label === "Marketing" || label === "Marketing Performance" || label === "Email Marketing" || label === "Product Trend" || label === "Our Store" || label === "Product Launch" || label === "Weekly Reports" || label === "User Management" || label === "Round-Robin" || label === "Embed Form" || label === "AI Agent" || label === "AI Sandbox" || label === "AI/SMS Tokens" || label === "Notifications" || label === "Settings" || label === "WhatsApp" || label === "Telegram Bot" || label === "Social Leads Inbox" || label === "Report a Bug" || label === "My Reports" || label === "Issue Management") {
       if (label === "Inventory & Logistics Operations") {
         setInventoryOperationsSection("dashboard");
       }
@@ -48462,7 +49144,7 @@ ${waybillLineItems(w).length > 1
     }
   }, []);
   useEffect(() => {
-    if (activePage === "Sales Closer Workspace" && salesCloserSection === "orders-created") {
+    if (activePage === "Sales Closer Workspace" && (salesCloserSection === "orders-created" || salesCloserSection === "my-bonuses")) {
       void loadSalesOrders();
     }
   }, [activePage, salesCloserSection, loadSalesOrders]);
@@ -48477,17 +49159,19 @@ ${waybillLineItems(w).length > 1
       setSalesPerformanceLoading(false);
     }
   }, []);
+  // My Bonuses (Bright, 7 Dec 2026): the month the closer picked; "" = this month.
+  const [salesCloserBonusMonth, setSalesCloserBonusMonth] = useState("");
   const loadSalesCloserBonus = useCallback(async () => {
     setSalesCloserBonusLoading(true);
     setSalesCloserBonusError("");
     try {
-      setSalesCloserBonus(await salesLeadsApi.bonus());
+      setSalesCloserBonus(await salesLeadsApi.bonus(salesCloserBonusMonth || undefined));
     } catch (error: any) {
       setSalesCloserBonusError(error?.message ?? "Could not load bonus.");
     } finally {
       setSalesCloserBonusLoading(false);
     }
-  }, []);
+  }, [salesCloserBonusMonth]);
   useEffect(() => {
     if (activePage === "Sales Closer Workspace" && salesCloserSection === "my-bonuses") {
       void loadSalesCloserBonus();
@@ -92606,6 +93290,10 @@ ${waybillLineItems(w).length > 1
             ["Owner", "Admin", "Manager", "Sales Rep"].includes(currentRole)
               ? <SocialLeadsPage currentRole={currentRole} onToast={showToast} onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }} />
               : <section className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-500">The Social Leads Inbox is for call reps and leadership.</section>
+          ) : activePage === "My Bonuses" ? (
+            renderMyBonusesPage()
+          ) : activePage === "Staff Bonuses" ? (
+            renderStaffBonusesPage()
           ) : activePage === "Call Recording" ? (
             // Call Recording test (Bright, 6 Dec 2026): Owner, plus reps the Owner
             // turns it on for in User Management > Page access. Android app only.
@@ -100319,6 +101007,7 @@ ${waybillLineItems(w).length > 1
                 bonusActionPending={salesCloserBonusActionPending}
                 onSaveBonus={saveSalesCloserBonus}
                 onMarkBonusPaid={markSalesCloserBonusPaid}
+                myBonusesTop={renderSalesCloserMyBonuses()}
               />
             );
           })() : activePage === "Inventory" ? (
