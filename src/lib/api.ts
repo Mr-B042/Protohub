@@ -5316,6 +5316,17 @@ export type CallUploadAnswer =
   | { already: true; id: string; orderId: string | null; cartId: string | null }
   | { id: string; uploadUrl: string; orderId: string | null; cartId: string | null };
 
+export type ListeningCall = CallRecordingRow & {
+  kind: "phone" | "whatsapp" | "iphone";
+  customer: string;
+  product: string;
+  recordStatus: string;
+  amount: number | null;
+  heardBy: Array<{ userId: string; name: string; at: string }>;
+  heardByMe: boolean;
+  review: { id: string; stars: number | null; outcome: string; notes: string | null; reviewer: string; at: string } | null;
+};
+
 export const callRecordingsApi = {
   me: () => get<{ paused: boolean; leader: boolean }>("/api/call-recordings/me"),
   startUpload: (body: { clientKey: string; phone: string; direction?: "in" | "out" | null; startedAt: string; seconds: number; bytes: number; method?: string; device?: string }) =>
@@ -5328,6 +5339,9 @@ export const callRecordingsApi = {
     get<{ recordings: CallRecordingRow[]; canListen: boolean; leader?: boolean }>(`/api/call-recordings?${new URLSearchParams(filter as Record<string, string>).toString()}`),
   play: (id: string) => get<{ url: string }>(`/api/call-recordings/${encodeURIComponent(id)}/play`),
   pauses: () => get<{ paused: Array<{ userId: string; changedBy: string; changedAt: string }> }>("/api/call-recordings/pauses"),
+  hub: (from: string, to: string) => get<{ calls: ListeningCall[]; capped: boolean }>(`/api/call-recordings/hub?${new URLSearchParams({ from, to }).toString()}`),
+  listened: (id: string) => post<{ ok: true }>(`/api/call-recordings/${encodeURIComponent(id)}/listened`, {}),
+  review: (id: string, body: { stars: number; outcome: string; notes?: string }) => put<{ ok: true }>(`/api/call-recordings/${encodeURIComponent(id)}/review`, body),
   setPaused: (userId: string, paused: boolean) => put<{ ok: true; paused: boolean }>(`/api/call-recordings/reps/${encodeURIComponent(userId)}/pause`, { paused })
 };
 

@@ -87,6 +87,8 @@ export const navItems = [
   { label: "Stock Buying", icon: PackagePlus },
   // Call Recording (6 Dec 2026): Android call recording test, Owner + granted reps.
   { label: "Call Recording", icon: Mic },
+  // Call Listening (7 Dec 2026): leaders play and score recorded customer calls.
+  { label: "Call Listening", icon: Headphones },
   { label: "Product Trend", icon: TrendingUp },
   // Product Launch (1 Nov 2026): Owner-only Silent Test / Soft Launch controls.
   { label: "Product Launch", icon: Rocket },
