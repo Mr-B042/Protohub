@@ -5346,6 +5346,12 @@ export type RecorderPhone = {
 };
 
 /** An order or cart a rep can put a call on, when the call's number matched nobody. */
+/** One rep's day: customers they logged a conversation with, and which have no recording. */
+export type CallCoverageRep = {
+  repId: string; repName: string; day: string; logged: number; recorded: number;
+  missing: Array<{ kind: "order" | "cart"; id: string; at: string; outcome: string; recorded: boolean }>;
+  customers: Record<string, string>;
+};
 export type CallCustomerOption = { kind: "order" | "cart"; id: string; customer: string; phone: string; whatsapp: string; product: string; status: string; createdAt: string };
 
 export const callRecordingsApi = {
@@ -5376,6 +5382,7 @@ export const callRecordingsApi = {
   }) => post<{ ok: true }>("/api/call-recordings/checkin", body),
   phones: () => get<{ phones: RecorderPhone[]; notSetUp: Array<{ userId: string; name: string; role: string; hasPage: boolean }>; canGrant: boolean }>("/api/call-recordings/phones"),
   enableReps: (userIds: string[]) => post<{ ok: true; added: number; told: number }>("/api/call-recordings/reps/enable", { userIds }),
+  coverage: (day: string) => get<{ day: string; reps: CallCoverageRep[] }>(`/api/call-recordings/coverage?${new URLSearchParams({ day }).toString()}`),
   mine: () => get<{ calls: MyCall[] }>("/api/call-recordings/mine"),
   marks: (id: string) => get<{ marks: CallMark[] }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`),
   addMark: (id: string, body: { atSeconds: number; note: string }) => post<{ mark: CallMark }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`, body),
