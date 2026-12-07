@@ -1,6 +1,6 @@
 import { auth } from "./auth";
 import { callRecordingsApi } from "./api";
-import { CallRecorder, callRecorderAvailable, type CallRecording } from "./call-recorder";
+import { CallRecorder, autostartDone, callRecorderAvailable, type CallRecorderStatus, type CallRecording } from "./call-recorder";
 
 // Sends finished call recordings from the phone to Protohub (Bright, 6 Dec 2026).
 // Customers only: the server checks the number against orders and carts, and a
@@ -14,6 +14,10 @@ type Recorder = typeof CallRecorder;
 // A file still being written keeps changing; leave it until the call is over.
 const SETTLE_MS = 20_000;
 let running: Promise<CallSyncResult> | null = null;
+// The phone tells Protohub it is alive and how the recorder is set up, so
+// leaders see a recorder that is off (Call Listening › Phones) and get an alert.
+const CHECKIN_MS = 5 * 60_000;
+let lastCheckin = 0;
 
 function base64ToBlob(base64: string, type: string): Blob {
   const bin = atob(base64);
@@ -100,7 +104,35 @@ async function run(recorder: Recorder): Promise<CallSyncResult> {
       result.lastError = error instanceof Error ? error.message : String(error);
     }
   }
+  if (Date.now() - lastCheckin >= CHECKIN_MS) {
+    lastCheckin = Date.now();
+    const newest = recordings.reduce((max, r) => Math.max(max, r.startedAt ?? r.savedAt ?? 0), 0);
+    void checkIn(status, result, newest);
+  }
   return result;
+}
+
+async function checkIn(status: CallRecorderStatus, result: CallSyncResult, newestMs: number) {
+  try {
+    await callRecordingsApi.checkin({
+      device: status.device ?? "",
+      androidVersion: status.androidVersion ?? "",
+      appVersion: status.appVersion ?? "",
+      recorderOn: !!status.accessibility,
+      switchedOn: !!status.enabled,
+      micOk: !!status.microphone,
+      phoneOk: !!status.phone,
+      callLogOk: !!status.callLog,
+      batteryOk: typeof status.batteryOk === "boolean" ? status.batteryOk : null,
+      autostartDone: autostartDone(),
+      waiting: result.waiting,
+      failed: result.failed,
+      lastError: result.lastError || undefined,
+      lastRecordingAt: newestMs > 0 ? new Date(newestMs).toISOString() : null
+    });
+  } catch {
+    lastCheckin = 0; // offline: try again next minute
+  }
 }
 
 /** One pass over the phone's recordings. Safe to call often: only one pass runs at a time. */

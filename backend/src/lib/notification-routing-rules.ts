@@ -13,12 +13,13 @@ export type AlertKey =
   | "campaign_no_orders" | "ad_account_low_funds"
   | "email_list_issue"
   | "stock_hub_risk" | "stock_transfer_chance" | "stock_state_restock"
-  | "social_lead_new" | "social_lead_reply" | "social_lead_overdue" | "social_lead_follow_up";
+  | "social_lead_new" | "social_lead_reply" | "social_lead_overdue" | "social_lead_follow_up"
+  | "call_recorder_off";
 
 /** stay (Bright, 11 Nov 2026): the pop-up stays on screen until closed (Chrome/Edge; other browsers let it slide away). */
 export type AlertRoute = { roles: string[]; rep: boolean; push: boolean; stay: boolean };
 
-type AlertDef = { label: string; group: "Orders" | "Follow-ups" | "Abandoned carts" | "Social leads" | "Ads" | "Email" | "Stock"; hint: string; repApplies: boolean; defaults: AlertRoute };
+type AlertDef = { label: string; group: "Orders" | "Follow-ups" | "Abandoned carts" | "Social leads" | "Ads" | "Email" | "Stock" | "Calls"; hint: string; repApplies: boolean; defaults: AlertRoute };
 
 export const ALERTS: Record<AlertKey, AlertDef> = {
   order_new:         { group: "Orders", label: "New order", hint: "A new order comes in.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
@@ -47,6 +48,8 @@ export const ALERTS: Record<AlertKey, AlertDef> = {
   // Busy state (12+ sold in 7 days) with less than a week left (Bright, 26 Nov 2026: "logistics, manager and owner").
   stock_state_restock:   { group: "Stock", label: "Busy state needs restock", hint: "A state that sold 12+ of a product in the last 7 days has less than a week of it left (stock left + on the way).", repApplies: false, defaults: { roles: ["Owner", "Admin", "Manager", "Inventory Manager", "Inventory Manager & Logistics Operations"], rep: false, push: true, stay: false } },
   stock_transfer_chance: { group: "Stock", label: "Stock can come from a nearby agent", hint: "An agent is running short and a fallback hub (Ogun for Ibadan) can spare stock without running short itself.", repApplies: false, defaults: { roles: ["Owner", "Inventory Manager", "Inventory Manager & Logistics Operations"], rep: false, push: true, stay: false } },
+  // Call recorder health (Bright, 7 Dec 2026). The Head of Sales also gets it.
+  call_recorder_off: { group: "Calls", label: "Call recorder off or quiet", hint: "A rep's phone stopped recording calls (the recorder switch or a permission is off), or Protohub has not been open on it for 3 hours in working time. Once a day per problem, Mon–Sat 9am–6pm.", repApplies: true, defaults: { roles: ["Owner", "Manager"], rep: true, push: true, stay: false } },
   email_list_issue:  { group: "Email", label: "Email list problem", hint: "Audience Health found a new Critical or High problem (bounces, spam complaints, unsubscribes, sending set-up).", repApplies: false, defaults: { roles: ["Owner"], rep: false, push: false, stay: false } },
 };
 

@@ -14,6 +14,7 @@ import { requireAuth, scopeOf } from "../middleware/auth.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
 import { nigerianPhoneForSave } from "../lib/ng-phone.js";
 import { phoneVariants } from "../lib/call-phone-variants.js";
+import { phoneHealth } from "../lib/call-recorder-health-model.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -292,15 +293,19 @@ router.get("/hub", async (req, res) => {
     const cartIds = [...new Set(list.map((r: any) => r.cart_id).filter(Boolean))];
     const chunks = <T,>(arr: T[], n = 200) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
     const listens: any[] = [], reviews: any[] = [], orders: any[] = [], carts: any[] = [];
+    const markCounts = new Map<string, number>();
     for (const part of chunks(ids)) {
-      const [l, rv] = await Promise.all([
+      const [l, rv, mk] = await Promise.all([
         supabase.from("call_recording_listens").select("recording_id, user_id, user_name, last_at").in("recording_id", part),
-        supabase.from("sales_call_reviews").select("id, recording_id, star_score, outcome, reviewer_notes, reviewer_id, created_at").in("recording_id", part)
+        supabase.from("sales_call_reviews").select("id, recording_id, star_score, outcome, reviewer_notes, reviewer_id, created_at").in("recording_id", part),
+        supabase.from("call_recording_marks").select("recording_id").in("recording_id", part)
       ]);
       if (l.error) throw l.error;
       if (rv.error) throw rv.error;
+      if (mk.error) throw mk.error;
       listens.push(...(l.data ?? []));
       reviews.push(...(rv.data ?? []));
+      for (const m of mk.data ?? []) markCounts.set(m.recording_id, (markCounts.get(m.recording_id) ?? 0) + 1);
     }
     for (const part of chunks(orderIds)) {
       const o = await supabase.from("orders").select("id, customer, product_name, status, amount").eq("org_id", orgId).in("id", part);
@@ -335,6 +340,7 @@ router.get("/hub", async (req, res) => {
         amount: target?.amount ?? null,
         heardBy: heard.map((l) => ({ userId: l.user_id, name: l.user_name, at: l.last_at })),
         heardByMe: heard.some((l) => l.user_id === me),
+        marks: markCounts.get(r.id) ?? 0,
         review: review ? {
           id: review.id, stars: review.star_score, outcome: review.outcome, notes: review.reviewer_notes,
           reviewer: reviewerNames.get(review.reviewer_id) ?? "", at: review.created_at
@@ -404,6 +410,129 @@ router.put("/:id/review", async (req, res) => {
     }, { onConflict: "recording_id,user_id" });
     res.json({ ok: true });
   } catch (error) { sendError(res, error, "Could not save the score."); }
+});
+
+// ── The phone checks in (every few minutes while Protohub is open) ──────────
+const checkinSchema = z.object({
+  device: z.string().max(120).default(""),
+  androidVersion: z.string().max(20).default(""),
+  appVersion: z.string().max(20).default(""),
+  recorderOn: z.boolean(),
+  switchedOn: z.boolean(),
+  micOk: z.boolean(),
+  phoneOk: z.boolean(),
+  callLogOk: z.boolean(),
+  batteryOk: z.boolean().nullable().default(null),
+  autostartDone: z.boolean().default(false),
+  waiting: z.number().int().min(0).max(100000).default(0),
+  failed: z.number().int().min(0).max(100000).default(0),
+  lastError: z.string().max(300).optional(),
+  lastRecordingAt: z.string().datetime().nullable().optional()
+});
+
+router.post("/checkin", async (req, res) => {
+  const parsed = checkinSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  try {
+    const d = parsed.data;
+    const { error } = await supabase.from("call_recorder_phones").upsert({
+      user_id: req.user!.id, org_id: req.user!.orgId, user_name: req.user!.name ?? "",
+      device: d.device, android_version: d.androidVersion, app_version: d.appVersion,
+      recorder_on: d.recorderOn, switched_on: d.switchedOn, mic_ok: d.micOk, phone_ok: d.phoneOk, call_log_ok: d.callLogOk,
+      battery_ok: d.batteryOk, autostart_done: d.autostartDone, waiting: d.waiting, failed: d.failed,
+      last_error: d.lastError?.trim() || null, last_recording_at: d.lastRecordingAt ?? null, checked_at: new Date().toISOString()
+    }, { onConflict: "user_id" });
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (error) { sendError(res, error, "Could not check in."); }
+});
+
+// ── Leaders: every phone with the recorder, and whether it is working ───────
+router.get("/phones", async (req, res) => {
+  try {
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can see the phones.");
+    const orgId = req.user!.orgId;
+    const [phones, pauses] = await Promise.all([
+      supabase.from("call_recorder_phones").select("*").eq("org_id", orgId).order("checked_at", { ascending: false }),
+      supabase.from("call_recording_pauses").select("user_id").eq("org_id", orgId).eq("paused", true)
+    ]);
+    if (phones.error) throw phones.error;
+    if (pauses.error) throw pauses.error;
+    const ids = (phones.data ?? []).map((p: any) => p.user_id);
+    const users = ids.length ? await supabase.from("users").select("id, name, role, active").in("id", ids) : { data: [], error: null };
+    if (users.error) throw users.error;
+    const userMap = new Map((users.data ?? []).map((u: any) => [u.id, u]));
+    const paused = new Set((pauses.data ?? []).map((p: any) => p.user_id));
+    const now = Date.now();
+    const list = (phones.data ?? [])
+      .filter((p: any) => userMap.get(p.user_id)?.active !== false)
+      .map((p: any) => {
+        const u: any = userMap.get(p.user_id);
+        const check = {
+          recorderOn: p.recorder_on, switchedOn: p.switched_on, micOk: p.mic_ok, phoneOk: p.phone_ok, callLogOk: p.call_log_ok,
+          batteryOk: p.battery_ok, autostartDone: p.autostart_done, failed: p.failed, checkedAt: p.checked_at
+        };
+        const { health, reasons } = phoneHealth(check, paused.has(p.user_id), now);
+        return {
+          userId: p.user_id, name: u?.name ?? p.user_name, role: u?.role ?? "", device: p.device, androidVersion: p.android_version,
+          appVersion: p.app_version, ...check, waiting: p.waiting, lastError: p.last_error, lastRecordingAt: p.last_recording_at,
+          firstSeenAt: p.first_seen_at, health, reasons, leader: LEADER_ROLES.includes(u?.role ?? "")
+        };
+      });
+    res.json({ phones: list });
+  } catch (error) { sendError(res, error, "Could not load the phones."); }
+});
+
+// ── Marked moments ──────────────────────────────────────────────────────────
+async function recordingYouCanHear(req: Request, id: string) {
+  const { data: row, error } = await supabase.from("call_recordings").select("id, rep_id, status")
+    .eq("org_id", req.user!.orgId).eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!row || row.status !== "ready") throw httpError(404, "Recording not found.");
+  const leader = await isCallLeader(req);
+  if (!leader && row.rep_id !== scopeOf(req).id) throw httpError(403, "Only leaders and the rep on the call can see this.");
+  return { row, leader };
+}
+const mapMark = (m: any) => ({ id: m.id, atSeconds: Number(m.at_seconds), note: m.note, by: m.created_by_name, byId: m.created_by, at: m.created_at });
+
+router.get("/:id/marks", async (req, res) => {
+  try {
+    const { row } = await recordingYouCanHear(req, req.params.id);
+    const { data, error } = await supabase.from("call_recording_marks").select("*").eq("recording_id", row.id).order("at_seconds");
+    if (error) throw error;
+    res.json({ marks: (data ?? []).map(mapMark) });
+  } catch (error) { sendError(res, error, "Could not load the marked moments."); }
+});
+
+router.post("/:id/marks", async (req, res) => {
+  const parsed = z.object({ atSeconds: z.number().min(0).max(36000), note: z.string().trim().min(1).max(500) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Write a short note for this moment (up to 500 letters)." }); return; }
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    const { row, leader } = await recordingYouCanHear(req, req.params.id);
+    if (!leader) throw httpError(403, "Only the Owner and leaders can mark moments.");
+    const { data, error } = await supabase.from("call_recording_marks").insert({
+      org_id: req.user!.orgId, recording_id: row.id, at_seconds: Math.round(parsed.data.atSeconds * 10) / 10,
+      note: parsed.data.note, created_by: req.user!.id, created_by_name: req.user!.name ?? ""
+    }).select("*").single();
+    if (error) throw error;
+    res.json({ mark: mapMark(data) });
+  } catch (error) { sendError(res, error, "Could not save the moment."); }
+});
+
+router.delete("/marks/:markId", async (req, res) => {
+  try {
+    if (req.user!.readOnly) throw httpError(403, "This account can only look.");
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can remove marked moments.");
+    const { data: mark, error } = await supabase.from("call_recording_marks").select("id, created_by")
+      .eq("org_id", req.user!.orgId).eq("id", req.params.markId).maybeSingle();
+    if (error) throw error;
+    if (!mark) throw httpError(404, "That moment was already removed.");
+    if (mark.created_by && mark.created_by !== req.user!.id && scopeOf(req).role !== "Owner") throw httpError(403, "Only the person who marked it, or the Owner, can remove it.");
+    const del = await supabase.from("call_recording_marks").delete().eq("id", mark.id);
+    if (del.error) throw del.error;
+    res.json({ ok: true });
+  } catch (error) { sendError(res, error, "Could not remove the moment."); }
 });
 
 // ── Leaders: who is paused ──────────────────────────────────────────────────
