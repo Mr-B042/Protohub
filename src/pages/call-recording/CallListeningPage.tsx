@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bookmark, Check, ChevronDown, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Trash2, Users, X } from "lucide-react";
+import { AlertTriangle, Bookmark, Check, ChevronDown, RotateCcw, RotateCw, UserPlus, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Trash2, Users, X } from "lucide-react";
 import { callRecordingsApi, type CallMark, type ListeningCall, type RecorderPhone } from "../../lib/api";
 
 // Call Listening (Bright, 7 Dec 2026). One page where the Owner and leaders
@@ -18,7 +18,7 @@ type RangeKey = (typeof RANGES)[number]["key"];
 type Kind = "all" | ListeningCall["kind"];
 type Heard = "all" | "not_heard" | "heard" | "scored" | "not_scored";
 
-export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review" | "phones" | "marks" | "addMark" | "removeMark">;
+export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review" | "phones" | "marks" | "addMark" | "removeMark" | "enableReps">;
 
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.max(0, Math.floor(secs % 60))).padStart(2, "0")}`;
 const talkTime = (secs: number) => {
@@ -200,6 +200,35 @@ export default function CallListeningPage({
       setLoadingId(null);
     }
   };
+
+  const skip = (secs: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = Math.max(0, Math.min((Number.isFinite(audio.duration) ? audio.duration : length) || 0, audio.currentTime + secs));
+  };
+  const [autoNext, setAutoNext] = useState(true);
+  const nextUnheard = (afterId: string) => {
+    const i = shown.findIndex((c) => c.id === afterId);
+    return [...shown.slice(i + 1), ...shown.slice(0, Math.max(0, i))].find((c) => !c.heardByMe) ?? null;
+  };
+  const onEnded = () => {
+    setIsPaused(true);
+    if (!autoNext || !playing || markAt !== null || scoring) return;
+    const next = nextUnheard(playing.id);
+    if (next) void playCall(next);
+  };
+  // Keyboard: space plays/pauses, arrows skip 10 seconds (not while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!playing || scoring || markAt !== null || (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable))) return;
+      if (e.key === " ") { e.preventDefault(); void playCall(playing); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); skip(-10); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); skip(10); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const setRate = (rate: number) => {
     setSpeed(rate);
@@ -460,7 +489,7 @@ export default function CallListeningPage({
       </div>
 
       <audio ref={audioRef} preload="none"
-        onPlay={() => setIsPaused(false)} onPause={() => setIsPaused(true)} onEnded={() => setIsPaused(true)}
+        onPlay={() => setIsPaused(false)} onPause={() => setIsPaused(true)} onEnded={onEnded}
         onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration)) setLength(e.currentTarget.duration); }} />
 
@@ -471,6 +500,8 @@ export default function CallListeningPage({
               className="flex h-10 w-10 items-center justify-center rounded-full text-white" style={{ background: BRAND }}>
               {isPaused ? <Play size={17} className="ml-0.5" /> : <Pause size={17} />}
             </button>
+            <button type="button" onClick={() => skip(-10)} aria-label="Back 10 seconds" title="Back 10 seconds (←)" className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"><RotateCcw size={18} /></button>
+            <button type="button" onClick={() => skip(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds (→)" className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"><RotateCw size={18} /></button>
             <div className="min-w-[160px]">
               <div className="text-sm font-semibold text-slate-900">{playing.customer || playing.phone}</div>
               <div className="text-xs text-slate-500">{playing.repName} · {whenText(playing.startedAt).day} {whenText(playing.startedAt).time}</div>
@@ -493,6 +524,9 @@ export default function CallListeningPage({
                   className={`rounded-md px-2 py-1 text-xs font-semibold ${speed === r ? "bg-slate-900 text-white" : "text-slate-600"}`}>{r}x</button>
               ))}
             </div>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600" title="When a call ends, play the next one you have not heard">
+              <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} className="accent-blue-500" /> Play next unheard
+            </label>
             <button type="button" onClick={startMark}
               className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"><Bookmark size={15} /> Mark moment</button>
             <button type="button" onClick={() => openScore(calls.find((c) => c.id === playing.id) ?? playing)}
@@ -595,11 +629,20 @@ const ago = (iso: string) => {
 
 function PhonesPanel({ api }: { api: CallListeningApi }) {
   const [phones, setPhones] = useState<RecorderPhone[] | null>(null);
+  const [notSetUp, setNotSetUp] = useState<Array<{ userId: string; name: string; role: string; hasPage: boolean }>>([]);
+  const [canGrant, setCanGrant] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [granting, setGranting] = useState(false);
+  const [grantNote, setGrantNote] = useState("");
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const load = useCallback(() => {
     setError("");
-    api.phones().then((r) => setPhones(r.phones)).catch((err) => setError(err instanceof Error ? err.message : "Could not load the phones."));
+    api.phones().then((r) => {
+      setPhones(r.phones); setNotSetUp(r.notSetUp ?? []); setCanGrant(Boolean(r.canGrant));
+      // Nobody set up yet: open the list so the Owner sees who to turn it on for.
+      if (!r.phones.some((p) => !p.leader) && (r.notSetUp ?? []).length) setOpen(true);
+    }).catch((err) => setError(err instanceof Error ? err.message : "Could not load the phones."));
   }, [api]);
   useEffect(() => { load(); }, [load]);
   const reps = (phones ?? []).filter((p) => !p.leader);
@@ -607,6 +650,23 @@ function PhonesPanel({ api }: { api: CallListeningApi }) {
   const sorted = [...reps].sort((a, b) => order.indexOf(a.health) - order.indexOf(b.health) || a.name.localeCompare(b.name));
   const count = (h: RecorderPhone["health"]) => reps.filter((p) => p.health === h).length;
   const bad = count("off") + count("quiet");
+  const grant = async (ids: string[]) => {
+    if (!ids.length) return;
+    setGranting(true);
+    setGrantNote("");
+    setError("");
+    try {
+      const r = await api.enableReps(ids);
+      setGrantNote(`Done. ${r.told} rep${r.told === 1 ? " was" : "s were"} sent an alert to set it up on their phone.`);
+      setPicked(new Set());
+      load();
+    } catch (err) {
+      setError(`Call Recording was not turned on: ${err instanceof Error ? err.message : "try again"}.`);
+    } finally {
+      setGranting(false);
+    }
+  };
+  const withoutPage = notSetUp.filter((u) => !u.hasPage);
   return (
     <div className={`rounded-xl border bg-white ${bad ? "border-red-200" : "border-slate-200"}`}>
       <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full flex-wrap items-center gap-2 px-4 py-3 text-left">
@@ -619,6 +679,7 @@ function PhonesPanel({ api }: { api: CallListeningApi }) {
               <span key={h} className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${HEALTH[h].chip}`}>{count(h)} {HEALTH[h].label.toLowerCase()}</span>
             ))}
             {!reps.length ? <span className="text-xs text-slate-500">No rep has opened the recorder on a phone yet.</span> : null}
+            {notSetUp.length ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">{notSetUp.length} not set up yet</span> : null}
           </span>
         ) : null}
         <ChevronDown size={16} className={`ml-auto text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
@@ -627,6 +688,37 @@ function PhonesPanel({ api }: { api: CallListeningApi }) {
         <div className="mx-4 mb-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">
           <AlertTriangle size={15} className="shrink-0" /> <span className="flex-1">The phones did not load: {error}</span>
           <button type="button" onClick={load} className="font-semibold underline">Try again</button>
+        </div>
+      ) : null}
+      {open && notSetUp.length ? (
+        <div className="border-t border-slate-100 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <UserPlus size={15} className="text-slate-500" />
+            <span className="text-sm font-semibold text-slate-800">Not set up on a phone yet</span>
+            <span className="text-xs text-slate-500">Their calls are not recorded.</span>
+            {canGrant && withoutPage.length ? (
+              <span className="ml-auto flex gap-2">
+                <button type="button" disabled={granting || !picked.size} onClick={() => void grant([...picked])}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-40">Turn on for {picked.size || "picked"}</button>
+                <button type="button" disabled={granting} onClick={() => void grant(withoutPage.map((u) => u.userId))}
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60" style={{ background: BRAND }}>{granting ? "Turning on…" : `Turn on for all ${withoutPage.length}`}</button>
+              </span>
+            ) : null}
+          </div>
+          {grantNote ? <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{grantNote}</p> : null}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {notSetUp.map((u) => (
+              <label key={u.userId} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ${u.hasPage ? "bg-blue-50 text-blue-800 ring-blue-200" : "bg-white text-slate-700 ring-slate-200"}`}>
+                {canGrant && !u.hasPage ? (
+                  <input type="checkbox" className="accent-blue-500" checked={picked.has(u.userId)}
+                    onChange={(e) => setPicked((s) => { const n = new Set(s); if (e.target.checked) n.add(u.userId); else n.delete(u.userId); return n; })} />
+                ) : null}
+                <span className="font-semibold">{u.name}</span>
+                <span className="text-slate-500">{u.hasPage ? "has the page, phone not set up" : u.role}</span>
+              </label>
+            ))}
+          </div>
+          {!canGrant && withoutPage.length ? <p className="mt-2 text-xs text-slate-500">The Owner can turn Call Recording on for them here.</p> : null}
         </div>
       ) : null}
       {open && reps.length ? (

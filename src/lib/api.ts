@@ -5329,6 +5329,12 @@ export type ListeningCall = CallRecordingRow & {
   review: { id: string; stars: number | null; outcome: string; notes: string | null; reviewer: string; at: string } | null;
 };
 
+export type MyCall = CallRecordingRow & {
+  kind: "phone" | "whatsapp" | "iphone";
+  customer: string;
+  review: { stars: number | null; outcome: string; notes: string | null; reviewer: string; at: string } | null;
+  marks: CallMark[];
+};
 export type CallMark = { id: string; atSeconds: number; note: string; by: string; byId: string | null; at: string };
 export type RecorderPhone = {
   userId: string; name: string; role: string; device: string; androidVersion: string; appVersion: string;
@@ -5356,7 +5362,9 @@ export const callRecordingsApi = {
     device: string; androidVersion: string; appVersion: string; recorderOn: boolean; switchedOn: boolean; micOk: boolean; phoneOk: boolean;
     callLogOk: boolean; batteryOk: boolean | null; autostartDone: boolean; waiting: number; failed: number; lastError?: string; lastRecordingAt: string | null;
   }) => post<{ ok: true }>("/api/call-recordings/checkin", body),
-  phones: () => get<{ phones: RecorderPhone[] }>("/api/call-recordings/phones"),
+  phones: () => get<{ phones: RecorderPhone[]; notSetUp: Array<{ userId: string; name: string; role: string; hasPage: boolean }>; canGrant: boolean }>("/api/call-recordings/phones"),
+  enableReps: (userIds: string[]) => post<{ ok: true; added: number; told: number }>("/api/call-recordings/reps/enable", { userIds }),
+  mine: () => get<{ calls: MyCall[] }>("/api/call-recordings/mine"),
   marks: (id: string) => get<{ marks: CallMark[] }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`),
   addMark: (id: string, body: { atSeconds: number; note: string }) => post<{ mark: CallMark }>(`/api/call-recordings/${encodeURIComponent(id)}/marks`, body),
   removeMark: (markId: string) => del<{ ok: true }>(`/api/call-recordings/marks/${encodeURIComponent(markId)}`),
