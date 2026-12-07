@@ -182,6 +182,37 @@ export function stockAtEnd(stock: StockData, day: string): Map<string, number> {
   return out;
 }
 
+/**
+ * Stock WITH AGENTS (not the warehouse) per product at the end of `day`, plus what
+ * is on the way to them (Bright, 7 Dec 2026). Today's hub stock, with each hub
+ * movement after `day` undone. "On the way" is only known for today (null before).
+ * agentId: one agent's hubs only.
+ */
+export function agentStockAtEnd(
+  stock: { today: string; hubs: Array<{ agentId: string; productId: string; quantity: number; inTransit: number }>;
+    agentMoves: Array<{ date: string; agentId: string; productId: string; received: number; delivered: number; returned: number; sentOut: number; adjust: number }> },
+  day: string, agentId?: string
+): Map<string, { withAgents: number; onTheWay: number | null }> {
+  const out = new Map<string, { withAgents: number; onTheWay: number | null }>();
+  const current = day >= stock.today;
+  const slot = (productId: string) => {
+    const row = out.get(productId) ?? { withAgents: 0, onTheWay: current ? 0 : null };
+    out.set(productId, row);
+    return row;
+  };
+  for (const h of stock.hubs) {
+    if (agentId && h.agentId !== agentId) continue;
+    const row = slot(h.productId);
+    row.withAgents += h.quantity;
+    if (row.onTheWay !== null) row.onTheWay += h.inTransit;
+  }
+  for (const m of stock.agentMoves) {
+    if (m.date <= day || (agentId && m.agentId !== agentId)) continue;
+    slot(m.productId).withAgents -= m.received - m.delivered - m.returned - m.sentOut + (m.adjust ?? 0);
+  }
+  return out;
+}
+
 export type Snapshot = { known: boolean; opening: number; received: number; toAgents: number; delivered: number; toWarehouse: number; adjust: number; closing: number };
 
 /** The stock panel: opening + received − taken off for deliveries ± corrections = closing. */
@@ -238,6 +269,8 @@ export function recovery(stock: StockData, orders: FiOrder[], unitCost: (product
 export type ProductRow = {
   productId: string; name: string; placed: number; delivered: number; rate: number | null; units: number;
   revenue: number; cogs: number; adSpend: number; net: number; margin: number | null; stockLeft: number | null;
+  /** Pieces on the way to agents (known only when the dates end today). */
+  onTheWay?: number | null;
 };
 export type AgentRow = { agentId: string; name: string; placed: number; delivered: number; rate: number | null; revenue: number; remitted: number; holding: number; holdingOrders: number };
 export type Insight = { kind: "scale" | "keep" | "investigate" | "follow"; title: string; text: string };

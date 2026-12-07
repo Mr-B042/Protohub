@@ -11,8 +11,18 @@ import PeriodBar, { type SetView, type View } from "./PeriodBar";
 import {
   AD, PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
   inRange, insights as buildInsights, isDelivered, matches, pct, periodLabel, presetOf, presetPeriod, recovery, shiftPeriod, shortDay,
-  stockAtEnd, stockSnapshot, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
+  agentStockAtEnd, stockAtEnd, stockSnapshot, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
 } from "./model";
+
+/** "486 + 56 on the way": pieces with agents, and what is travelling to them. */
+function StockCell({ left, onTheWay }: { left: number; onTheWay: number | null }) {
+  return (
+    <>
+      {left.toLocaleString("en-NG")}
+      {onTheWay ? <span className="ml-1 text-[12px] font-semibold text-sky-700 dark:text-sky-300">+ {onTheWay.toLocaleString("en-NG")} on the way</span> : null}
+    </>
+  );
+}
 
 /** Plain names for the app's expense types. */
 const EXPENSE_LABEL: Record<string, string> = {
@@ -93,7 +103,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
   }, [ctx, cp.to, filter, today]);
 
   // ── Products ──
-  const stockEnd = useMemo(() => (stock ? stockAtEnd(stock, cp.to > stock.today ? stock.today : cp.to) : null), [stock, cp.to]);
+  // Stock with agents only (not the warehouse), + on the way when the dates end today.
+  const stockEnd = useMemo(() => (stock ? agentStockAtEnd(stock, cp.to > stock.today ? stock.today : cp.to, filter.agentId || undefined) : null), [stock, cp.to, filter.agentId]);
   const productRows = useMemo<ProductRow[]>(() => {
     const ids = new Set<string>();
     for (const o of ctx.orders) {
@@ -108,7 +119,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       return {
         productId, name: productName.get(productId) ?? d[0]?.productName ?? "Product", placed: c.placed, delivered: d.length, rate: c.rate,
         units: sum(d, (o) => o.units), revenue: r.revenue, cogs: r.cogs, adSpend: peopleFilter ? 0 : adSpendIn(ctx.expenses, cp, f),
-        net: r.netProfit, margin: pct(r.netProfit, r.revenue), stockLeft: stockEnd ? Math.max(0, stockEnd.get(productId) ?? 0) : null
+        net: r.netProfit, margin: pct(r.netProfit, r.revenue), stockLeft: stockEnd ? Math.max(0, stockEnd.get(productId)?.withAgents ?? 0) : null,
+        onTheWay: stockEnd ? (stockEnd.get(productId)?.onTheWay ?? (cp.to >= today ? 0 : null)) : null
       };
     }).sort((a, b) => b.revenue - a.revenue || b.placed - a.placed);
   }, [ctx, cp.from, cp.to, cp.kind, basis, filter, productName, stockEnd, peopleFilter]);
@@ -183,7 +195,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
   const totals = {
     placed: sum(productRows, (r) => r.placed), delivered: sum(productRows, (r) => r.delivered), units: sum(productRows, (r) => r.units),
     revenue: sum(productRows, (r) => r.revenue), cogs: sum(productRows, (r) => r.cogs), ad: sum(productRows, (r) => r.adSpend), net: sum(productRows, (r) => r.net),
-    stock: productRows.some((r) => r.stockLeft !== null) ? sum(productRows, (r) => r.stockLeft ?? 0) : null
+    stock: productRows.some((r) => r.stockLeft !== null) ? sum(productRows, (r) => r.stockLeft ?? 0) : null,
+    onTheWay: productRows.some((r) => r.onTheWay != null) ? sum(productRows, (r) => r.onTheWay ?? 0) : null
   };
   const productsShown = productsOpen ? productRows : productRows.slice(0, 6);
   const agentsShown = agentsOpen ? agentRows : agentRows.slice(0, 5);
@@ -211,8 +224,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       ["Ad spend", r(head.ad)], ["Other operating expenses", r(head.other)], [now.sharedCostsLeftOut ? "Net (before shared costs)" : "Net profit", r(now.netProfit)],
       ["Total cost", r(head.totalCost)], ["Orders placed", head.coh.placed], ["Delivered orders", head.delivered], ["Delivery rate % (orders placed)", head.coh.rate?.toFixed(1)], ["Goods sold (units)", head.units],
       ["Cash remitted by agents", stock ? r(cashIn) : ""],
-      [], ["Product", "Orders", "Delivered", "DR %", "Units", "Revenue", "COGS", "Ad spend", "Net profit", "Margin %", "Stock left"],
-      ...productRows.map((x) => [x.name, x.placed, x.delivered, x.rate?.toFixed(1), x.units, r(x.revenue), r(x.cogs), r(x.adSpend), r(x.net), x.margin?.toFixed(1), x.stockLeft ?? ""]),
+      [], ["Product", "Orders", "Delivered", "DR %", "Units", "Revenue", "COGS", "Ad spend", "Net profit", "Margin %", "Stock with agents", "On the way to agents"],
+      ...productRows.map((x) => [x.name, x.placed, x.delivered, x.rate?.toFixed(1), x.units, r(x.revenue), r(x.cogs), r(x.adSpend), r(x.net), x.margin?.toFixed(1), x.stockLeft ?? "", x.onTheWay ?? ""]),
       [], ["Agent", "Orders", "Delivered", "DR %", "Revenue", "Cash remitted", "Holding now"],
       ...agentRows.map((a) => [a.name, a.placed, a.delivered, a.rate?.toFixed(1), r(a.revenue), r(a.remitted), r(a.holding)]),
       ...(snap?.known ? [[], ["Stock (pieces)", ""], ["Opening", snap.opening], ["Received", snap.received], ["Sent to agents", snap.toAgents], ["Taken off for deliveries", snap.delivered], ["Corrections & put-backs", snap.adjust], ["Remaining", snap.closing]] : [])
@@ -314,7 +327,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
           {productRows.length === 0 ? <Empty>No orders in these dates.</Empty> : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] border-collapse">
-                <thead><tr className="border-b border-gray-100 dark:border-slate-800">{["Product", "Orders", "Delivered", "DR", "Units", "Revenue", "COGS", "Ad Spend", "Net Profit", "Margin", "Stock Left"].map((h, i) => <th key={h} className={`${th} ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+                <thead><tr className="border-b border-gray-100 dark:border-slate-800">{["Product", "Orders", "Delivered", "DR", "Units", "Revenue", "COGS", "Ad Spend", "Net Profit", "Margin", "Stock with Agents"].map((h, i) => <th key={h} className={`${th} ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
                 <tbody>
                   {productsShown.map((r) => (
                     <tr key={r.productId} className="cursor-pointer border-b border-gray-50 hover:bg-violet-50/40 dark:border-slate-800" onClick={() => setFilter((f) => ({ ...f, productId: r.productId }))} title="Show only this product">
@@ -328,7 +341,7 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
                       <td className={`${td} text-right`}>{money(r.adSpend)}</td>
                       <td className={`${td} text-right font-bold ${r.net >= 0 ? "!text-emerald-700" : "!text-rose-600"}`}>{money(r.net)}</td>
                       <td className={`${td} text-right`}>{p1(r.margin)}</td>
-                      <td className={`${td} text-right`}>{r.stockLeft === null ? "…" : n0(r.stockLeft)}</td>
+                      <td className={`${td} whitespace-nowrap text-right`}>{r.stockLeft === null ? "…" : <StockCell left={r.stockLeft} onTheWay={r.onTheWay ?? null} />}</td>
                     </tr>
                   ))}
                   <tr className="bg-violet-50 font-black dark:bg-violet-500/10">
@@ -342,11 +355,11 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
                     <td className={`${td} text-right font-black`}>{money(totals.ad)}</td>
                     <td className={`${td} text-right font-black !text-emerald-700`}>{money(totals.net)}</td>
                     <td className={`${td} text-right font-black`}>{p1(pct(totals.net, totals.revenue))}</td>
-                    <td className={`${td} text-right font-black`}>{totals.stock === null ? "…" : n0(totals.stock)}</td>
+                    <td className={`${td} whitespace-nowrap text-right font-black`}>{totals.stock === null ? "…" : <StockCell left={totals.stock} onTheWay={totals.onTheWay} />}</td>
                   </tr>
                 </tbody>
               </table>
-              <p className="m-0 mt-2 text-[11px] text-gray-500">A product's net profit is after its own product cost, delivery fees, bonuses and product-linked expenses. Shared costs (salaries, general expenses, manager bonus) come off only in the company Net Profit above. Tap a product to look at it alone.</p>
+              <p className="m-0 mt-2 text-[11px] text-gray-500">A product's net profit is after its own product cost, delivery fees, bonuses and product-linked expenses. Shared costs (salaries, general expenses, manager bonus) come off only in the company Net Profit above. Stock with Agents is the pieces at agents' hubs at the end of these dates (warehouse stock not included), plus what is on the way to them when the dates end today. Tap a product to look at it alone.</p>
             </div>
           )}
         </Panel>
