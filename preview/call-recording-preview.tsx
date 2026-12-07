@@ -72,7 +72,13 @@ const account: any = {
     { id: "u3", name: "Chioma Eze", role: "Recovery Rep" }, { id: "u4", name: "Bright", role: "Owner" }
   ]),
   pauses: () => ok([...pausedIds]),
-  setPaused: (id: string, p: boolean) => { if (p) pausedIds.add(id); else pausedIds.delete(id); return ok({ ok: true }); }
+  setPaused: (id: string, p: boolean) => { if (p) pausedIds.add(id); else pausedIds.delete(id); return ok({ ok: true }); },
+  customerSearch: async (q: string) => [
+    { kind: "order", id: "6900", customer: "Ngozi Okafor", phone: "09017432877", whatsapp: "07061304234", product: "5-in-1 Tool Set", status: "confirmed", createdAt: "2026-12-04" },
+    { kind: "order", id: "6874", customer: "Ibrahim Musa", phone: "08033334444", whatsapp: "", product: "Shelf", status: "delivered", createdAt: "2026-12-01" },
+    { kind: "cart", id: "c-91", customer: "Ada", phone: "08122223333", whatsapp: "09055556666", product: "Drill Kit", status: "open", createdAt: "2026-12-05" }
+  ].filter((o) => !q || `${o.customer} ${o.phone} ${o.whatsapp}`.toLowerCase().includes(q.toLowerCase())),
+  sendTo: () => new Promise((r) => setTimeout(r, 600))
 };
 // ?real=1 (emulator test): the phone's real recorder, but no Protohub login, so
 // "Send now" marks each recording with a known number as sent to order TEST-1.
