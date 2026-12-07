@@ -47,6 +47,8 @@ export function setupSteps(status: CallRecorderStatus, autostart: boolean, opene
 const RECHECK_LOCKED_MS = 10_000;
 const RECHECK_OPEN_MS = 5 * 60_000;
 const ME_EVERY_MS = 10 * 60_000;
+const WEB_RECHECK_MS = 20_000;
+const APK_URL = "https://protohub-zeta.vercel.app/protohub.apk";
 
 /** The props are for the design preview only; the app passes none. */
 export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callRecorderAvailable(), recorder = CallRecorder, loadMeFn = callRecordingsApi.me }: {
@@ -74,18 +76,24 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
   const steps = status ? setupSteps(status, autostart, openedAutostart, recorder) : [];
   const missing = steps.filter((s) => !s.done);
   const locked = android && !!me?.mustRecord && (!hasRecorder || (status !== null && missing.length > 0));
+  // Computer / phone browser (cannot record calls): locked too, until the rep's
+  // Android phone has checked in today with the recorder working (Bright, 7 Dec
+  // 2026: "strict, no manoeuvre"). The phone checks in each time the app is opened.
+  const lagosToday = new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 10);
+  const phoneToday = !!me?.phone && new Date(Date.parse(me.phone.checkedAt) + 60 * 60_000).toISOString().slice(0, 10) === lagosToday;
+  const webLocked = !android && !!me?.mustRecord && (!phoneToday || me?.phone?.health === "off");
 
   // Back from Android settings: check again at once. While locked, check often.
   useEffect(() => {
     const again = () => {
       if (document.visibilityState !== "visible") return;
       void loadStatus();
-      if (Date.now() - meAt.current > ME_EVERY_MS) void loadMe();
+      if (webLocked || Date.now() - meAt.current > ME_EVERY_MS) void loadMe();
     };
     document.addEventListener("visibilitychange", again);
-    const t = window.setInterval(again, locked ? RECHECK_LOCKED_MS : RECHECK_OPEN_MS);
+    const t = window.setInterval(again, locked ? RECHECK_LOCKED_MS : webLocked ? WEB_RECHECK_MS : RECHECK_OPEN_MS);
     return () => { document.removeEventListener("visibilitychange", again); window.clearInterval(t); };
-  }, [locked, loadMe, loadStatus]);
+  }, [locked, webLocked, loadMe, loadStatus]);
 
   const act = async (step: Step) => {
     setBusy(step.key);
@@ -105,20 +113,43 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
     }
   };
 
-  // Computer / web browser: a reminder only (it cannot record calls).
+  // Computer / phone browser: the whole of Protohub waits for the phone.
   if (!android) {
-    const health = me?.phone?.health;
-    if (!me?.mustRecord || health === "ok" || health === "at_risk") return null;
+    if (!webLocked || !me) return null;
+    const off = me.phone?.health === "off";
     return (
-      <div role="alert" className="fixed bottom-3 left-3 z-[90] flex max-w-sm items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 shadow-lg">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          <strong className="block text-[13px]">Your calls are not being recorded</strong>
-          {me.phone
-            ? me.phone.health === "quiet" ? "Open the Protohub app on your phone so your calls are sent." : `On your phone: ${me.phone.reasons.join(". ")}. Open the Protohub app to fix it.`
-            : "Install the Protohub app on your Android phone and finish the call recording setup."}
-          {me.phone?.health !== "quiet" && " A work day like this is a ₦500 fine."}
-        </span>
+      <div className="fixed inset-0 z-[200] overflow-y-auto bg-[#F5F7FB]" role="dialog" aria-modal="true" aria-label="Set up call recording on your phone first">
+        <div className="mx-auto w-full max-w-xl px-4 pb-10 pt-10">
+          <div className="flex items-center gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600"><Lock className="h-6 w-6" /></span>
+            <div>
+              <p className="text-lg font-bold text-gray-900">{off ? "Your call recorder is off" : "Set up call recording on your phone first"}</p>
+              <p className="text-xs text-gray-500">Protohub opens here as soon as your Android phone's recorder is working today.</p>
+            </div>
+          </div>
+          {off ? (
+            <div className="mt-5 rounded-2xl border border-rose-100 bg-white p-4 text-sm text-gray-700 shadow-sm">
+              <p className="font-bold text-gray-900">What your phone shows</p>
+              <ul className="mt-1 list-disc pl-5">{me.phone!.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+              <p className="mt-2">Open the Protohub app on your phone and finish the red steps.</p>
+            </div>
+          ) : (
+            <ol className="mt-5 space-y-2">
+              {[
+                me.phone ? "Open the Protohub app on your Android phone." : <>On your Android phone, open <span className="break-all font-semibold text-[#1F8FE0]">{APK_URL}</span> and install the Protohub app.</>,
+                me.phone ? "If it asks, finish every call recording step." : "Open the app and sign in with your Protohub email and password.",
+                me.phone ? "Come back here: Protohub opens by itself." : "Finish every call recording step on the screen (about 2 minutes). Then come back here."
+              ].map((text, n) => (
+                <li key={n} className="flex items-start gap-3 rounded-2xl border border-gray-100 bg-white p-3 text-sm text-gray-700 shadow-sm">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#1F8FE0]">{n + 1}</span>
+                  <span className="pt-1">{text}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <button type="button" onClick={() => void loadMe()} className="!min-h-0 mt-4 rounded-xl bg-[#1F8FE0] px-4 py-2.5 text-sm font-bold text-white">Check again</button>
+          <p className="mt-5 text-[11px] text-gray-500">Your manager turned on call recording for you, so Protohub only works while your phone records your calls. A work day with the recorder off for 1 hour or more is a ₦500 fine. If your phone cannot do it (for example an iPhone), ask your manager: they can pause recording for you.</p>
+        </div>
       </div>
     );
   }
