@@ -74948,7 +74948,9 @@ ${waybillLineItems(w).length > 1
             </nav>
             <h1 className="text-2xl font-bold text-[#1F8FE0]">Sales Rep Workspace</h1>
             <p className="text-sm font-medium text-gray-500 max-w-2xl">
-              Owner/admin has full access to the exact sales-rep workflow: calls, status reasons, schedules, carts, customers, and invoices.
+              {currentRole === "Sales Rep"
+                ? "Your orders, carts, customers and bonuses in one place. Use the tabs below, or ☰ Menu at the top for every page."
+                : "Owner/admin has full access to the exact sales-rep workflow: calls, status reasons, schedules, carts, customers, and invoices."}
             </p>
           </div>
           
@@ -75009,16 +75011,16 @@ ${waybillLineItems(w).length > 1
         {/* ⚠️ Two tabs render as standalone pages and hide this bar: they carry
             their own headers, and a console tab strip above them reads as a
             second, competing navigation. */}
-        {repConsoleTab !== "Products & Stock" && repConsoleTab !== "My Targets & Incentives" && repConsoleTab !== "Team Challenges" && <nav className="grid grid-cols-2 sm:flex items-center gap-1 bg-gray-100 p-1 rounded-lg w-full sm:w-fit overflow-x-auto no-scrollbar max-w-full" aria-label="Sales rep workspace sections">
+        {repConsoleTab !== "Products & Stock" && repConsoleTab !== "My Targets & Incentives" && repConsoleTab !== "Team Challenges" && <nav className={`sticky z-20 ${isSpying ? "top-[5.75rem]" : "top-14"} -mx-1 flex items-center gap-1 bg-gray-100 p-1 rounded-lg w-[calc(100%+0.5rem)] overflow-x-auto no-scrollbar shadow-sm sm:static sm:mx-0 sm:w-fit sm:max-w-full sm:shadow-none dark:bg-slate-800`} aria-label="Sales rep workspace sections">
           {repConsoleTabs.filter((tab) => tab !== "Products & Stock" && tab !== "My Targets & Incentives" && (tab !== "Upsell & Cross-sell Log" || (currentRole === "Sales Rep" && salesExpansionFeatureEnabled))).map((tab) => (
             <button
               key={tab}
-              className={`relative px-4 py-2 sm:py-1.5 rounded-md text-sm font-bold transition-all duration-200 whitespace-nowrap text-center ${repConsoleTab === tab ? "bg-white text-[#1F8FE0] shadow-sm" : "text-gray-500 hover:text-gray-700 hover:bg-gray-200"}`}
+              className={`relative shrink-0 px-4 py-2 sm:py-1.5 rounded-md text-sm font-bold transition-all duration-200 whitespace-nowrap text-center ${repConsoleTab === tab ? "bg-white text-[#1F8FE0] shadow-sm" : "text-gray-500 hover:text-gray-700 hover:bg-gray-200"}`}
               onClick={() => openRepTab(tab)}
             >
               {tab}
               {tab === "Notifications" && repWorkspaceAlertCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                <span className="absolute top-0 right-0 min-w-[16px] h-4 px-0.5 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none sm:-top-1 sm:-right-1">
                   {repWorkspaceAlertCount}
                 </span>
               )}
@@ -78143,6 +78145,10 @@ ${waybillLineItems(w).length > 1
           </button>
         </div>
       )}
+      {/* Phones that draw Protohub under their status bar (Xiaomi on Android 14,
+          7 Dec 2026): everything moves down by --sat, and this strip keeps page
+          content from showing behind the clock and battery icons. */}
+      <div aria-hidden="true" className="status-bar-shield" />
       {/* Mobile Backdrop */}
       {mobileMenuOpen && (
         <div 
@@ -78186,6 +78192,7 @@ ${waybillLineItems(w).length > 1
           ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
           ${collapsed ? "w-[72px] py-3" : "w-[280px] py-4"}`}
         aria-label="Primary navigation"
+        style={{ paddingTop: `calc(${collapsed ? "0.75rem" : "1rem"} + var(--sat))` }}
       >
         {/* Logo */}
         <div className={`flex items-center border-b border-white/10 shrink-0 ${collapsed ? "justify-center px-2 pb-3" : "gap-3 px-5 pb-5"}`}>
@@ -78701,16 +78708,19 @@ ${waybillLineItems(w).length > 1
       </aside>
 
       {/* Main Content Area */}
-      <div style={{ overflowX: "clip" }} className={`flex-1 flex flex-col min-w-0 ${collapsed ? "lg:ml-[72px]" : "lg:ml-[280px]"} ${repGoldHonorActive ? "bg-gradient-to-b from-amber-50/60 via-transparent to-transparent" : ""}`}>
+      <div style={{ overflowX: "clip", paddingTop: "var(--sat)" }} className={`flex-1 flex flex-col min-w-0 ${collapsed ? "lg:ml-[72px]" : "lg:ml-[280px]"} ${repGoldHonorActive ? "bg-gradient-to-b from-amber-50/60 via-transparent to-transparent" : ""}`}>
         {/* Top Bar */}
-        <header className={`app-topbar fixed inset-x-0 top-0 z-30 h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0 overflow-visible lg:right-0 lg:z-40 ${collapsed ? "lg:left-[72px]" : "lg:left-[280px]"} ${isSpying ? "!top-9" : ""} ${repGoldHonorActive ? "!border-b-2 !border-amber-300/60 bg-gradient-to-r from-amber-50/80 via-white to-amber-50/80" : ""}`}>
+        <header style={{ top: "var(--sat)" }} className={`app-topbar fixed inset-x-0 top-0 z-30 h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0 overflow-visible lg:right-0 lg:z-40 ${collapsed ? "lg:left-[72px]" : "lg:left-[280px]"} ${isSpying ? "!top-9" : ""} ${repGoldHonorActive ? "!border-b-2 !border-amber-300/60 bg-gradient-to-r from-amber-50/80 via-white to-amber-50/80" : ""}`}>
           <div className="flex items-center gap-2 lg:hidden">
             <button
-              className={`topbar-icon-button p-2 -ml-2 rounded-full text-gray-600 hover:text-gray-900 ${repGoldHonorActive ? "ring-2 ring-amber-300/80" : ""}`}
+              type="button"
+              aria-label="Open menu"
+              className={`!min-h-0 -ml-1 inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-bold text-gray-800 hover:bg-gray-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 ${repGoldHonorActive ? "ring-2 ring-amber-300/80" : ""}`}
               onClick={() => setMobileMenuOpen(true)}
               style={repGoldHonorActive ? { animation: "goldGlowPulse 2.2s ease-in-out infinite" } : undefined}
             >
               <Menu className="w-5 h-5" />
+              Menu
             </button>
             {repGoldHonorActive && (
               <div className="relative flex sm:hidden items-center gap-1 overflow-hidden rounded-full border-2 border-amber-500 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 px-2 py-1 shadow-[0_0_10px_rgba(251,191,36,0.55)] dark:border-amber-400/60 dark:from-amber-500/25 dark:via-yellow-400/15 dark:to-amber-500/25">
@@ -78753,7 +78763,7 @@ ${waybillLineItems(w).length > 1
                 {phoneBranchOpen && (
                   <>
                     <button type="button" aria-label="Close branch list" className="fixed inset-0 z-40 cursor-default bg-black/10" onClick={() => setPhoneBranchOpen(false)} />
-                    <div className="fixed inset-x-4 top-16 z-50 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl" role="menu">
+                    <div className="fixed inset-x-4 top-[calc(4rem+var(--sat))] z-50 rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl" role="menu">
                       <p className="m-0 px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400">Branch you are working in</p>
                       {branchOptions.map((branch) => {
                         const on = branch.id === activeBranch?.id;
@@ -78836,7 +78846,7 @@ ${waybillLineItems(w).length > 1
                       content; modals (z-[70]) still win. */}
                   <div className="fixed inset-0 z-[59]" onClick={() => setShowNotifPanel(false)} />
                   {/* Panel */}
-                  <div className="fixed left-auto right-2 top-[60px] z-[60] w-[calc(100vw-1rem)] max-w-[380px] bg-white rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden sm:right-4 sm:top-16" style={{ maxHeight: "min(480px, calc(100dvh - 5rem))" }}>
+                  <div className="fixed left-auto right-2 top-[calc(60px+var(--sat))] z-[60] w-[calc(100vw-1rem)] max-w-[380px] bg-white rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden sm:right-4 sm:top-16" style={{ maxHeight: "min(480px, calc(100dvh - 5rem))" }}>
                     {/* Header */}
                     <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
                       <div>

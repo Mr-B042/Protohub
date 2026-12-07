@@ -10629,3 +10629,22 @@ body:has(.waybill-create-modal) .waybill-modal-subtitle {
   .success-toast-check path,
   .success-toast-check polyline { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Status bar space (7 Dec 2026). Some Android phones (Xiaomi, Android 14) draw
+   the Protohub app underneath the phone's status bar, which hid the top bar and
+   its Menu button. --sat is that bar's height: from the browser when it knows
+   (viewport-fit=cover in index.html), else measured by the app (native-shell.ts).
+   It is 0 on computers and in normal phone browsers. */
+:root {
+  --sat: max(env(safe-area-inset-top, 0px), var(--sat-native, 0px));
+}
+.status-bar-shield {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--sat);
+  background: #0b1520;
+  z-index: 10000;
+  pointer-events: none;
+}
