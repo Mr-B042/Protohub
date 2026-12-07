@@ -125,7 +125,7 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
       </div>
       {(
         <p className={`text-xs text-slate-500 ${rows.length ? "mb-2" : ""}`}>
-          {rows.length === 0 ? "No recorded calls yet. Android records phone and WhatsApp calls by itself. On an iPhone, record the call, then add it here. " : "On an iPhone? "}
+          {rows.length === 0 ? "No recorded calls yet. Android records phone and WhatsApp calls by itself. On an iPhone, record the call, then add it here. " : "Every call with this customer, newest first, from all their orders and carts. On an iPhone? "}
           <button type="button" className="!min-h-0 font-bold text-[#1F8FE0]" onClick={() => setShowHow((v) => !v)}>{showHow ? "Hide steps" : "How to record"}</button>
         </p>
       )}
@@ -148,6 +148,12 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
                     <span className="truncate">{row.repName || "A rep"} · {when(row.startedAt)}</span>
                   </p>
                   <p className="text-[11px] text-slate-500">{row.method?.startsWith("WHATSAPP") ? "WhatsApp call" : row.direction === "out" ? "Rep called the customer" : row.direction === "in" ? "Customer called" : row.matchedBy === "added" ? "Added from an iPhone" : "Call"}{row.seconds ? ` · ${clock(row.seconds)}` : ""}</p>
+                  {row.elsewhere && (
+                    <span className="mt-1 inline-flex max-w-full items-center gap-1 truncate rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                      {row.elsewhere.kind === "order" ? `From their order ${row.elsewhere.id}` : "From their cart"}
+                      {row.elsewhere.createdAt ? ` · ${new Date(row.elsewhere.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })}` : ""}
+                    </span>
+                  )}
                 </div>
               </div>
               {active && (

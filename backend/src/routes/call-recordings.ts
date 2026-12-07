@@ -350,7 +350,52 @@ router.post("/:id/done", async (req, res) => {
   } catch (error) { sendError(res, error, "Could not finish the upload."); }
 });
 
-// ── Order / cart details: the calls on it ───────────────────────────────────
+// ── Order / cart details: every call with this customer ─────────────────────
+type Linked = { kind: "order" | "cart"; id: string; at: string };
+
+/**
+ * Every order and cart of the same customer: the same phone or WhatsApp number
+ * (either way round), plus numbers a rep put on any of them by hand. A customer
+ * called over weeks has calls on several orders and carts; all of them belong
+ * on each of their pages.
+ */
+export async function customerLinks(orgId: string, start: { orderId?: string; cartId?: string }): Promise<Linked[]> {
+  const table = start.orderId ? "orders" : "abandoned_carts";
+  const startId = start.orderId || start.cartId || "";
+  const { data: own, error } = await supabase.from(table).select("id, phone, whatsapp, created_at").eq("org_id", orgId).eq("id", startId).maybeSingle();
+  if (error) throw error;
+  const found = new Map<string, Linked>();
+  const add = (kind: "order" | "cart", r: any) => { if (r?.id != null) found.set(`${kind}:${r.id}`, { kind, id: String(r.id), at: r.created_at ?? "" }); };
+  if (!own) return [{ kind: start.orderId ? "order" : "cart", id: startId, at: "" }];
+  add(start.orderId ? "order" : "cart", own);
+  const typed = [own.phone, own.whatsapp].filter((v: any) => typeof v === "string" && v.trim());
+  const extra = await supabase.from("call_extra_numbers").select("phone_core").eq("org_id", orgId)
+    .eq(start.orderId ? "order_id" : "cart_id", startId).limit(20);
+  if (extra.error) throw extra.error;
+  const cores = new Set<string>([...typed.map((v: string) => phoneCore(v)), ...(extra.data ?? []).map((x: any) => x.phone_core)].filter(Boolean));
+  const variants = [...new Set(typed.flatMap((v: string) => phoneVariants(v)))];
+  const [orders, carts, extras] = await Promise.all([
+    variants.length ? supabase.from("orders").select("id, created_at").eq("org_id", orgId)
+      .or(`phone.in.(${variants.join(",")}),whatsapp.in.(${variants.join(",")})`).order("created_at", { ascending: false }).limit(50)
+      : Promise.resolve({ data: [] as any[], error: null }),
+    variants.length ? supabase.from("abandoned_carts").select("id, created_at").eq("org_id", orgId)
+      .or(`phone.in.(${variants.join(",")}),whatsapp.in.(${variants.join(",")})`).order("created_at", { ascending: false }).limit(50)
+      : Promise.resolve({ data: [] as any[], error: null }),
+    cores.size ? supabase.from("call_extra_numbers").select("order_id, cart_id").eq("org_id", orgId).in("phone_core", [...cores]).limit(100)
+      : Promise.resolve({ data: [] as any[], error: null })
+  ]);
+  if (orders.error) throw orders.error;
+  if (carts.error) throw carts.error;
+  if (extras.error) throw extras.error;
+  (orders.data ?? []).forEach((r: any) => add("order", r));
+  (carts.data ?? []).forEach((r: any) => add("cart", r));
+  for (const x of extras.data ?? []) {
+    if (x.order_id && !found.has(`order:${x.order_id}`)) found.set(`order:${x.order_id}`, { kind: "order", id: String(x.order_id), at: "" });
+    if (x.cart_id && !found.has(`cart:${x.cart_id}`)) found.set(`cart:${x.cart_id}`, { kind: "cart", id: String(x.cart_id), at: "" });
+  }
+  return [...found.values()];
+}
+
 router.get("/", async (req, res) => {
   const orderId = typeof req.query.orderId === "string" ? req.query.orderId : "";
   const cartId = typeof req.query.cartId === "string" ? req.query.cartId : "";
@@ -361,13 +406,29 @@ router.get("/", async (req, res) => {
     const repLike = !leader && CALLER_ROLES.includes(role);
     if (!leader && !repLike) { res.json({ recordings: [], canListen: false }); return; }
     let query = supabase.from("call_recordings").select("*").eq("org_id", req.user!.orgId).eq("status", "ready")
-      .order("started_at", { ascending: false }).limit(100);
-    if (orderId) query = query.eq("order_id", orderId);
-    else if (cartId) query = query.eq("cart_id", cartId);
+      .order("started_at", { ascending: false }).limit(200);
+    let links: Linked[] = [];
+    if (orderId || cartId) {
+      links = await customerLinks(req.user!.orgId, orderId ? { orderId } : { cartId });
+      const orderIds = links.filter((l) => l.kind === "order").map((l) => l.id);
+      const cartIds = links.filter((l) => l.kind === "cart").map((l) => l.id);
+      // Ids are text; quote them so PostgREST reads each as one value.
+      const q = (ids: string[]) => ids.map((v) => `"${v.replace(/"/g, "")}"`).join(",");
+      const parts = [orderIds.length ? `order_id.in.(${q(orderIds)})` : "", cartIds.length ? `cart_id.in.(${q(cartIds)})` : ""].filter(Boolean);
+      query = query.or(parts.join(","));
+    }
     if (!leader) query = query.eq("rep_id", id);
     const { data, error } = await query;
     if (error) throw error;
-    res.json({ recordings: (data ?? []).map(mapRow), canListen: true, leader });
+    const at = new Map(links.map((l) => [`${l.kind}:${l.id}`, l.at]));
+    const recordings = (data ?? []).map((r: any) => {
+      const here = orderId ? r.order_id === orderId : r.cart_id === cartId;
+      const kind = r.order_id ? "order" : "cart";
+      const linkId = r.order_id ?? r.cart_id;
+      // Calls made on this customer's other orders or carts say where they came from.
+      return { ...mapRow(r), elsewhere: here || !(orderId || cartId) ? null : { kind, id: String(linkId), createdAt: at.get(`${kind}:${linkId}`) || null } };
+    });
+    res.json({ recordings, canListen: true, leader });
   } catch (error) { sendError(res, error, "Could not load the calls."); }
 });
 
