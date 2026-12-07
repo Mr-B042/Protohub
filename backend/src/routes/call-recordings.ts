@@ -698,7 +698,12 @@ router.get("/phones", async (req, res) => {
       .filter((u: any) => !u.is_demo && !seen.has(u.id))
       .map((u: any) => ({ userId: u.id, name: u.name, role: u.role, hasPage: Array.isArray(u.extra_pages) && u.extra_pages.includes("Call Recording") }))
       .sort((a: any, b: any) => Number(a.hasPage) - Number(b.hasPage) || String(a.name).localeCompare(String(b.name)));
-    res.json({ phones: list, notSetUp, canGrant: scopeOf(req).role === "Owner" && !req.user!.readOnly });
+    // Everyone Call Recording is turned on for, and whether it is on or off (paused) for them.
+    const recordingReps = (callers.data ?? [])
+      .filter((u: any) => !u.is_demo && Array.isArray(u.extra_pages) && u.extra_pages.includes("Call Recording"))
+      .map((u: any) => ({ userId: u.id, name: u.name, role: u.role, on: !paused.has(u.id) }))
+      .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+    res.json({ phones: list, notSetUp, recordingReps, canGrant: scopeOf(req).role === "Owner" && !req.user!.readOnly });
   } catch (error) { sendError(res, error, "Could not load the phones."); }
 });
 

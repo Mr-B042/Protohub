@@ -5380,7 +5380,11 @@ export const callRecordingsApi = {
     device: string; androidVersion: string; appVersion: string; recorderOn: boolean; switchedOn: boolean; micOk: boolean; phoneOk: boolean;
     callLogOk: boolean; batteryOk: boolean | null; autostartDone: boolean; waiting: number; failed: number; lastError?: string; lastRecordingAt: string | null;
   }) => post<{ ok: true }>("/api/call-recordings/checkin", body),
-  phones: () => get<{ phones: RecorderPhone[]; notSetUp: Array<{ userId: string; name: string; role: string; hasPage: boolean }>; canGrant: boolean }>("/api/call-recordings/phones"),
+  phones: () => get<{
+    phones: RecorderPhone[]; notSetUp: Array<{ userId: string; name: string; role: string; hasPage: boolean }>; canGrant: boolean;
+    /** Everyone with Call Recording; on = recording, setup lock and fines apply (off = paused). */
+    recordingReps?: Array<{ userId: string; name: string; role: string; on: boolean }>;
+  }>("/api/call-recordings/phones"),
   enableReps: (userIds: string[]) => post<{ ok: true; added: number; told: number }>("/api/call-recordings/reps/enable", { userIds }),
   coverage: (day: string) => get<{ day: string; reps: CallCoverageRep[] }>(`/api/call-recordings/coverage?${new URLSearchParams({ day }).toString()}`),
   mine: () => get<{ calls: MyCall[] }>("/api/call-recordings/mine"),
