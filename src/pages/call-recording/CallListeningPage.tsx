@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bookmark, Check, ChevronDown, RotateCcw, RotateCw, UserPlus, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Trash2, Users, X } from "lucide-react";
-import { callRecordingsApi, type CallMark, type ListeningCall, type RecorderPhone } from "../../lib/api";
+import { callRecordingsApi, type CallCoverageRep, type CallMark, type ListeningCall, type RecorderPhone } from "../../lib/api";
 
 // Call Listening (Bright, 7 Dec 2026). One page where the Owner and leaders
 // play the recorded customer calls, see who has heard each one, and score it.
@@ -18,7 +18,7 @@ type RangeKey = (typeof RANGES)[number]["key"];
 type Kind = "all" | ListeningCall["kind"];
 type Heard = "all" | "not_heard" | "heard" | "scored" | "not_scored";
 
-export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review" | "phones" | "marks" | "addMark" | "removeMark" | "enableReps">;
+export type CallListeningApi = Pick<typeof callRecordingsApi, "hub" | "play" | "listened" | "review" | "phones" | "marks" | "addMark" | "removeMark" | "enableReps" | "coverage">;
 
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.max(0, Math.floor(secs % 60))).padStart(2, "0")}`;
 const talkTime = (secs: number) => {
@@ -346,6 +346,7 @@ export default function CallListeningPage({
       </div>
 
       <PhonesPanel api={api} />
+      <CoveragePanel api={api} onOpenOrder={onOpenOrder} onOpenCart={onOpenCart} />
 
       {perRep.length ? (
         <div className="rounded-xl border border-slate-200 bg-white">
@@ -743,6 +744,99 @@ function PhonesPanel({ api }: { api: CallListeningApi }) {
           <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">Each phone checks in every 5 minutes while Protohub is open on it. You get an alert when a recorder is off, or a phone has not been open for 3 hours in working time (Settings › Alert routing).</p>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Last work day (Lagos): yesterday, or Saturday on a Monday. */
+function lastWorkDay() {
+  const today = new Date(`${lagosDay(0)}T12:00:00Z`).getUTCDay();
+  return lagosDay(today === 1 ? 2 : today === 0 ? 1 : 1);
+}
+
+/**
+ * Logged calls vs recorded calls (Bright, 7 Dec 2026): every customer a rep
+ * logged a conversation with should have a recording that day. Missing ones
+ * mean the call was made on a phone without the recorder.
+ */
+function CoveragePanel({ api, onOpenOrder, onOpenCart }: { api: CallListeningApi; onOpenOrder?: (id: string) => void; onOpenCart?: (id: string) => void }) {
+  const [day, setDay] = useState(lastWorkDay);
+  const [rows, setRows] = useState<CallCoverageRep[] | null>(null);
+  const [error, setError] = useState("");
+  const [openRep, setOpenRep] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setRows(null);
+    setError("");
+    api.coverage(day).then((r) => setRows(r.reps)).catch((err) => setError(err instanceof Error ? err.message : "try again"));
+  }, [api, day]);
+  useEffect(() => { load(); }, [load]);
+  const sorted = [...(rows ?? [])].sort((a, b) => (b.logged - b.recorded) - (a.logged - a.recorded) || a.repName.localeCompare(b.repName));
+  const totalMissing = sorted.reduce((n, r) => n + (r.logged - r.recorded), 0);
+  return (
+    <div className={`rounded-xl border bg-white ${totalMissing ? "border-red-200" : "border-slate-200"}`}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3">
+        <PhoneCall size={16} className={totalMissing ? "text-red-600" : "text-slate-600"} />
+        <span className="text-sm font-semibold text-slate-800">Logged calls vs recorded calls</span>
+        <span className="text-xs text-slate-500">Calls reps logged as a conversation that have no recording.</span>
+        <input type="date" value={day} max={lagosDay(0)} onChange={(e) => e.target.value && setDay(e.target.value)}
+          className="ml-auto rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-700" aria-label="Day" />
+      </div>
+      {error ? (
+        <div className="m-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">
+          <AlertTriangle size={15} className="shrink-0" /> <span className="flex-1">The comparison did not load: {error}</span>
+          <button type="button" onClick={load} className="font-semibold underline">Try again</button>
+        </div>
+      ) : rows === null ? <p className="px-4 py-3 text-xs text-slate-400">Checking…</p>
+        : !rows.length ? <p className="px-4 py-3 text-xs text-slate-500">No rep has Call Recording on.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+              <tr><th className="px-4 py-2">Rep</th><th className="px-4 py-2 text-right">Logged conversations</th><th className="px-4 py-2 text-right">Recorded</th><th className="px-4 py-2 text-right">Not recorded</th><th className="px-4 py-2" /></tr>
+            </thead>
+            <tbody>
+              {sorted.map((r) => {
+                const missing = r.logged - r.recorded;
+                const open = openRep === r.repId;
+                return (
+                  <Fragment key={r.repId}>
+                    <tr className="border-t border-slate-100">
+                      <td className="px-4 py-2 font-medium text-slate-800">{r.repName}</td>
+                      <td className="px-4 py-2 text-right text-slate-700">{r.logged}</td>
+                      <td className="px-4 py-2 text-right text-slate-700">{r.recorded}</td>
+                      <td className={`px-4 py-2 text-right font-semibold ${missing ? "text-red-600" : "text-emerald-600"}`}>{missing || "None"}</td>
+                      <td className="px-4 py-2 text-right">
+                        {missing ? <button type="button" onClick={() => setOpenRep(open ? null : r.repId)} className="text-xs font-semibold text-blue-600 hover:underline">{open ? "Hide" : "See which"}</button> : null}
+                      </td>
+                    </tr>
+                    {open ? (
+                      <tr className="bg-red-50/40">
+                        <td colSpan={5} className="px-4 py-2">
+                          <ul className="space-y-1">
+                            {r.missing.map((m) => {
+                              const k = `${m.kind}|${m.id}`;
+                              const t = new Date(m.at).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "numeric", minute: "2-digit", hour12: true });
+                              const openIt = m.kind === "order" ? onOpenOrder : onOpenCart;
+                              return (
+                                <li key={k} className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                                  <span className="w-16 text-slate-500">{t}</span>
+                                  <span className="font-semibold">{r.customers[k] || "Customer"}</span>
+                                  {openIt ? <button type="button" onClick={() => openIt(m.id)} className="font-semibold text-blue-600 hover:underline">{m.kind === "order" ? `Order ${m.id}` : "Cart"}</button> : <span>{m.kind === "order" ? `Order ${m.id}` : "Cart"}</span>}
+                                  <span className="text-slate-500">logged: {m.outcome || "talked"}</span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">A logged conversation counts as recorded when that rep's phone sent a call with any of the customer's numbers that day. Managers get an alert at noon for the last work day when a rep has 3 or more not recorded.</p>
     </div>
   );
 }

@@ -109,6 +109,7 @@ import bugReportRoutes, { runIssueResponseAlerts } from "./routes/bug-reports.js
 import callRecordingRoutes, { deleteOldCallRecordings } from "./routes/call-recordings.js";
 import { runCallRecorderAlerts } from "./lib/call-recorder-health.js";
 import { closeRecorderDays, recordRecorderSlot } from "./lib/call-recorder-fines.js";
+import { runCoverageAlerts } from "./lib/call-coverage.js";
 import { runWeeklyReportReminders } from "./lib/weekly-report-data.js";
 import { runHeadOfSalesDeliveryAlerts } from "./lib/hos-delivery-alerts.js";
 import recoveryRepKpiRoutes from "./routes/recovery-rep-kpi.js";
@@ -638,6 +639,13 @@ cron.schedule("*/15 * * * *", async () => {
     if (charged > 0) logger.info("cron: call recorder fines", { charged });
   } catch (e) { logger.error("cron: call recorder fines crashed", { error: (e as Error).message }); }
 });
+// Logged calls vs recorded calls (Bright, 7 Dec 2026): noon Lagos, Mon–Sat, for the last work day.
+cron.schedule("0 12 * * 1-6", async () => {
+  try {
+    const sent = await runCoverageAlerts();
+    if (sent > 0) logger.info("cron: call coverage alerts", { sent });
+  } catch (e) { logger.error("cron: call coverage alerts crashed", { error: (e as Error).message }); }
+}, { timezone: "Africa/Lagos" });
 }
 
 // Recovery callbacks. A rep promising "I'll call you Thursday" had nothing

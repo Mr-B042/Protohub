@@ -48,6 +48,16 @@ const api: CallListeningApi = {
     { userId: "n3", name: "Grace Udo", role: "Sales Rep", hasPage: true }
   ] }),
   enableReps: async (ids) => ({ ok: true, added: ids.length, told: ids.length }),
+  coverage: async (day) => ({ day, reps: [
+    { repId: "u1", repName: "Chelsea", day, logged: 14, recorded: 6, customers: { "order|6900": "Ngozi Okafor", "order|6911": "Ibrahim Musa", "cart|c-91": "Ada" },
+      missing: [
+        { kind: "order", id: "6900", at: `${day}T09:12:00+01:00`, outcome: "Ready", recorded: false },
+        { kind: "cart", id: "c-91", at: `${day}T11:40:00+01:00`, outcome: "Not interested", recorded: false },
+        { kind: "order", id: "6911", at: `${day}T15:05:00+01:00`, outcome: "Rescheduled", recorded: false }
+      ] },
+    { repId: "u2", repName: "Esther", day, logged: 12, recorded: 12, customers: {}, missing: [] },
+    { repId: "u3", repName: "Precious", day, logged: 9, recorded: 8, customers: { "order|6950": "Bola" }, missing: [{ kind: "order", id: "6950", at: `${day}T13:20:00+01:00`, outcome: "Ready", recorded: false }] }
+  ] }),
   marks: async (id) => ({ marks: id === "4" ? marks : [] }),
   addMark: async (_id, body) => { const m = { id: String(Math.random()), ...body, by: "Bright", byId: "me", at: new Date().toISOString() }; marks = [...marks, m]; return { mark: m }; },
   removeMark: async () => ({ ok: true }),

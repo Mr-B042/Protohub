@@ -15,6 +15,7 @@ import { humanFieldErrors } from "../lib/validation-message.js";
 import { nigerianPhoneCore, nigerianPhoneForSave } from "../lib/ng-phone.js";
 import { phoneVariants } from "../lib/call-phone-variants.js";
 import { phoneHealth } from "../lib/call-recorder-health-model.js";
+import { coverageForDay } from "../lib/call-coverage.js";
 import { sendPushToUsers } from "../lib/push.js";
 import { logger } from "../lib/logger.js";
 
@@ -699,6 +700,16 @@ router.get("/phones", async (req, res) => {
       .sort((a: any, b: any) => Number(a.hasPage) - Number(b.hasPage) || String(a.name).localeCompare(String(b.name)));
     res.json({ phones: list, notSetUp, canGrant: scopeOf(req).role === "Owner" && !req.user!.readOnly });
   } catch (error) { sendError(res, error, "Could not load the phones."); }
+});
+
+// ── Leaders: calls reps logged as a conversation vs calls recorded ──────────
+router.get("/coverage", async (req, res) => {
+  try {
+    if (!(await isCallLeader(req))) throw httpError(403, "Only the Owner and leaders can see this.");
+    const day = typeof req.query.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? req.query.day : "";
+    if (!day) throw httpError(400, "Pick a day.");
+    res.json({ day, reps: await coverageForDay(req.user!.orgId, day) });
+  } catch (error) { sendError(res, error, "Could not compare logged and recorded calls."); }
 });
 
 // ── Owner: give reps the Call Recording page (and tell them to set it up) ──
