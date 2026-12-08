@@ -180,7 +180,7 @@ function totalsByWeek(charges: ChargeRow[], fines: Array<{ weekStart: string; am
 }
 
 type StockCheckChargeRow = {
-  id: string; hub_label: string; check_date: string; week_start: string; kind: "missed" | "mismatch"; amount: number; state: string;
+  id: string; hub_label: string; check_date: string; week_start: string; kind: "missed" | "mismatch" | "copied_count"; amount: number; state: string;
   decided_by_name: string | null; decision_note: string | null;
 };
 
@@ -196,7 +196,9 @@ async function stockCheckChargesFor(orgId: string, userId: string | null, fromWe
     out.push(...((data ?? []) as StockCheckChargeRow[]));
     if ((data ?? []).length < PAGE) break;
   }
-  return out;
+  // A copied count marked "not fake" is never shown to her: she is only told
+  // once a fine is written (Bright, 8 Dec 2026).
+  return out.filter((row) => !(row.kind === "copied_count" && row.state === "not_charged"));
 }
 
 /** Statements for every week so far, for the bonus person. */

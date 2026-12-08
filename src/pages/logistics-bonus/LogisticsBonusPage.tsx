@@ -54,7 +54,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOp
   const charges: ChargeRow[] = useMemo(() => !data ? [] : [
     ...data.charges.map((row) => ({ key: `c-${row.id}`, kind: "late" as const, date: row.date, what: KIND_LABEL.late, detail: `#${row.orderId} · ${row.product} × ${row.pieces}`, amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note, charge: row })),
     ...(data.stockCheckCharges ?? []).map((row) => ({
-      key: `s-${row.id}`, kind: "stock" as const, date: row.date, what: row.kind === "missed" ? "Stock check missed" : "Stock count not fixed", detail: row.hub, amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note,
+      key: `s-${row.id}`, kind: "stock" as const, date: row.date, what: row.kind === "missed" ? "Stock check missed" : row.kind === "copied_count" ? "Stock count changed to match the system" : "Stock count not fixed", detail: row.hub, amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note,
       charge: { id: row.id, orderId: "", product: row.hub, pieces: 0, date: row.date, deliveredAt: "", amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note, kind: "stock_check" as const }
     })),
     ...data.waybillFines.map((row) => ({ key: `w-${row.id}`, kind: "waybill" as const, date: row.date, what: KIND_LABEL.waybill, detail: `Waybill ${row.waybillId}`, amount: row.amount, state: "charged" as const, charge: null }))

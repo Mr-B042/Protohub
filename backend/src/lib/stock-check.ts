@@ -9,6 +9,7 @@ import { BonusError, bonusPersonFor, bonusSettingsFor } from "./logistics-bonus.
 import { addDays, isWorkingDay, lagosDay, weekStartOf, type BonusSettings } from "./logistics-bonus-rules.js";
 import { hubDay, type HubDay, type StockCheckSettings } from "./stock-check-rules.js";
 import { differences, phraseKey, readPaste, type CountLine, type Difference, type ReadLine } from "./stock-paste-match.js";
+import { copiedCounts } from "./stock-check-copied.js";
 
 const PAGE = 1000;
 
@@ -195,6 +196,78 @@ export async function openStockIssues(orgId: string) {
     return items.length ? [{ locationId: hub.id, agentId: hub.agentId, agentName: hub.agentName, checkedAt: paste.pasted_at, checkedBy: paste.user_name, items }] : [];
   });
   return { issues };
+}
+
+// ── Counts changed to the system's numbers (Bright, 8 Dec 2026) ────────────
+// Owner / Admin / Manager only. Every hub-day where a re-paste copied the
+// system's numbers instead of a real recount or a stock correction. They fine
+// it (₦500, into the weekly bonus) or mark it not fake. The person pasting is
+// not told until a fine is written.
+
+export const COPIED_FINE = 500;
+
+async function allPastes(orgId: string): Promise<CheckRow[]> {
+  const out: CheckRow[] = [];
+  for (let page = 0; page < 100; page += 1) {
+    const { data, error } = await supabase.from("stock_checks").select("id, agent_location_id, check_date, pasted_at, raw_text, counted, system, differences, matched, note, user_name")
+      .eq("org_id", orgId).order("pasted_at").order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw error;
+    out.push(...((data ?? []) as CheckRow[]));
+    if ((data ?? []).length < PAGE) break;
+  }
+  return out;
+}
+
+const copiedOf = (list: CheckRow[]) => copiedCounts(list.map((row) => ({ pastedAt: row.pasted_at, matched: row.matched, counted: row.counted, system: row.system, note: row.note, byName: row.user_name })));
+
+export async function copiedFlags(orgId: string) {
+  const s = checkSettings(await bonusSettingsFor(orgId));
+  const pastes = await allPastes(orgId);
+  const groups = new Map<string, CheckRow[]>();
+  for (const row of pastes) { const key = `${row.agent_location_id}|${row.check_date}`; const list = groups.get(key) ?? []; list.push(row); groups.set(key, list); }
+  const found: Array<{ hubId: string; date: string; copied: NonNullable<ReturnType<typeof copiedOf>> }> = [];
+  for (const [key, list] of groups) {
+    const copied = copiedOf(list);
+    if (copied) { const [hubId, date] = key.split("|"); found.push({ hubId, date, copied }); }
+  }
+  if (!found.length) return { flags: [], fine: COPIED_FINE, from: s.from };
+  const hubs = new Map((await hubsWithStock(orgId, [...new Set(found.map((f) => f.hubId))])).map((hub) => [hub.id, hub]));
+  const { data: decided, error } = await supabase.from("stock_check_charges").select("id, agent_location_id, check_date, amount, state, decided_by_name, decision_note, decided_at")
+    .eq("org_id", orgId).eq("kind", "copied_count").limit(5000);
+  if (error) throw error;
+  const decision = new Map(((decided ?? []) as any[]).map((row) => [`${row.agent_location_id}|${row.check_date}`, row]));
+  const flags = found.map(({ hubId, date, copied }) => {
+    const hub = hubs.get(hubId);
+    const d = decision.get(`${hubId}|${date}`);
+    return {
+      hubId, date, agentName: hub?.agentName ?? "Agent", state: hub?.state ?? "", ...copied,
+      // Before the start day nothing is charged, so these are shown but cannot be fined.
+      practice: date < s.from,
+      decision: d ? { id: String(d.id), fined: d.state === "charged", amount: Number(d.amount), byName: d.decided_by_name ?? "", note: d.decision_note ?? "", at: d.decided_at ?? null } : null
+    };
+  }).sort((a, b) => b.laterAt.localeCompare(a.laterAt));
+  return { flags, fine: COPIED_FINE, from: s.from };
+}
+
+export async function decideCopied(orgId: string, user: { name: string | null }, input: { hubId: string; date: string; fine: boolean; note: string }) {
+  const bonusSettings = await bonusSettingsFor(orgId);
+  const s = checkSettings(bonusSettings);
+  if (input.fine && input.date < s.from) throw new BonusError(400, "That day was before the stock check started counting, so it cannot be fined.");
+  const list = (await pastesOn(orgId, input.date, input.hubId));
+  if (!copiedOf(list)) throw new BonusError(404, "There is nothing to decide for that agent on that day any more.");
+  const [hub] = (await hubsWithStock(orgId, [input.hubId])).filter((row) => row.id === input.hubId);
+  if (!hub) throw new BonusError(404, "That agent hub was not found.");
+  const person = await bonusPersonFor(orgId, bonusSettings);
+  if (input.fine && !person) throw new BonusError(400, "No one is set as the Logistics bonus person, so there is nobody to fine. Set them in Logistics Bonus › Settings.");
+  const row = {
+    org_id: orgId, branch_id: hub.branchId, agent_location_id: hub.id, hub_label: `${hub.agentName} · ${hub.state}`, check_date: input.date,
+    week_start: weekStartOf(input.date), kind: "copied_count", amount: input.fine ? COPIED_FINE : 0,
+    user_id: person?.id ?? null, user_name: person?.name ?? "", state: input.fine ? "charged" : "not_charged",
+    decided_by_name: user.name ?? "", decision_note: input.note.trim() || null, decided_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from("stock_check_charges").upsert(row, { onConflict: "agent_location_id,check_date,kind" });
+  if (error) throw error;
+  return { ok: true };
 }
 
 // ── One hub: read a paste, save it ──────────────────────────────────────────

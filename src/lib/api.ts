@@ -5673,7 +5673,7 @@ export type LbPage = {
   range?: { from: string; to: string }; weekCount?: number;
   flagged: Array<{ lineId: string; orderId: string; product: string; pieces: number; note: string; flaggedAt: string | null }>;
   charges: LbCharge[]; waybillFines: LbWaybillFine[]; canManage: boolean;
-  stockCheckCharges: Array<{ id: string; hub: string; date: string; kind: "missed" | "mismatch"; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null }>;
+  stockCheckCharges: Array<{ id: string; hub: string; date: string; kind: "missed" | "mismatch" | "copied_count"; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null }>;
 };
 export const logisticsBonusApi = {
   page: (week?: string, range?: { from: string; to: string }) => get<LbPage>(`/api/logistics-bonus${range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : week ? `?week=${encodeURIComponent(week)}` : ""}`),
@@ -5719,7 +5719,15 @@ export type ScRange = {
 };
 /** Items still off after an agent hub's last stock check (Owner, Admin, Manager). */
 export type ScOpenIssue = { locationId: string; agentId: string; agentName: string; checkedAt: string; checkedBy: string; items: ScDifference[] };
+/** A re-paste that changed counts to exactly the system's numbers (Owner, Admin, Manager). */
+export type ScCopied = {
+  hubId: string; date: string; agentName: string; state: string; firstAt: string; laterAt: string; byName: string; note: string | null; practice: boolean;
+  items: Array<{ productId: string; productName: string; first: number; later: number; system: number }>;
+  decision: { id: string; fined: boolean; amount: number; byName: string; note: string; at: string | null } | null;
+};
 export const stockCheckApi = {
+  copied: () => get<{ flags: ScCopied[]; fine: number; from: string }>("/api/stock-checks/copied"),
+  decideCopied: (body: { hubId: string; date: string; fine: boolean; note: string }) => post<{ ok: boolean }>("/api/stock-checks/copied/decide", body),
   openIssues: () => get<{ issues: ScOpenIssue[] }>("/api/stock-checks/open-issues"),
   board: (date?: string) => get<ScBoard>(`/api/stock-checks${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   range: (from: string, to: string) => get<ScRange>(`/api/stock-checks/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),

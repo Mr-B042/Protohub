@@ -100966,7 +100966,7 @@ ${waybillLineItems(w).length > 1
 
             </div>
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "stock-check" ? (
-            <StockCheckPage onToast={showToast} />
+            <StockCheckPage onToast={showToast} canReview={currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager"} />
           ) : activePage === "Inventory & Logistics Operations" && inventoryOperationsSection === "weekly-bonus" ? (
             <LogisticsBonusPage onToast={showToast} onOpenReconciliation={() => handleInventoryOperationsAction("delivered-reconciliation")}
               onOpenStockCheck={() => handleInventoryOperationsAction("stock-check")} onOpenWaybills={() => handleInventoryOperationsAction("waybill-follow-up")} />

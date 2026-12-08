@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, Loader2, ShieldAlert } from "lucide-react";
+import { stockCheckApi, type ScCopied } from "../../lib/api";
+import { dayLabel, naira, timeAt } from "./dash-ui";
+
+/**
+ * Counts changed to the system's numbers (Bright, 8 Dec 2026): after a count
+ * that did not match, a re-paste typed in exactly what the system says while
+ * nobody corrected the stock. Owner / Admin / Manager only - the person
+ * pasting is not told until a fine is written.
+ */
+export default function CopiedReview({ onToast: toastOut }: { onToast?: (message: string) => void }) {
+  const [said, setSaid] = useState("");
+  const onToast = (message: string) => { setSaid(message); toastOut?.(message); };
+  const [data, setData] = useState<{ flags: ScCopied[]; fine: number; from: string } | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(true);
+  const [showDone, setShowDone] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const load = useCallback(async () => {
+    try { setData(await stockCheckApi.copied()); setError(""); }
+    catch (e: any) { setError(String(e?.message ?? "Could not load the copied counts.")); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (error) return <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load the counts to check: {error} <button type="button" onClick={() => load()} className="ml-2 font-bold underline">Try again</button></div>;
+  if (!data || data.flags.length === 0) return null;
+  const waiting = data.flags.filter((f) => !f.decision);
+  const shown = showDone ? data.flags : waiting;
+  const decide = async (f: ScCopied, fine: boolean) => {
+    const key = `${f.hubId}|${f.date}`;
+    setBusy(key + (fine ? "|fine" : "|ok"));
+    try {
+      await stockCheckApi.decideCopied({ hubId: f.hubId, date: f.date, fine, note: notes[key] ?? "" });
+      onToast(fine ? `Fined ${naira(data.fine)} for ${f.agentName} on ${dayLabel(f.date)}. It now shows in her Weekly Bonus.` : `Marked not fake: ${f.agentName} on ${dayLabel(f.date)}.`);
+      await load();
+    } catch (e: any) { onToast(`Could not save: ${e?.message ?? "please try again"}.`); }
+    finally { setBusy(""); }
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-rose-200 bg-white dark:border-rose-500/30 dark:bg-slate-900">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="!min-h-0 flex w-full items-center justify-between gap-3 bg-rose-50 px-4 py-3 text-left dark:bg-rose-500/10">
+        <span className="flex min-w-0 items-start gap-2.5">
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          <span className="min-w-0">
+            <b className="block text-[14.5px] text-rose-800 dark:text-rose-200">Counts changed to match the system: {waiting.length} to check</b>
+            <span className="block text-[12.5px] text-rose-700 dark:text-rose-300">After a count that didn't match, the next paste typed in exactly the system's numbers and nobody corrected the stock. Fine {naira(data.fine)} or mark it not fake. Only Owner, Admin and Manager see this; she is told only if you fine her.</span>
+          </span>
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 text-rose-500 transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="divide-y divide-gray-100 dark:divide-slate-800">
+          {said && <p className="m-0 bg-gray-50 px-4 py-2 text-[12.5px] font-semibold text-gray-700 dark:bg-slate-800 dark:text-slate-200">{said}</p>}
+          <div className="flex items-center justify-end px-4 py-2">
+            <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-gray-600"><input type="checkbox" className="!min-h-0 h-4 w-4 accent-rose-600" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Show decided too ({data.flags.length - waiting.length})</label>
+          </div>
+          {shown.length === 0 && <p className="m-0 px-4 py-6 text-center text-sm text-gray-500">All checked. Nothing waiting.</p>}
+          {shown.map((f) => {
+            const key = `${f.hubId}|${f.date}`;
+            return (
+              <div key={key} className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-[14px]"><b className="text-gray-900 dark:text-slate-50">{f.agentName}</b><span className="text-gray-500">{f.state} · {dayLabel(f.date, true)}</span>{f.practice && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">Practice day: no fine</span>}</div>
+                  <div className="mt-0.5 text-[12px] text-gray-500">First count {timeAt(Date.parse(f.firstAt))} · changed {timeAt(Date.parse(f.laterAt))}{f.byName ? ` by ${f.byName}` : ""}{f.note ? <> · her note: <i>"{f.note}"</i></> : null}</div>
+                  <div className="mt-2 grid max-w-[520px] grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-4 text-[12.5px]">
+                    <span className="font-semibold text-gray-500">Product</span><span className="text-right font-semibold text-gray-500">First count</span><span className="text-right font-semibold text-gray-500">Changed to</span><span className="text-right font-semibold text-gray-500">System</span>
+                    {f.items.map((it) => (
+                      <span key={it.productId} className="contents">
+                        <span className="truncate border-t border-gray-100 py-1 text-gray-900 dark:border-slate-800 dark:text-slate-100">{it.productName}</span>
+                        <span className="border-t border-gray-100 py-1 text-right tabular-nums font-bold text-gray-900 dark:border-slate-800 dark:text-slate-100">{it.first}</span>
+                        <span className="border-t border-gray-100 py-1 text-right tabular-nums font-bold text-rose-700 dark:border-slate-800">{it.later}</span>
+                        <span className="border-t border-gray-100 py-1 text-right tabular-nums text-gray-600 dark:border-slate-800">{it.system}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {f.decision ? (
+                    <div className={`rounded-lg px-3 py-2 text-[12.5px] ${f.decision.fined ? "bg-rose-50 text-rose-800" : "bg-emerald-50 text-emerald-800"}`}>
+                      <b>{f.decision.fined ? `Fined ${naira(f.decision.amount)}` : "Not fake"}</b>{f.decision.byName ? ` · ${f.decision.byName}` : ""}{f.decision.note ? <span className="block">{f.decision.note}</span> : null}
+                    </div>
+                  ) : null}
+                  <input value={notes[key] ?? ""} onChange={(e) => setNotes((n) => ({ ...n, [key]: e.target.value }))} placeholder="Note (optional)"
+                    className="!min-h-0 h-9 rounded-lg border border-gray-200 px-2.5 text-[13px] dark:border-slate-700 dark:bg-slate-900" />
+                  <div className="flex gap-2">
+                    <button type="button" disabled={!!busy || f.practice || f.decision?.fined === true} onClick={() => decide(f, true)}
+                      className="!min-h-0 inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 text-[13px] font-bold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-gray-300">
+                      {busy === key + "|fine" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Fine {naira(data.fine)}
+                    </button>
+                    <button type="button" disabled={!!busy || f.decision?.fined === false} onClick={() => decide(f, false)}
+                      className="!min-h-0 inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-300 px-3 text-[13px] font-bold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:text-slate-200">
+                      {busy === key + "|ok" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Not fake
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

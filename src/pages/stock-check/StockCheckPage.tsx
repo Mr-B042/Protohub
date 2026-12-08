@@ -5,6 +5,7 @@ import { useLiveNow } from "../waybill-follow-up/Timers";
 import HubPanel, { STATUS_LOOK } from "./HubPanel";
 import { FineCountdown } from "../../components/FineCountdown";
 import { stockCheckCountdown } from "../../lib/inventory-deadlines";
+import CopiedReview from "./CopiedReview";
 import { Banner, Chips, Drawer, Empty, ErrorCard, Kpi, PageHeader, RangeBar, SearchBox, Select, countdown, dayLabel, lagosToday, naira, surface, timeAt, type DateWindow } from "./dash-ui";
 import type React from "react";
 
@@ -16,13 +17,13 @@ import type React from "react";
  * 30 minutes after it was pasted costs ₦100. Days before the start are practice.
  */
 
-type Filter = "all" | "todo" | "fix" | "missed" | "done";
+type Filter = "all" | "todo" | "fix" | "missed" | "done" | "twice";
 type Sort = "urgent" | "state" | "agent" | "products";
 
 const RANK: Record<ScStatus, number> = { fixing: 0, not_fixed: 1, missed: 2, todo: 3, matched: 4, not_due: 5, rest: 6 };
 const inFilter = (row: ScHubRow, filter: Filter) =>
   filter === "all" ? true : filter === "todo" ? row.status === "todo" : filter === "fix" ? row.status === "fixing" || row.status === "not_fixed"
-    : filter === "missed" ? row.status === "missed" : row.status === "matched";
+    : filter === "missed" ? row.status === "missed" : filter === "twice" ? row.pastes > 1 : row.status === "matched";
 
 function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: string) => void; date: string; bar: React.ReactNode; onRangeTotals?: never }) {
   const [board, setBoard] = useState<ScBoard | null>(null);
@@ -119,7 +120,9 @@ function DayBoard({ onToast, date, bar, onRangeTotals }: { onToast: (message: st
             { key: "todo", label: "To do", count: count("todo"), dot: "bg-slate-400" },
             { key: "fix", label: "Fix now", count: count("fix"), dot: "bg-amber-500" },
             { key: "missed", label: "Missed", count: count("missed"), dot: "bg-rose-500" },
-            { key: "done", label: "Matches", count: count("done"), dot: "bg-emerald-500" }
+            { key: "done", label: "Matches", count: count("done"), dot: "bg-emerald-500" },
+            // Bright, 8 Dec 2026: agents pasted more than once that day.
+            { key: "twice", label: "Pasted 2+ times", count: hubs.filter((row) => row.pastes > 1).length, dot: "bg-violet-500" }
           ]} />
           <div className="flex flex-wrap items-center gap-2">
             <SearchBox value={search} onChange={setSearch} placeholder="Search agent, state or product" />
@@ -217,13 +220,15 @@ function MobileRow({ row, nowMs, onOpen }: { row: ScHubRow; nowMs: number; onOpe
 }
 
 /** One day: the day view. A longer range: one line per agent for the range. */
-export default function StockCheckPage({ onToast }: { onToast: (message: string) => void }) {
+export default function StockCheckPage({ onToast, canReview = false }: { onToast: (message: string) => void; canReview?: boolean }) {
   const today = lagosToday();
   const [win, setWin] = useState<DateWindow>({ start: today, end: today });
   const capped = { start: win.start > today ? today : win.start, end: win.end > today ? today : win.end };
   const bar = <RangeBar value={win} onChange={setWin} todayKey={today} />;
-  if (capped.start === capped.end) return <DayBoard key={capped.start} onToast={onToast} date={capped.start} bar={bar} />;
-  return <RangeBoard from={capped.start} to={capped.end} bar={bar} onOpenDay={(day) => setWin({ start: day, end: day })} />;
+  // Owner / Admin / Manager: counts changed to match the system, above the board.
+  const review = canReview ? <div className="w-full px-4 pt-4 sm:px-6 sm:pt-6"><CopiedReview onToast={onToast} /></div> : null;
+  if (capped.start === capped.end) return <>{review}<DayBoard key={capped.start} onToast={onToast} date={capped.start} bar={bar} /></>;
+  return <>{review}<RangeBoard from={capped.start} to={capped.end} bar={bar} onOpenDay={(day) => setWin({ start: day, end: day })} /></>;
 }
 
 type RFilter = "all" | "missed" | "notFixed" | "perfect" | "never";

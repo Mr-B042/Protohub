@@ -1,6 +1,7 @@
 // Stock by Agent - what each agent hub is holding and its operational coverage.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { stockCheckApi, type ScOpenIssue } from "../lib/api";
+import CopiedReview from "./stock-check/CopiedReview";
 import { AlertTriangle, ArrowLeftRight, Boxes, CalendarDays, ClipboardCheck, Download, History, MessageCircle, PackageSearch, Search, Truck, UserCog, UserRound } from "lucide-react";
 import type { InventoryOperationsAction, OpsDiscrepancy, OpsOrder, OpsProduct, OpsStateHub, OpsWaybill } from "./InventoryLogisticsOperationsPage";
 import type { PendingDeductionLine } from "./product-availability-model";
@@ -258,6 +259,7 @@ export default function InventoryOpsStockByAgent({
         {card("Discrepancies", num(openDiscrepancies), "Agents with issues", AlertTriangle, "bg-rose-50 text-rose-600")}
       </section>
 
+      {showStockIssues && <CopiedReview />}
       {showStockIssues && issuesError && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load the Daily Stock Check results: {issuesError}. Reload the page to try again.</div>
       )}
