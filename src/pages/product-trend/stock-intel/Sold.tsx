@@ -387,9 +387,9 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
       )}
       <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 px-4 py-3 dark:bg-slate-800/30">
         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500"><Filter className="h-4 w-4" />Filter:</span>
-        {!ctx.productId && <MultiPick label="Products" all="All products" options={options.products} value={pickProducts} onChange={setPickProducts} />}
-        <MultiPick label="States" all="All states" options={options.states} value={pickStates} onChange={setPickStates} groups={regionGroups(options.states.map((o) => o.value))} />
-        <MultiPick label="Agents" all="All agents" options={options.agents} value={pickAgents} onChange={setPickAgents} />
+        {!ctx.productId && <MultiPick label="Products" all="All products" options={options.products} value={pickProducts} onChange={setPickProducts} groups={[rankGroups(options.products)]} />}
+        <MultiPick label="States" all="All states" options={options.states} value={pickStates} onChange={setPickStates} groups={[rankGroups(options.states), regionGroups(options.states.map((o) => o.value))]} />
+        <MultiPick label="Agents" all="All agents" options={options.agents} value={pickAgents} onChange={setPickAgents} groups={[rankGroups(options.agents)]} />
         {filtering && (
           <>
             {[...pickProducts.map((v) => ({ v, label: ctx.productName(v), drop: () => setPickProducts(pickProducts.filter((x) => x !== v)) })),
@@ -600,10 +600,22 @@ const regionGroups = (values: string[]) => REGION_GROUPS
   .map((g) => ({ label: g.label, values: values.filter((v) => { const z = zoneForState(v); return z !== null && g.zones.includes(z); }) }))
   .filter((g) => g.values.length > 0);
 
+// Top / low sellers for every filter (Bright, 8 Dec 2026), by pieces in the picked dates.
+const rankGroups = (options: Array<{ value: string; n: number }>) => {
+  const sold = options.filter((o) => o.n > 0).sort((a, b) => b.n - a.n);
+  const none = options.filter((o) => o.n <= 0).map((o) => o.value);
+  return [
+    ...(sold.length > 5 ? [{ label: "Top 5", values: sold.slice(0, 5).map((o) => o.value) }] : []),
+    ...(sold.length > 10 ? [{ label: "Top 10", values: sold.slice(0, 10).map((o) => o.value) }] : []),
+    ...(sold.length > 5 ? [{ label: "Lowest 5", values: sold.slice(-5).map((o) => o.value) }] : []),
+    ...(none.length > 0 ? [{ label: "No sales", values: none }] : [])
+  ];
+};
+
 function MultiPick({ label, all, options, value, onChange, groups }: {
   label: string; all: string; options: Array<{ value: string; label: string; n: number }>; value: string[]; onChange: (next: string[]) => void;
-  /** Quick picks that select several options at once (regions for states). */
-  groups?: Array<{ label: string; values: string[] }>;
+  /** Rows of quick picks that select several options at once (top sellers, regions). */
+  groups?: Array<Array<{ label: string; values: string[] }>>;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -623,7 +635,7 @@ function MultiPick({ label, all, options, value, onChange, groups }: {
   const picked = new Set(value);
   const shown = options.filter((o) => !q.trim() || o.label.toLowerCase().includes(q.trim().toLowerCase()));
   const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
-  const groupText = groups?.find((g) => sameSet(g.values, value))?.label;
+  const groupText = groups?.flat().find((g) => sameSet(g.values, value))?.label;
   const text = value.length === 0 ? all : groupText ? groupText : value.length === 1 ? options.find((o) => o.value === value[0])?.label ?? `1 ${label.toLowerCase()}` : `${value.length} ${label.toLowerCase()}`;
   return (
     <>
@@ -635,9 +647,9 @@ function MultiPick({ label, all, options, value, onChange, groups }: {
         <div ref={panel} style={{ left: pos.left, top: pos.top }} className="fixed z-[80] w-[280px] rounded-xl border border-slate-200/80 bg-white p-2 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${label.toLowerCase()}…`}
             className="!min-h-0 h-8 w-full rounded-lg border border-slate-200/80 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 dark:border-slate-700 dark:bg-slate-900" />
-          {groups && groups.length > 0 && !q.trim() && (
-            <div className="mt-2 flex flex-wrap gap-1 border-b border-slate-100 px-0.5 pb-2 dark:border-slate-800">
-              {groups.map((g) => {
+          {!q.trim() && (groups ?? []).filter((row) => row.length > 0).map((row, ri) => (
+            <div key={ri} className="mt-2 flex flex-wrap gap-1 border-b border-slate-100 px-0.5 pb-2 dark:border-slate-800">
+              {row.map((g) => {
                 const on = sameSet(g.values, value);
                 return (
                   <button key={g.label} type="button" onClick={() => onChange(on ? [] : g.values)} title={g.values.join(", ")}
@@ -645,7 +657,7 @@ function MultiPick({ label, all, options, value, onChange, groups }: {
                 );
               })}
             </div>
-          )}
+          ))}
           <div className="mt-1.5 flex justify-between px-1 text-[12px] font-semibold">
             <button type="button" onClick={() => onChange([...new Set([...value, ...shown.map((o) => o.value)])])} className="!min-h-0 text-[#1F8FE0]">Select {q ? "shown" : "all"}</button>
             <button type="button" onClick={() => onChange([])} className="!min-h-0 text-slate-500">Clear</button>
