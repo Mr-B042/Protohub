@@ -5,6 +5,7 @@ import { Check, ChevronDown, ChevronRight, Download, Filter, Loader2, Package, S
 import DateWindowNav from "../../../components/DateWindowNav";
 import { PRESET_LABEL, presetRange, shiftDay, windowSize, type DateWindow, type PresetKey } from "../../../lib/date-window";
 import { stockIntelApi, type StockSoldData } from "../../../lib/api";
+import { NIGERIA_ZONES, zoneForState, type NigeriaZone } from "../../../lib/nigeria";
 import { SERIES_COLORS, downloadCsv, nf } from "../parts";
 import { Card, CardHead, one, place, type IntelCtx } from "./shared";
 import { WeeklySummary } from "./WeeklySummary";
@@ -387,7 +388,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
       <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 px-4 py-3 dark:bg-slate-800/30">
         <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500"><Filter className="h-4 w-4" />Filter:</span>
         {!ctx.productId && <MultiPick label="Products" all="All products" options={options.products} value={pickProducts} onChange={setPickProducts} />}
-        <MultiPick label="States" all="All states" options={options.states} value={pickStates} onChange={setPickStates} />
+        <MultiPick label="States" all="All states" options={options.states} value={pickStates} onChange={setPickStates} groups={regionGroups(options.states.map((o) => o.value))} />
         <MultiPick label="Agents" all="All agents" options={options.agents} value={pickAgents} onChange={setPickAgents} />
         {filtering && (
           <>
@@ -589,8 +590,20 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
 }
 
 /** A dropdown of checkboxes: pick any number (none picked = all). Portalled, so a card's overflow never clips it. */
-function MultiPick({ label, all, options, value, onChange }: {
+// Regions for the States pick (Bright, 8 Dec 2026: "add South East, North, South West etc.").
+const REGION_GROUPS: Array<{ label: string; zones: NigeriaZone[] }> = [
+  { label: "North", zones: ["North-Central", "North-East", "North-West"] },
+  { label: "South", zones: ["South-East", "South-South", "South-West"] },
+  ...NIGERIA_ZONES.map((zone) => ({ label: zone.replace("-", " "), zones: [zone] }))
+];
+const regionGroups = (values: string[]) => REGION_GROUPS
+  .map((g) => ({ label: g.label, values: values.filter((v) => { const z = zoneForState(v); return z !== null && g.zones.includes(z); }) }))
+  .filter((g) => g.values.length > 0);
+
+function MultiPick({ label, all, options, value, onChange, groups }: {
   label: string; all: string; options: Array<{ value: string; label: string; n: number }>; value: string[]; onChange: (next: string[]) => void;
+  /** Quick picks that select several options at once (regions for states). */
+  groups?: Array<{ label: string; values: string[] }>;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -609,7 +622,9 @@ function MultiPick({ label, all, options, value, onChange }: {
   }, [open]);
   const picked = new Set(value);
   const shown = options.filter((o) => !q.trim() || o.label.toLowerCase().includes(q.trim().toLowerCase()));
-  const text = value.length === 0 ? all : value.length === 1 ? options.find((o) => o.value === value[0])?.label ?? `1 ${label.toLowerCase()}` : `${value.length} ${label.toLowerCase()}`;
+  const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
+  const groupText = groups?.find((g) => sameSet(g.values, value))?.label;
+  const text = value.length === 0 ? all : groupText ? groupText : value.length === 1 ? options.find((o) => o.value === value[0])?.label ?? `1 ${label.toLowerCase()}` : `${value.length} ${label.toLowerCase()}`;
   return (
     <>
       <button ref={btn} type="button" onClick={() => { setQ(""); setOpen((o) => !o); }}
@@ -620,6 +635,17 @@ function MultiPick({ label, all, options, value, onChange }: {
         <div ref={panel} style={{ left: pos.left, top: pos.top }} className="fixed z-[80] w-[280px] rounded-xl border border-slate-200/80 bg-white p-2 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${label.toLowerCase()}…`}
             className="!min-h-0 h-8 w-full rounded-lg border border-slate-200/80 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 dark:border-slate-700 dark:bg-slate-900" />
+          {groups && groups.length > 0 && !q.trim() && (
+            <div className="mt-2 flex flex-wrap gap-1 border-b border-slate-100 px-0.5 pb-2 dark:border-slate-800">
+              {groups.map((g) => {
+                const on = sameSet(g.values, value);
+                return (
+                  <button key={g.label} type="button" onClick={() => onChange(on ? [] : g.values)} title={g.values.join(", ")}
+                    className={`!min-h-0 rounded-full border px-2.5 py-1 text-[12px] font-semibold ${on ? "border-[#1F8FE0] bg-[#1F8FE0] text-white" : "border-slate-200 text-slate-700 hover:border-[#1F8FE0] hover:text-[#1F8FE0] dark:border-slate-700 dark:text-slate-200"}`}>{g.label}</button>
+                );
+              })}
+            </div>
+          )}
           <div className="mt-1.5 flex justify-between px-1 text-[12px] font-semibold">
             <button type="button" onClick={() => onChange([...new Set([...value, ...shown.map((o) => o.value)])])} className="!min-h-0 text-[#1F8FE0]">Select {q ? "shown" : "all"}</button>
             <button type="button" onClick={() => onChange([])} className="!min-h-0 text-slate-500">Clear</button>
