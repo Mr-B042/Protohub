@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ClipboardList, Loader2, ShieldAlert, X } from "lucide-react";
 import { stockCheckApi, type ScCopied } from "../../lib/api";
 import { Chips, dayLabel, lagosToday, naira, SearchBox, Select, timeAt } from "./dash-ui";
-import { LONGER_PRESETS, PRESET_LABEL, presetRange, windowContains, type PresetKey } from "../../lib/date-window";
+import { LONGER_PRESETS, matchPreset, PRESET_LABEL, presetRange, windowContains, type DateWindow, type PresetKey } from "../../lib/date-window";
+import DateWindowNav from "../../components/DateWindowNav";
 
 type RangeKey = PresetKey | "all";
 const RANGES: RangeKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS, "all"];
@@ -29,7 +30,8 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
   const [data, setData] = useState<{ flags: ScCopied[]; fine: number; from: string } | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(true);
-  const [range, setRange] = useState<RangeKey>("all");
+  // null = all days. Chips and the calendar both set this one window.
+  const [win, setWin] = useState<DateWindow | null>(null);
   const [outcome, setOutcome] = useState("waiting");
   const [sort, setSort] = useState("newest");
   const [q, setQ] = useState("");
@@ -54,12 +56,14 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
     });
   }, [flags, outcome, q]);
   const inRange = (f: ScCopied, key: RangeKey) => key === "all" || windowContains(presetRange(key, today), f.date);
+  const range: RangeKey | null = win ? matchPreset(win, today) : "all";
+  const firstDay = flags.reduce((min, f) => (f.date < min ? f.date : min), today);
   const shown = useMemo(() => {
-    const rows = matching.filter((f) => inRange(f, range));
+    const rows = matching.filter((f) => !win || windowContains(win, f.date));
     const t = (f: ScCopied) => Date.parse(f.laterAt);
     return rows.sort((a, b) => sort === "oldest" ? t(a) - t(b) : sort === "most" ? b.items.length - a.items.length || t(b) - t(a) : sort === "agent" ? a.agentName.localeCompare(b.agentName) || t(b) - t(a) : t(b) - t(a));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matching, range, sort, today]);
+  }, [matching, win, sort]);
 
   if (error) return <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load the counts to check: {error} <button type="button" onClick={() => load()} className="ml-2 font-bold underline">Try again</button></div>;
   if (!data || data.flags.length === 0) return null;
@@ -91,14 +95,16 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
         <div className="divide-y divide-gray-100 dark:divide-slate-800">
           {said && <p className="m-0 bg-gray-50 px-4 py-2 text-[12.5px] font-semibold text-gray-700 dark:bg-slate-800 dark:text-slate-200">{said}</p>}
           <div className="space-y-2.5 px-4 py-3">
-            <Chips value={range} onChange={setRange} items={RANGES.map((k) => ({ key: k, label: k === "all" ? "All days" : PRESET_LABEL[k], count: matching.filter((f) => inRange(f, k)).length }))} />
+            <Chips value={(range ?? "") as RangeKey} onChange={(k) => setWin(k === "all" ? null : presetRange(k, today))} items={RANGES.map((k) => ({ key: k, label: k === "all" ? "All days" : PRESET_LABEL[k], count: matching.filter((f) => inRange(f, k)).length }))} />
             <div className="flex flex-wrap items-center gap-2">
               <SearchBox value={q} onChange={setQ} placeholder="Search agent, state, product or note..." />
+              <DateWindowNav variant="compact" value={win ?? { start: firstDay, end: today }} onChange={setWin} todayKey={today} buttonLabel={win ? undefined : "Pick a day or dates"} hideSize />
+              {win && <button type="button" onClick={() => setWin(null)} className="!min-h-0 h-10 rounded-xl px-3 text-[13px] font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-900">All days</button>}
               <Select label="Show" value={outcome} onChange={setOutcome} options={OUTCOMES.map((o) => ({ ...o, label: `${o.label} (${o.value === "all" ? flags.length : o.value === "waiting" ? waiting.length : flags.filter((f) => outcomeOf(f) === o.value).length})` }))} />
               <Select label="Sort" value={sort} onChange={setSort} options={SORTS} />
             </div>
           </div>
-          {shown.length === 0 && <p className="m-0 px-4 py-6 text-center text-sm text-gray-500">{outcome === "waiting" && !q && range === "all" ? "All checked. Nothing waiting." : "Nothing matches these filters."}</p>}
+          {shown.length === 0 && <p className="m-0 px-4 py-6 text-center text-sm text-gray-500">{outcome === "waiting" && !q && !win ? "All checked. Nothing waiting." : "Nothing matches these filters."}</p>}
           {shown.map((f) => {
             const key = `${f.hubId}|${f.date}`;
             return (
