@@ -161,6 +161,42 @@ export async function stockCheckBoard(orgId: string, dateInput: string | null, n
   };
 }
 
+// ── Items still off, per agent hub (Bright, 8 Dec 2026) ────────────────────
+// For the red notice on the agent in Stock by Agent (Owner, Admin, Manager):
+// each hub's LATEST paste, however old, against its stock NOW. No time limit:
+// Bright, "don't clear it until the stock is corrected". It goes only when the
+// system stock equals what was counted (or a later count agrees with it).
+
+export async function openStockIssues(orgId: string) {
+  // Every hub ever checked too: a hub whose system stock fell to 0 while the
+  // agent still holds pieces is exactly the error this notice is for.
+  const checked = new Set<string>();
+  for (let page = 0; page < 50; page += 1) {
+    const { data, error } = await supabase.from("stock_checks").select("agent_location_id").eq("org_id", orgId).order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw error;
+    for (const row of (data ?? []) as any[]) checked.add(String(row.agent_location_id));
+    if ((data ?? []).length < PAGE) break;
+  }
+  const hubs = await hubsWithStock(orgId, [...checked]);
+  const latest = new Map<string, CheckRow>();
+  for (let i = 0; i < hubs.length; i += 20) {
+    await Promise.all(hubs.slice(i, i + 20).map(async (hub) => {
+      const { data, error } = await supabase.from("stock_checks").select("id, agent_location_id, check_date, pasted_at, raw_text, counted, system, differences, matched, note, user_name")
+        .eq("org_id", orgId).eq("agent_location_id", hub.id).order("pasted_at", { ascending: false }).limit(1);
+      if (error) throw error;
+      const row = (data ?? [])[0] as CheckRow | undefined;
+      if (row) latest.set(hub.id, row);
+    }));
+  }
+  const issues = hubs.flatMap((hub) => {
+    const paste = latest.get(hub.id);
+    if (!paste) return [];
+    const items = differences(paste.counted ?? [], hub.held);
+    return items.length ? [{ locationId: hub.id, agentId: hub.agentId, agentName: hub.agentName, checkedAt: paste.pasted_at, checkedBy: paste.user_name, items }] : [];
+  });
+  return { issues };
+}
+
 // ── One hub: read a paste, save it ──────────────────────────────────────────
 
 async function hubOrFail(orgId: string, hubId: string): Promise<Hub> {

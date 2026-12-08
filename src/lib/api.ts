@@ -5717,7 +5717,10 @@ export type ScRange = {
   hubs: ScRangeHub[];
   summary: { agents: number; pastes: number; matched: number; late: number; missed: number; notFixed: number; charged: number };
 };
+/** Items still off after an agent hub's last stock check (Owner, Admin, Manager). */
+export type ScOpenIssue = { locationId: string; agentId: string; agentName: string; checkedAt: string; checkedBy: string; items: ScDifference[] };
 export const stockCheckApi = {
+  openIssues: () => get<{ issues: ScOpenIssue[] }>("/api/stock-checks/open-issues"),
   board: (date?: string) => get<ScBoard>(`/api/stock-checks${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   range: (from: string, to: string) => get<ScRange>(`/api/stock-checks/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   hub: (hubId: string, date?: string) => get<ScHistory>(`/api/stock-checks/hubs/${encodeURIComponent(hubId)}${date ? `?date=${encodeURIComponent(date)}` : ""}`),

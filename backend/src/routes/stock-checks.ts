@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { BonusError } from "../lib/logistics-bonus.js";
-import { hubHistory, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCount } from "../lib/stock-check.js";
+import { hubHistory, openStockIssues, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCount } from "../lib/stock-check.js";
 
 /**
  * Daily Stock Check (Bright, 2 Dec 2026), under Inventory & Logistics
@@ -11,6 +11,17 @@ import { hubHistory, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCo
  */
 const router = Router();
 router.use(requireAuth);
+
+// Items still off after the last check, per agent hub: the notice on the agent
+// in Stock by Agent. Owner, Admin and Manager only (Bright, 8 Dec 2026).
+router.get("/open-issues", requireRole("Owner", "Admin", "Manager"), async (req, res) => {
+  try { res.json(await openStockIssues(req.user!.orgId)); }
+  catch (error) {
+    const message = error instanceof Error ? error.message : (error as any)?.message;
+    res.status(500).json({ error: String(message || "Could not load the stock check results.") });
+  }
+});
+
 router.use(requireRole("Owner", "Admin", "Inventory Manager", "Inventory Manager & Logistics Operations"));
 
 const fail = (res: any, error: unknown, fallback: string) => {
