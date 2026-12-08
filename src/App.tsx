@@ -263,7 +263,7 @@ import {
 } from "./pages/weekly-report-model";
 import type { CorrectionDraft } from "./components/WeeklyReportParts";
 import {
-  DateWindow, PRESET_LABEL, PresetKey, presetRange, windowContains,
+  DateWindow, LONGER_PRESETS, PRESET_LABEL, PresetKey, presetRange, windowContains,
   formatWindow as formatDateWindow, shiftDay as windowShiftDay, weekStart as windowWeekStart, windowLabel as dateWindowLabel,
   shiftWindow as shiftDateWindow, windowSize as dateWindowSize
 } from "./lib/date-window";
@@ -73654,7 +73654,7 @@ ${waybillLineItems(w).length > 1
             <div className="inline-flex flex-wrap items-center gap-1">
               {/* Shortcuts. They set the window; the toolbar below then moves it
                   a day at a time without leaving the page. */}
-              {(["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"] as PresetKey[]).map((preset) => {
+              {(["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS] as PresetKey[]).map((preset) => {
                 const range = presetRange(preset, myOrdersTodayKey);
                 const active = !myOrdersShowAll
                   && myOrdersWindow.start === range.start && myOrdersWindow.end === range.end;

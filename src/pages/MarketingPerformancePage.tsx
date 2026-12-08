@@ -15,7 +15,7 @@ import {
 import { money } from "../lib/money-privacy";
 import { LoadingState } from "../components/ui/loading-state";
 import DateWindowNav from "../components/DateWindowNav";
-import { PRESET_LABEL, presetRange, type DateWindow, type PresetKey } from "../lib/date-window";
+import { LONGER_PRESETS, PRESET_LABEL, presetRange, type DateWindow, type PresetKey } from "../lib/date-window";
 import { formatDateKey } from "../lib/period-bounds";
 
 /**
@@ -33,7 +33,7 @@ import { formatDateKey } from "../lib/period-bounds";
 // The same date controls as My Orders: shortcuts that SET a window, and the
 // shared navigator that moves it. Reused rather than rebuilt so every date
 // filter in the app behaves the same way.
-const SHORTCUTS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"];
+const SHORTCUTS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS];
 
 const yearRange = (todayKey: string): DateWindow => ({ start: `${todayKey.slice(0, 4)}-01-01`, end: todayKey });
 
@@ -352,7 +352,7 @@ export default function MarketingPerformancePage({ canEnterSpend, onEnterSpend }
     let cancelled = false;
     const year = yearRange(todayKey);
     // Last month can begin before 1 January, so reach back far enough for it.
-    const lastMonthStart = presetRange("lastMonth", todayKey).start;
+    const lastMonthStart = presetRange("last6Months", todayKey).start;
     const from = lastMonthStart < year.start ? lastMonthStart : year.start;
     marketingSpendApi.orderCounts(from, todayKey, filters)
       .then((data) => { if (!cancelled) setDayCounts(data.days); })

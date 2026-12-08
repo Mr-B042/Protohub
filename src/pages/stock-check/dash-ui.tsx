@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import DateWindowNav from "../../components/DateWindowNav";
-import { PRESET_LABEL, matchPreset, presetRange, type DateWindow, type PresetKey } from "../../lib/date-window";
+import { LONGER_PRESETS, PRESET_LABEL, matchPreset, presetRange, type DateWindow, type PresetKey } from "../../lib/date-window";
 import { CalendarDays, ChevronLeft, ChevronRight, Search, X, type LucideIcon } from "lucide-react";
 
 /**
@@ -204,7 +204,7 @@ export function ErrorCard({ message, onRetry }: { message: string; onRetry: () =
  * then the app's own picker (arrows, calendar, window size), so there is
  * still one date picker in the app. Never reaches past today.
  */
-export const RANGE_TABS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", "thisYear"];
+export const RANGE_TABS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS, "thisYear"];
 export function RangeBar({ value, onChange, todayKey, tabs = RANGE_TABS, right }: { value: DateWindow; onChange: (next: DateWindow) => void; todayKey: string; tabs?: PresetKey[]; right?: ReactNode }) {
   const lit = matchPreset(value, todayKey);
   return (
