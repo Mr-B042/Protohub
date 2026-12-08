@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { expenseIntelApi } from "../../lib/api";
 import DateWindowNav from "../../components/DateWindowNav";
-import { PRESET_LABEL, presetRange, type DateWindow, type PresetKey } from "../../lib/date-window";
+import { LONGER_PRESETS, PRESET_LABEL, presetRange, type DateWindow, type PresetKey } from "../../lib/date-window";
 import type { TabProps } from "./context";
 import { budgetRows, inRange, labelOf, monthEnd, monthKey, monthStart, sum, type EExpense } from "./model";
 import { spentFor } from "./data";
@@ -14,7 +14,7 @@ import { Bar, C, Card, Empty, Field, Kpi, Modal, btn, delta, downloadCsv, input,
 
 type Row = EExpense & { pendingRequestId?: string };
 // The same date bar as My Orders: shortcuts with counts, then the day stepper.
-const SHORTCUTS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"];
+const SHORTCUTS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS];
 const COLUMNS = ["Date & Time", "Expense ID", "Category", "Product / Reference", "Amount", "Payment Source", "Description", "Status"] as const;
 type Col = (typeof COLUMNS)[number];
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };

@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { productMediaApi, type ProductMedia } from "../lib/api";
-import { PRESET_LABEL, presetRange, shiftDay, shiftWindow, weekStart, windowSize, type DateWindow, type PresetKey } from "../lib/date-window";
+import { LONGER_PRESETS, PRESET_LABEL, presetRange, shiftDay, shiftWindow, weekStart, windowSize, type DateWindow, type PresetKey } from "../lib/date-window";
 import { money, payMoney } from "../lib/money-privacy";
 import { Avatar, ProductThumb, SidePanel, downloadCsv, useClickAway } from "./product-trend/parts";
 import RepProductOverview, { type OverviewBucket, type OverviewProduct, type OverviewRep } from "./RepProductOverview";
@@ -94,7 +94,7 @@ const TOP_TABS = ["Overview", "Product Performance (Sales Rep)", "Team Performan
 type TopTab = (typeof TOP_TABS)[number];
 const LOWER_TABS = ["Product Breakdown by Sales Rep", "Product Comparison", "Best & Worst Products", "Product Conversion Funnel"] as const;
 type LowerTab = (typeof LOWER_TABS)[number];
-const PERIODS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "last7", "last30", "thisMonth", "lastMonth", "thisYear"];
+const PERIODS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "last7", "last30", "thisMonth", "lastMonth", ...LONGER_PRESETS, "thisYear"];
 const SERIES = ["#3b82f6", "#8b5cf6", "#22c55e", "#f59e0b"];
 const OTHERS_COLOR = "#cbd5e1";
 const OTHERS = "__others";

@@ -27,9 +27,10 @@ export { buildSold, type SoldDay, type SoldExtra, type SoldLine, type SoldOrderC
 import { buildSold, type SoldRow } from "./stock-sold-model.js";
 
 const validKey = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-const firstOfLastMonth = (today: string) => {
+// First day of the month `back` months before this one (1 = last month).
+const firstOfMonthsBack = (today: string, back: number) => {
   const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() - 1);
+  d.setUTCMonth(d.getUTCMonth() - back);
   return d.toISOString().slice(0, 10);
 };
 
@@ -39,10 +40,10 @@ export async function loadStockSold(args: { orgId: string; branchId: string; sta
   let end = validKey(args.end) ? String(args.end) : today;
   if (end < start) [start, end] = [end, start];
   if (daysBetweenKeys(start, end) + 1 > MAX_SOLD_RANGE_DAYS) start = shiftDay(end, -(MAX_SOLD_RANGE_DAYS - 1));
-  // Load enough for the quick-range chips too (Today … Last Month), in one read.
+  // Load enough for the quick-range chips too (Today … Last 3 Months), in one read.
   // Every loaded day is sent, so the page can count the chips with its own
   // product / state / agent filters applied.
-  const from = [start, firstOfLastMonth(today), shiftDay(today, -13)].sort()[0];
+  const from = [start, firstOfMonthsBack(today, 3), shiftDay(today, -13)].sort()[0];
   const to = [end, today].sort()[1];
 
   const fields = "id, product_id, product_name, quantity, delivered_date, state, agent_id, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines";

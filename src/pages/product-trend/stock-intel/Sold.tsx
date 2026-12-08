@@ -15,7 +15,7 @@ import { WeeklySummary } from "./WeeklySummary";
 // (backend/src/lib/stock-sold.ts). Its date filter is its own: the stock
 // figures above and below are about stock right now and do not move with it.
 
-const CHIPS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"];
+const CHIPS: PresetKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", "last2Months", "last3Months"];
 type GroupBy = "product" | "state" | "agent" | "productState" | "productAgent";
 const GROUPS: Array<{ value: GroupBy; label: string }> = [
   { value: "product", label: "By Product" }, { value: "state", label: "By State" }, { value: "agent", label: "By Agent" },

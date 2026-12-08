@@ -49,21 +49,27 @@ export function resizeWindow(window: DateWindow, days: number): DateWindow {
 
 export type PresetKey =
   | "today" | "yesterday" | "last7" | "last14" | "last30"
-  | "thisWeek" | "lastWeek" | "thisMonth" | "lastMonth" | "thisYear";
+  | "thisWeek" | "lastWeek" | "thisMonth" | "lastMonth" | "thisYear"
+  // Full calendar months before this one (Bright, 8 Dec 2026), like "Last Month".
+  | "last2Months" | "last3Months" | "last6Months";
 
 export const PRESET_LABEL: Record<PresetKey, string> = {
   today: "Today", yesterday: "Yesterday",
   last7: "Last 7 Days", last14: "Last 14 Days", last30: "Last 30 Days",
   thisWeek: "This Week", lastWeek: "Last Week",
   thisMonth: "This Month", lastMonth: "Last Month",
+  last2Months: "Last 2 Months", last3Months: "Last 3 Months", last6Months: "Last 6 Months",
   thisYear: "This Year"
 };
 
 /** Quick-range order, as it appears in the picker. */
 export const PRESET_ORDER: PresetKey[] = [
   "today", "yesterday", "last7", "last14", "last30",
-  "thisWeek", "lastWeek", "thisMonth", "lastMonth", "thisYear"
+  "thisWeek", "lastWeek", "thisMonth", "lastMonth", "last2Months", "last3Months", "last6Months", "thisYear"
 ];
+
+/** The longer month ranges, for the chip rows that list Today … Last Month. */
+export const LONGER_PRESETS: PresetKey[] = ["last2Months", "last3Months", "last6Months"];
 
 /** Sunday-anchored, matching every other week in this app. */
 export function weekStart(dateKey: string): string {
@@ -93,6 +99,15 @@ export function presetRange(preset: PresetKey, todayKey: string): DateWindow {
       const date = parse(start);
       const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
       return { start, end: key(end) };
+    }
+    case "last2Months":
+    case "last3Months":
+    case "last6Months": {
+      const months = preset === "last2Months" ? 2 : preset === "last3Months" ? 3 : 6;
+      const first = parse(`${todayKey.slice(0, 7)}-01`);
+      const start = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() - months, 1));
+      const end = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 0));
+      return { start: key(start), end: key(end) };
     }
     case "thisYear": {
       const year = todayKey.slice(0, 4);
@@ -137,7 +152,10 @@ export const WINDOW_SIZES: Array<{ days: number; label: string }> = [
   { days: 3, label: "3 days" },
   { days: 7, label: "1 week" },
   { days: 14, label: "2 weeks" },
-  { days: 30, label: "30 days" }
+  { days: 30, label: "30 days" },
+  { days: 60, label: "60 days" },
+  { days: 90, label: "90 days" },
+  { days: 180, label: "180 days" }
 ];
 
 /** "1 week" rather than "7 days" where a named size exists. */
