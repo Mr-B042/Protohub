@@ -19,6 +19,10 @@ type Props = {
    * ranges, so there is still only one date picker in the app.
    */
   variant?: "toolbar" | "compact";
+  /** Compact only: text for the button instead of the range (e.g. "All days" when no range is chosen). */
+  buttonLabel?: string;
+  /** Compact only: leave out the Window size box next to the button. */
+  hideSize?: boolean;
 };
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -47,7 +51,7 @@ function monthCells(monthKey: string): Array<string | null> {
  * ⚠️ The RANGE is the source of truth. The preset name is derived from it, not
  * stored, so a window nudged off "Last Week" renames itself instead of lying.
  */
-export default function DateWindowNav({ value, onChange, todayKey, variant = "toolbar" }: Props) {
+export default function DateWindowNav({ value, onChange, todayKey, variant = "toolbar", buttonLabel, hideSize }: Props) {
   const [openPresets, setOpenPresets] = useState(false);
   const [openCalendar, setOpenCalendar] = useState(false);
   const [draft, setDraft] = useState<DateWindow>(value);
@@ -271,13 +275,13 @@ export default function DateWindowNav({ value, onChange, todayKey, variant = "to
           }}
           className="!min-h-0 inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 text-sm font-bold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
           <CalendarDays className="h-4 w-4 text-slate-500" />
-          <span>{preset ? PRESET_LABEL[preset] : "Custom"}: {formatWindow(value)}</span>
+          <span>{buttonLabel ?? `${preset ? PRESET_LABEL[preset] : "Custom"}: ${formatWindow(value)}`}</span>
           <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
         </button>
-        <select aria-label="Window size" value={size} onChange={(event) => onChange(resizeWindow(value, Number(event.target.value)))}
+        {!hideSize && <select aria-label="Window size" value={size} onChange={(event) => onChange(resizeWindow(value, Number(event.target.value)))}
           className="!min-h-0 h-10 rounded-xl border border-slate-200/80 bg-white px-3 text-sm font-bold text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-slate-900/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
           {sizeOptions.map((option) => <option key={option.days} value={option.days}>{option.label}</option>)}
-        </select>
+        </select>}
         {calendarPanel}
       </div>
     );
