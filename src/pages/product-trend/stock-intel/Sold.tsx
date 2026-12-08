@@ -440,7 +440,7 @@ export function SoldSection({ ctx }: { ctx: IntelCtx }) {
 
           {/* Week by week (Bright, 2 Dec 2026): every week side by side + a forecast. */}
           {tab === "weeks" && <WeeklySummary ctx={ctx} todayKey={todayKey} pickProducts={pickProducts} pickStates={pickStates} pickAgents={pickAgents}
-            onPickWeek={(weekStart) => { setRange({ start: weekStart, end: shiftDay(weekStart, 6) }); setTab("overview"); }} />}
+            onPickRange={(start, end) => { setRange({ start, end }); setTab("overview"); }} />}
 
           {tab === "overview" && days.length > 1 && (
             <div className="min-w-0">
