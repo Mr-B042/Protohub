@@ -192,6 +192,7 @@ import { isRecentErrorMessage } from "./lib/api";
 import { SuccessToast } from "./components/SuccessToast";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
 import { NIGERIA_STATES, canonicalOrderState, UNPLACED_ORDER_STATE } from "./lib/nigeria";
+import { ZAMBIA_PROVINCES } from "./lib/country-form";
 import type { RecoveryWorklistView, RetentionWorklistRow, RetentionBonusSummary, RetentionBonusSettings, RetentionTouchpointPayload, RetentionDashboardSummary, RetentionCustomerDetail, RetentionCustomerRow, RetentionActivityLogRow, RetentionProductTiming, RetentionManualTask, RetentionManualTaskInput, RetentionReferral, RetentionReferralInput, RecoveryTemplate, RecoveryTemplateUsage, RecoveryCandidatesView, CartFollowUpRow, CartAttemptRow, CartFollowUpGrid,CartRecoverySummary, CartGridRow, CartLogPenaltiesView, CartLogRangePreset, RecoveryCalendarView, RecoveryFollowUpPairs, PersonalDeliveryAgentRow, PersonalDeliveryAgentOverview, PdaAgentDetail, PdaGuarantor, PdaAssignment, PdaMySummary, PdaCodView, PdaWallet, PdaDispatchRow, PdaCandidateView, PdaFeeRule, PdaIncident, PdaReportRow, PdaSettings, PdaApplicationsView, PdaApplicationRow, PdaApplicationLink, PdaBlockedApplicant, PdaReviewView, PdaGuarantorQueueRow, PdaGuarantorDetail, PdaNote, PdaActivityEntry, PdaDocument, PdaDocumentViewRow, PdaActiveAgentsView, PdaDispatchSummary, PdaInventoryOverview, PdaStockLedgerView, PdaCodOverview, PdaAgentRemittance, PdaPaymentsView, PdaCodDiscrepancyView, PdaIncidentsOverview, PdaReportsView, PdaSettingsOverview, SalesLead, SalesCloserOverview, SalesCloserFollowUps, SalesCloserOrders, SalesCloserPerformance, SalesCloserBonus, SalesCloserBonusComponent, SalesCloserLeaderboardRow, DeliveryGoalsView, ProductDeliveryGoal, TargetPeriod, TargetProgressView, TargetSuggestion, BankAccountsView, AgentAccessView, AgentLoginEvent, PortalSendOptions, CostChangeImpact, WeeklyReconciliationView, ReconciliationHistoryWeek, ReservesView, InventoryValueView, StockConditionKey, AccountReconciliationsView, ReconciliationWorkspace, PeriodCloseView, WeeklyOverviewView, UpsellPerformanceLog } from "./lib/api";
 import {
   FOLLOW_UP_OUTCOME_DEFINITIONS,
@@ -13967,6 +13968,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // state alone updates a render too late - and the state greys the button so
   // the rep can see it is working (two orders from one cart, 29 Sept).
   const [cartConverting, setCartConverting] = useState(false);
+  // Convert to order: the state picked when the cart has none (Bright, 8 Dec 2026:
+  // 135 orders were saved with no state from carts the customer left blank).
+  const [convertCartState, setConvertCartState] = useState<{ cartId: string; state: string }>({ cartId: "", state: "" });
   const cartConvertingRef = useRef(false);
   // Live activity is approximate presence, not a customer action log. An
   // eight-second refresh remains responsive without continuously reading the
@@ -47477,7 +47481,13 @@ ${waybillLineItems(w).length > 1
     cartConvertingRef.current = true;
     setCartConverting(true);
     try {
-      await convertSelectedCartOnce(selectedCart);
+      const typed = String(selectedCart.state ?? "").trim();
+      const picked = typed || (convertCartState.cartId === selectedCart.id ? convertCartState.state : "") || (selectedCart.currency === "ZMW" ? "" : canonicalOrderState(null, selectedCart.city) ?? "");
+      if (!picked) {
+        showToast(`Pick the customer's state first: ${selectedCart.id} has no state.`);
+        return;
+      }
+      await convertSelectedCartOnce(typed ? selectedCart : { ...selectedCart, state: picked });
     } finally {
       cartConvertingRef.current = false;
       setCartConverting(false);
@@ -108277,7 +108287,21 @@ ${waybillLineItems(w).length > 1
 	            )}
 
 	            {modal === "convertCart" && selectedCart && (
-	              <div className="px-6 py-5 flex flex-col gap-4"><p>Convert <strong>{selectedCart.id}</strong> into a new order for {selectedCart.customer}?</p><div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2"><button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors" onClick={closeModal}>Cancel</button><button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-medium hover:bg-[#1560a8] transition-colors disabled:cursor-wait disabled:opacity-60" onClick={convertSelectedCart} disabled={cartConverting} aria-busy={cartConverting}>{cartConverting ? "Converting…" : "Convert"}</button></div></div>
+	              <div className="px-6 py-5 flex flex-col gap-4"><p>Convert <strong>{selectedCart.id}</strong> into a new order for {selectedCart.customer}?</p>{!String(selectedCart.state ?? "").trim() && (() => {
+                const options: readonly string[] = selectedCart.currency === "ZMW" ? ZAMBIA_PROVINCES : NIGERIA_STATES;
+                const guess = selectedCart.currency === "ZMW" ? "" : canonicalOrderState(null, selectedCart.city) ?? "";
+                const value = convertCartState.cartId === selectedCart.id ? convertCartState.state : guess;
+                return (
+                  <label className="flex flex-col gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm">
+                    <span className="font-semibold text-amber-900">This cart has no state. Pick the customer's state{selectedCart.city ? ` (city: ${selectedCart.city})` : ""}.</span>
+                    <select value={value} onChange={(event) => setConvertCartState({ cartId: selectedCart.id, state: event.target.value })} className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900">
+                      <option value="">Choose a state…</option>
+                      {options.map((name) => <option key={name} value={name}>{name}</option>)}
+                    </select>
+                    {guess && value === guess && <span className="text-xs text-amber-800">Picked from the city. Change it if it is wrong.</span>}
+                  </label>
+                );
+              })()}<div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2"><button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors" onClick={closeModal}>Cancel</button><button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-medium hover:bg-[#1560a8] transition-colors disabled:cursor-wait disabled:opacity-60" onClick={convertSelectedCart} disabled={cartConverting} aria-busy={cartConverting}>{cartConverting ? "Converting…" : "Convert"}</button></div></div>
 	            )}
 
             {modal === "addProduct" && (() => {
