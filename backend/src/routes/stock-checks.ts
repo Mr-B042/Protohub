@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { BonusError } from "../lib/logistics-bonus.js";
-import { hubHistory, openStockIssues, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCount } from "../lib/stock-check.js";
+import { copiedFlags, decideCopied, hubHistory, openStockIssues, readHubPaste, stockCheckBoard, stockCheckRange, submitHubCount } from "../lib/stock-check.js";
 
 /**
  * Daily Stock Check (Bright, 2 Dec 2026), under Inventory & Logistics
@@ -20,6 +20,20 @@ router.get("/open-issues", requireRole("Owner", "Admin", "Manager"), async (req,
     const message = error instanceof Error ? error.message : (error as any)?.message;
     res.status(500).json({ error: String(message || "Could not load the stock check results.") });
   }
+});
+
+// Counts changed to the system's numbers: Owner, Admin, Manager only. The
+// person pasting is not told until a fine is written (Bright, 8 Dec 2026).
+router.get("/copied", requireRole("Owner", "Admin", "Manager"), async (req, res) => {
+  try { res.json(await copiedFlags(req.user!.orgId)); }
+  catch (error) { fail(res, error, "Could not load the copied counts."); }
+});
+const decideSchema = z.object({ hubId: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), fine: z.boolean(), note: z.string().max(500).default("") });
+router.post("/copied/decide", requireRole("Owner", "Admin", "Manager"), async (req, res) => {
+  const parsed = decideSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Pick the agent and the day, then Fine or Not fake." }); return; }
+  try { res.json(await decideCopied(req.user!.orgId, { name: req.user!.name ?? null }, parsed.data)); }
+  catch (error) { fail(res, error, "Could not save that decision."); }
 });
 
 router.use(requireRole("Owner", "Admin", "Inventory Manager", "Inventory Manager & Logistics Operations"));
