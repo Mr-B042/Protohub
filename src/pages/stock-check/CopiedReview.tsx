@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ClipboardList, Loader2, ShieldAlert, X } from "lucide-react";
 import { stockCheckApi, type ScCopied } from "../../lib/api";
-import { dayLabel, naira, timeAt } from "./dash-ui";
+import { Chips, dayLabel, lagosToday, naira, SearchBox, Select, timeAt } from "./dash-ui";
+import { LONGER_PRESETS, PRESET_LABEL, presetRange, windowContains, type PresetKey } from "../../lib/date-window";
+
+type RangeKey = PresetKey | "all";
+const RANGES: RangeKey[] = ["today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth", ...LONGER_PRESETS, "all"];
+const OUTCOMES = [
+  { value: "waiting", label: "To check" }, { value: "all", label: "All outcomes" },
+  { value: "fined", label: "Fined" }, { value: "notFake", label: "Not fake" }, { value: "practice", label: "Practice days" }
+];
+const SORTS = [
+  { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" },
+  { value: "most", label: "Most items changed" }, { value: "agent", label: "Agent A–Z" }
+];
+const outcomeOf = (f: ScCopied) => (f.decision ? (f.decision.fined ? "fined" : "notFake") : f.practice ? "practice" : "waiting");
 
 /**
  * Counts changed to the system's numbers (Bright, 8 Dec 2026): after a count
@@ -16,7 +29,10 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
   const [data, setData] = useState<{ flags: ScCopied[]; fine: number; from: string } | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(true);
-  const [showDone, setShowDone] = useState(false);
+  const [range, setRange] = useState<RangeKey>("all");
+  const [outcome, setOutcome] = useState("waiting");
+  const [sort, setSort] = useState("newest");
+  const [q, setQ] = useState("");
   const [busy, setBusy] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [viewing, setViewing] = useState<ScCopied | null>(null);
@@ -25,11 +41,29 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
     catch (e: any) { setError(String(e?.message ?? "Could not load the copied counts.")); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  const today = lagosToday();
+  const flags = data?.flags ?? [];
+  // Outcome + search first, so each date chip counts what it would show.
+  const matching = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return flags.filter((f) => {
+      const o = outcomeOf(f);
+      if (outcome === "waiting" ? f.decision != null : outcome !== "all" && o !== outcome) return false;
+      const text = `${f.agentName} ${f.state} ${f.byName} ${f.note ?? ""} ${f.items.map((i) => i.productName).join(" ")}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [flags, outcome, q]);
+  const inRange = (f: ScCopied, key: RangeKey) => key === "all" || windowContains(presetRange(key, today), f.date);
+  const shown = useMemo(() => {
+    const rows = matching.filter((f) => inRange(f, range));
+    const t = (f: ScCopied) => Date.parse(f.laterAt);
+    return rows.sort((a, b) => sort === "oldest" ? t(a) - t(b) : sort === "most" ? b.items.length - a.items.length || t(b) - t(a) : sort === "agent" ? a.agentName.localeCompare(b.agentName) || t(b) - t(a) : t(b) - t(a));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matching, range, sort, today]);
 
   if (error) return <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load the counts to check: {error} <button type="button" onClick={() => load()} className="ml-2 font-bold underline">Try again</button></div>;
   if (!data || data.flags.length === 0) return null;
   const waiting = data.flags.filter((f) => !f.decision);
-  const shown = showDone ? data.flags : waiting;
   const decide = async (f: ScCopied, fine: boolean) => {
     const key = `${f.hubId}|${f.date}`;
     setBusy(key + (fine ? "|fine" : "|ok"));
@@ -56,10 +90,15 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
       {open && (
         <div className="divide-y divide-gray-100 dark:divide-slate-800">
           {said && <p className="m-0 bg-gray-50 px-4 py-2 text-[12.5px] font-semibold text-gray-700 dark:bg-slate-800 dark:text-slate-200">{said}</p>}
-          <div className="flex items-center justify-end px-4 py-2">
-            <label className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-gray-600"><input type="checkbox" className="!min-h-0 h-4 w-4 accent-rose-600" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Show decided too ({data.flags.length - waiting.length})</label>
+          <div className="space-y-2.5 px-4 py-3">
+            <Chips value={range} onChange={setRange} items={RANGES.map((k) => ({ key: k, label: k === "all" ? "All days" : PRESET_LABEL[k], count: matching.filter((f) => inRange(f, k)).length }))} />
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchBox value={q} onChange={setQ} placeholder="Search agent, state, product or note..." />
+              <Select label="Show" value={outcome} onChange={setOutcome} options={OUTCOMES.map((o) => ({ ...o, label: `${o.label} (${o.value === "all" ? flags.length : o.value === "waiting" ? waiting.length : flags.filter((f) => outcomeOf(f) === o.value).length})` }))} />
+              <Select label="Sort" value={sort} onChange={setSort} options={SORTS} />
+            </div>
           </div>
-          {shown.length === 0 && <p className="m-0 px-4 py-6 text-center text-sm text-gray-500">All checked. Nothing waiting.</p>}
+          {shown.length === 0 && <p className="m-0 px-4 py-6 text-center text-sm text-gray-500">{outcome === "waiting" && !q && range === "all" ? "All checked. Nothing waiting." : "Nothing matches these filters."}</p>}
           {shown.map((f) => {
             const key = `${f.hubId}|${f.date}`;
             return (
