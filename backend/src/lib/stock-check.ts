@@ -225,10 +225,10 @@ export async function copiedFlags(orgId: string) {
   const pastes = await allPastes(orgId);
   const groups = new Map<string, CheckRow[]>();
   for (const row of pastes) { const key = `${row.agent_location_id}|${row.check_date}`; const list = groups.get(key) ?? []; list.push(row); groups.set(key, list); }
-  const found: Array<{ hubId: string; date: string; copied: NonNullable<ReturnType<typeof copiedOf>> }> = [];
+  const found: Array<{ hubId: string; date: string; copied: NonNullable<ReturnType<typeof copiedOf>>; list: CheckRow[] }> = [];
   for (const [key, list] of groups) {
     const copied = copiedOf(list);
-    if (copied) { const [hubId, date] = key.split("|"); found.push({ hubId, date, copied }); }
+    if (copied) { const [hubId, date] = key.split("|"); found.push({ hubId, date, copied, list }); }
   }
   if (!found.length) return { flags: [], fine: COPIED_FINE, from: s.from };
   const hubs = new Map((await hubsWithStock(orgId, [...new Set(found.map((f) => f.hubId))])).map((hub) => [hub.id, hub]));
@@ -236,13 +236,15 @@ export async function copiedFlags(orgId: string) {
     .eq("org_id", orgId).eq("kind", "copied_count").limit(5000);
   if (error) throw error;
   const decision = new Map(((decided ?? []) as any[]).map((row) => [`${row.agent_location_id}|${row.check_date}`, row]));
-  const flags = found.map(({ hubId, date, copied }) => {
+  const flags = found.map(({ hubId, date, copied, list }) => {
     const hub = hubs.get(hubId);
     const d = decision.get(`${hubId}|${date}`);
     return {
       hubId, date, agentName: hub?.agentName ?? "Agent", state: hub?.state ?? "", ...copied,
       // Before the start day nothing is charged, so these are shown but cannot be fined.
       practice: date < s.from,
+      // Every paste that day, exactly as she sent it (the pop-up, Bright 8 Dec 2026).
+      pastes: list.map((row) => ({ pastedAt: row.pasted_at, matched: row.matched, raw: row.raw_text, note: row.note, byName: row.user_name, counted: row.counted, system: row.system })),
       decision: d ? { id: String(d.id), fined: d.state === "charged", amount: Number(d.amount), byName: d.decided_by_name ?? "", note: d.decision_note ?? "", at: d.decided_at ?? null } : null
     };
   }).sort((a, b) => b.laterAt.localeCompare(a.laterAt));

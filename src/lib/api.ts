@@ -5722,6 +5722,8 @@ export type ScOpenIssue = { locationId: string; agentId: string; agentName: stri
 /** A re-paste that changed counts to exactly the system's numbers (Owner, Admin, Manager). */
 export type ScCopied = {
   hubId: string; date: string; agentName: string; state: string; firstAt: string; laterAt: string; byName: string; note: string | null; practice: boolean;
+  pastes: Array<{ pastedAt: string; matched: boolean; raw: string; note: string | null; byName: string;
+    counted: Array<{ productId: string; productName: string; quantity: number }>; system: Array<{ productId: string; productName: string; quantity: number }> }>;
   items: Array<{ productId: string; productName: string; first: number; later: number; system: number }>;
   decision: { id: string; fined: boolean; amount: number; byName: string; note: string; at: string | null } | null;
 };

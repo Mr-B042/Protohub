@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, Loader2, ShieldAlert } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronDown, ClipboardList, Loader2, ShieldAlert, X } from "lucide-react";
 import { stockCheckApi, type ScCopied } from "../../lib/api";
 import { dayLabel, naira, timeAt } from "./dash-ui";
 
@@ -18,6 +19,7 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
   const [showDone, setShowDone] = useState(false);
   const [busy, setBusy] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [viewing, setViewing] = useState<ScCopied | null>(null);
   const load = useCallback(async () => {
     try { setData(await stockCheckApi.copied()); setError(""); }
     catch (e: any) { setError(String(e?.message ?? "Could not load the copied counts.")); }
@@ -62,8 +64,9 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
             const key = `${f.hubId}|${f.date}`;
             return (
               <div key={key} className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(0,1fr)_300px]">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-x-2 text-[14px]"><b className="text-gray-900 dark:text-slate-50">{f.agentName}</b><span className="text-gray-500">{f.state} · {dayLabel(f.date, true)}</span>{f.practice && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">Practice day: no fine</span>}</div>
+                <div role="button" tabIndex={0} onClick={() => setViewing(f)} onKeyDown={(e) => { if (e.key === "Enter") setViewing(f); }} title="See exactly what she pasted"
+                  className="min-w-0 cursor-pointer rounded-lg p-1 -m-1 hover:bg-rose-50/60 dark:hover:bg-rose-500/5">
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-[14px]"><b className="text-gray-900 dark:text-slate-50">{f.agentName}</b><span className="text-gray-500">{f.state} · {dayLabel(f.date, true)}</span>{f.practice && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">Practice day: no fine</span>}<span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#1F8FE0]"><ClipboardList className="h-3.5 w-3.5" />See her {f.pastes.length} pastes</span></div>
                   <div className="mt-0.5 text-[12px] text-gray-500">First count {timeAt(Date.parse(f.firstAt))} · changed {timeAt(Date.parse(f.laterAt))}{f.byName ? ` by ${f.byName}` : ""}{f.note ? <> · her note: <i>"{f.note}"</i></> : null}</div>
                   <div className="mt-2 grid max-w-[520px] grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-4 text-[12.5px]">
                     <span className="font-semibold text-gray-500">Product</span><span className="text-right font-semibold text-gray-500">First count</span><span className="text-right font-semibold text-gray-500">Changed to</span><span className="text-right font-semibold text-gray-500">System</span>
@@ -101,6 +104,78 @@ export default function CopiedReview({ onToast: toastOut }: { onToast?: (message
           })}
         </div>
       )}
+      {viewing && <PastesPopup flag={viewing} onClose={() => setViewing(null)} />}
     </div>
+  );
+}
+
+/** Every paste that day for one agent, exactly as she sent it. Esc, × or a click outside closes it. */
+function PastesPopup({ flag, onClose }: { flag: ScCopied; onClose: () => void }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", key);
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", key); document.body.style.overflow = before; };
+  }, [onClose]);
+  const flagged = new Set(flag.items.map((it) => it.productId));
+  const qty = (lines: Array<{ productId: string; quantity: number }>) => { const m = new Map<string, number>(); for (const l of lines ?? []) m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity); return m; };
+  return createPortal(
+    <div className="fixed inset-0 z-[120] flex items-start justify-center overflow-y-auto bg-slate-900/50 p-3 backdrop-blur-[2px] sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" className="my-4 w-full max-w-[880px] overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
+        <div className="sticky top-0 z-[1] flex items-start justify-between gap-3 border-b border-gray-100 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="min-w-0">
+            <h2 className="m-0 text-[17px] font-black text-gray-900 dark:text-slate-50">{flag.agentName}</h2>
+            <p className="m-0 mt-0.5 text-[13px] text-gray-500">{flag.state} · {dayLabel(flag.date, true)} · {flag.pastes.length} paste{flag.pastes.length === 1 ? "" : "s"}, oldest first. Red rows are the items changed to the system's number.</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="!min-h-0 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-900 dark:border-slate-700"><X className="h-4 w-4" /></button>
+        </div>
+        <ol className="m-0 list-none space-y-4 p-5">
+          {flag.pastes.map((p, i) => {
+            const c = qty(p.counted), sys = qty(p.system);
+            const names = new Map<string, string>();
+            for (const l of [...(p.counted ?? []), ...(p.system ?? [])]) names.set(l.productId, l.productName);
+            const ids = [...names.keys()].sort((a, b) => (names.get(a) ?? "").localeCompare(names.get(b) ?? ""));
+            return (
+              <li key={i} className="overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 px-4 py-2.5 dark:bg-slate-800/60">
+                  <span className="text-[13.5px] font-bold text-gray-900 dark:text-slate-100">Paste {i + 1} · {timeAt(Date.parse(p.pastedAt))}{p.byName ? ` · ${p.byName}` : ""}</span>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${p.matched ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>{p.matched ? "Matched the system" : `${ids.filter((id) => (c.get(id) ?? 0) !== (sys.get(id) ?? 0)).length} off`}</span>
+                </div>
+                {p.note && <p className="m-0 border-b border-gray-100 px-4 py-2 text-[13px] text-gray-700 dark:border-slate-800 dark:text-slate-300">Her note: <i>"{p.note}"</i></p>}
+                <div className="grid gap-0 md:grid-cols-2">
+                  <div className="border-b border-gray-100 p-4 md:border-b-0 md:border-r dark:border-slate-800">
+                    <div className="mb-1.5 text-[11.5px] font-bold uppercase tracking-wide text-gray-400">What she pasted</div>
+                    <pre className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 font-mono text-[12.5px] leading-5 text-gray-800 dark:bg-slate-800 dark:text-slate-200">{p.raw || "(empty)"}</pre>
+                  </div>
+                  <div className="p-4">
+                    <div className="mb-1.5 text-[11.5px] font-bold uppercase tracking-wide text-gray-400">Read as · against the system then</div>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 text-[12.5px]">
+                      <span className="font-semibold text-gray-500">Product</span><span className="text-right font-semibold text-gray-500">Her count</span><span className="text-right font-semibold text-gray-500">System</span>
+                      {ids.map((id) => {
+                        const off = (c.get(id) ?? 0) !== (sys.get(id) ?? 0);
+                        const hot = flagged.has(id);
+                        const tone = hot ? "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200" : off ? "text-amber-700" : "text-gray-800 dark:text-slate-200";
+                        return (
+                          <span key={id} className="contents">
+                            <span className={`truncate border-t border-gray-100 px-1 py-1 dark:border-slate-800 ${tone}`}>{names.get(id)}</span>
+                            <span className={`border-t border-gray-100 px-1 py-1 text-right font-bold tabular-nums dark:border-slate-800 ${tone}`}>{c.get(id) ?? 0}</span>
+                            <span className={`border-t border-gray-100 px-1 py-1 text-right tabular-nums dark:border-slate-800 ${tone}`}>{sys.get(id) ?? 0}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="flex justify-end border-t border-gray-100 px-5 py-3 dark:border-slate-800">
+          <button type="button" onClick={onClose} className="!min-h-0 rounded-xl bg-gray-900 px-4 py-2 text-sm font-bold text-white hover:bg-gray-700">Close</button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
