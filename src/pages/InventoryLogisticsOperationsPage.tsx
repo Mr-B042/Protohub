@@ -208,6 +208,8 @@ type Props = {
   canSeeCustomers?: boolean;
   onEditAgent?: (agentId: string) => void;
   onViewAgentHistory?: (agentId: string) => void;
+  /** Owner, Admin, Manager: Daily Stock Check items off, on each agent. */
+  showStockIssues?: boolean;
 };
 
 const number = (value: number) => Math.max(0, Math.round(value)).toLocaleString("en-NG");
@@ -266,6 +268,7 @@ export function InventoryLogisticsOperationsPage({
   onOpenAgent,
   onEditAgent,
   onViewAgentHistory,
+  showStockIssues = false,
   onCreateTransfer,
   onOpenOrders,
   canSeeMoney = true,
@@ -432,6 +435,7 @@ export function InventoryLogisticsOperationsPage({
         onOpenAgent={onOpenAgent}
         onEditAgent={onEditAgent}
         onViewAgentHistory={onViewAgentHistory}
+        showStockIssues={showStockIssues}
       />
     );
   }

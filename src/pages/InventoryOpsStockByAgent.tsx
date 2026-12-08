@@ -1,5 +1,6 @@
 // Stock by Agent - what each agent hub is holding and its operational coverage.
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { stockCheckApi, type ScOpenIssue } from "../lib/api";
 import { AlertTriangle, ArrowLeftRight, Boxes, CalendarDays, ClipboardCheck, Download, History, MessageCircle, PackageSearch, Search, Truck, UserCog, UserRound } from "lucide-react";
 import type { InventoryOperationsAction, OpsDiscrepancy, OpsOrder, OpsProduct, OpsStateHub, OpsWaybill } from "./InventoryLogisticsOperationsPage";
 import type { PendingDeductionLine } from "./product-availability-model";
@@ -23,6 +24,8 @@ type Props = {
   onOpenAgent?: (agentId: string) => void;
   onEditAgent?: (agentId: string) => void;
   onViewAgentHistory?: (agentId: string) => void;
+  /** Owner, Admin, Manager: items the Daily Stock Check found off, on each agent. */
+  showStockIssues?: boolean;
 };
 
 type AgentRow = {
@@ -53,8 +56,21 @@ type AgentRow = {
 
 export default function InventoryOpsStockByAgent({
   products, stateHubs, orders, waybills, pendingLines = NO_PENDING, discrepancies, lookbackDays, criticalDays, watchDays,
-  canManage, onAction, onOpenAgent, onEditAgent, onViewAgentHistory
+  canManage, onAction, onOpenAgent, onEditAgent, onViewAgentHistory, showStockIssues = false
 }: Props) {
+  // Daily Stock Check: items still off per hub (Bright, 8 Dec 2026). Stays until
+  // the system stock is corrected - the server compares the last count with stock now.
+  const [issues, setIssues] = useState<Map<string, ScOpenIssue>>(new Map());
+  const [issuesError, setIssuesError] = useState("");
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  useEffect(() => {
+    if (!showStockIssues) return;
+    let cancelled = false;
+    stockCheckApi.openIssues()
+      .then((r) => { if (!cancelled) { setIssues(new Map(r.issues.map((i) => [i.locationId, i]))); setIssuesError(""); } })
+      .catch((e: any) => { if (!cancelled) setIssuesError(e?.message ?? "Could not load the stock check results."); });
+    return () => { cancelled = true; };
+  }, [showStockIssues, stateHubs]);
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -178,9 +194,13 @@ export default function InventoryOpsStockByAgent({
     if (stateFilter !== "all" && row.state !== stateFilter) return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
     if (lowOnly && row.status !== "Critical" && row.status !== "Restock Soon") return false;
+    if (issuesOnly && !issues.has(row.locationId)) return false;
     return true;
   });
   const selected = rows.find((row) => row.key === selectedKey) ?? null;
+  const selectedIssue = selected ? issues.get(selected.locationId) ?? null : null;
+  const issueRows = rows.filter((row) => issues.has(row.locationId));
+  const whenChecked = (iso: string) => new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
 
   const displayDate = (value: string) => {
     const date = value ? new Date(value) : null;
@@ -238,6 +258,25 @@ export default function InventoryOpsStockByAgent({
         {card("Discrepancies", num(openDiscrepancies), "Agents with issues", AlertTriangle, "bg-rose-50 text-rose-600")}
       </section>
 
+      {showStockIssues && issuesError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load the Daily Stock Check results: {issuesError}. Reload the page to try again.</div>
+      )}
+      {showStockIssues && issueRows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div className="min-w-0 text-sm">
+              <b className="text-rose-800">Stock check: {issueRows.length} agent{issueRows.length === 1 ? "" : "s"} with items off</b>
+              <span className="block text-rose-700">The last count does not match the system. Click an agent to see each item. It stays here until the stock is corrected.</span>
+            </div>
+          </div>
+          <button type="button" onClick={() => setIssuesOnly((v) => !v)}
+            className={`!min-h-0 rounded-lg px-3 py-2 text-sm font-bold ${issuesOnly ? "bg-rose-600 text-white" : "border border-rose-300 bg-white text-rose-700 hover:bg-rose-100"}`}>
+            {issuesOnly ? "Show all agents" : "Show only these"}
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
           <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3">
@@ -285,6 +324,11 @@ export default function InventoryOpsStockByAgent({
                     <td className="px-4 py-3">
                       <span className="block font-bold text-gray-900">{row.name}</span>
                       <span className="block text-[11px] text-gray-400">{row.phone || "No phone on file"}</span>
+                      {issues.has(row.locationId) && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                          <AlertTriangle className="h-3 w-3" />{issues.get(row.locationId)!.items.length} item{issues.get(row.locationId)!.items.length === 1 ? "" : "s"} off in stock check
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       <span className="block text-gray-700">{row.state}</span>
@@ -312,6 +356,24 @@ export default function InventoryOpsStockByAgent({
         <aside className="h-fit space-y-4">
           {selected ? (
             <>
+              {selectedIssue && (
+                <section className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                  <h2 className="m-0 flex items-center gap-1.5 text-sm font-bold text-rose-800"><AlertTriangle className="h-4 w-4" />Stock check: {selectedIssue.items.length} item{selectedIssue.items.length === 1 ? "" : "s"} off</h2>
+                  <p className="m-0 mt-1 text-xs text-rose-700">Counted {whenChecked(selectedIssue.checkedAt)}{selectedIssue.checkedBy ? ` by ${selectedIssue.checkedBy}` : ""}.</p>
+                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 text-xs">
+                    <span className="py-1 font-semibold text-rose-700">Product</span><span className="py-1 text-right font-semibold text-rose-700">Counted</span><span className="py-1 text-right font-semibold text-rose-700">System</span><span className="py-1 text-right font-semibold text-rose-700">Diff</span>
+                    {selectedIssue.items.map((item) => (
+                      <Fragment key={item.productId}>
+                        <span className="border-t border-rose-100 py-1.5 font-semibold text-gray-900">{item.productName}</span>
+                        <span className="border-t border-rose-100 py-1.5 text-right tabular-nums text-gray-900">{num(item.counted)}</span>
+                        <span className="border-t border-rose-100 py-1.5 text-right tabular-nums text-gray-900">{num(item.system)}</span>
+                        <span className="border-t border-rose-100 py-1.5 text-right font-bold tabular-nums text-rose-700">{item.counted - item.system > 0 ? "+" : "−"}{num(Math.abs(item.counted - item.system))}</span>
+                      </Fragment>
+                    ))}
+                  </div>
+                  <p className="m-0 mt-2 text-[11px] text-rose-700">Stays here until the system stock is corrected. Only Owner, Admin and Manager see this.</p>
+                </section>
+              )}
               <section className="rounded-xl border border-gray-200 bg-white p-4">
                 <h2 className="m-0 text-sm font-bold text-gray-900">Agent Summary</h2>
                 <dl className="mt-3 space-y-2 text-sm">

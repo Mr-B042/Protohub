@@ -101105,6 +101105,7 @@ ${waybillLineItems(w).length > 1
               onOpenOrders={(search) => { setOrderSearch(search); setActivePage("Orders"); }}
               onEditAgent={openAdminAgentEditRoute}
               onViewAgentHistory={(agentId) => openInventoryHistoryWithFilters({ agentId })}
+              showStockIssues={currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager"}
               onAction={handleInventoryOperationsAction}
             />
           ) : activePage === "Sales Closer Workspace" ? (() => {
