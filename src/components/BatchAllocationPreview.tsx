@@ -21,6 +21,10 @@ export type AllocationRow = {
     stockReconciliationStatus?: string;
     /** Delivery fee the agent charged (orders.logistics_cost). */
     logisticsCost?: number | null;
+    /** What the customer paid for the order. */
+    amount?: number;
+    /** Cash already recorded on this order before today. */
+    amountRemitted?: number | null;
   };
   orderDate: string;
   outstanding: number;
@@ -45,9 +49,10 @@ type AddedKey = "added" | "notAdded" | "partial" | "problem" | "notNeeded" | "na
 const PAGE = 5;
 
 const isDelivered = (status: string | undefined) => status === "Delivered";
-export function addedOf(row: AllocationRow): AddedKey {
-  if (!isDelivered(row.order.status)) return "na";
-  switch (row.order.stockReconciliationStatus) {
+export function addedOf(row: AllocationRow): AddedKey { return addedKeyFor(row.order); }
+export function addedKeyFor(order: { status?: string; stockReconciliationStatus?: string }): AddedKey {
+  if (!isDelivered(order.status)) return "na";
+  switch (order.stockReconciliationStatus) {
     case "reconciled": return "added";
     case "pending": return "notAdded";
     case "partial": return "partial";
@@ -57,14 +62,14 @@ export function addedOf(row: AllocationRow): AddedKey {
 }
 const ADDED_LABEL: Record<AddedKey, string> = { added: "Added", notAdded: "Not Added", partial: "Part added", problem: "Problem", notNeeded: "Before the check", na: "-" };
 
-function AddedPill({ k }: { k: AddedKey }) {
+export function AddedPill({ k }: { k: AddedKey }) {
   if (k === "na") return <span className="text-gray-400">—</span>;
   const tone = k === "added" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : k === "partial" ? "border-amber-200 bg-amber-50 text-amber-700" : k === "problem" ? "border-rose-200 bg-rose-50 text-rose-700" : "border-gray-200 bg-white text-gray-600";
   const Icon = k === "added" ? CheckCircle2 : k === "problem" ? AlertTriangle : Circle;
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 ${tone}`}><Icon className="h-3.5 w-3.5" />{ADDED_LABEL[k]}</span>;
 }
 
-function StatusPill({ status: raw }: { status?: string }) {
+export function StatusPill({ status: raw }: { status?: string }) {
   const status = raw || "Unknown";
   const transit = status === "Dispatched" || status === "In Process" || status === "Confirmed";
   const tone = isDelivered(status) ? "bg-emerald-50 text-emerald-700" : transit ? "bg-amber-50 text-amber-700" : status === "Failed" || status === "Cancelled" ? "bg-rose-50 text-rose-700" : "bg-gray-100 text-gray-600";
@@ -72,13 +77,13 @@ function StatusPill({ status: raw }: { status?: string }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] font-semibold dark:bg-slate-800 dark:text-slate-200 ${tone}`}><Icon className="h-3.5 w-3.5" />{transit ? "In Transit" : status}</span>;
 }
 
-function RepChip({ name }: { name: string }) {
+export function RepChip({ name }: { name: string }) {
   const palette = ["bg-violet-100 text-violet-700", "bg-sky-100 text-sky-700", "bg-emerald-100 text-emerald-700", "bg-amber-100 text-amber-700", "bg-rose-100 text-rose-700"];
   const tone = palette[[...name].reduce((s, c) => s + c.charCodeAt(0), 0) % palette.length];
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${tone}`}>{(name.trim()[0] ?? "?").toUpperCase()}</span>
-      <span className="truncate text-gray-800 dark:text-slate-200">{name}</span>
+      <span className="truncate text-[13.5px] text-gray-800 dark:text-slate-200">{name}</span>
     </span>
   );
 }
@@ -108,6 +113,21 @@ function Pick({ icon: Icon, value, onChange, options }: { icon: typeof Layers; v
       <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-gray-400" />
     </label>
   );
+}
+
+/** "Delivery fee ₦3,500" under the Added badge, or an amber warning when a delivered order has none. */
+export function DeliveryFeeLine({ status, fee, money }: { status?: string; fee?: number | null; money: (v: number) => string }) {
+  if (!isDelivered(status)) return null;
+  return Number(fee) > 0
+    ? <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-slate-400">Delivery fee <b className="text-gray-800 dark:text-slate-200">{money(Number(fee))}</b></span>
+    : <span className="mt-1 block whitespace-nowrap text-[12px] font-semibold text-amber-600">No delivery fee yet</span>;
+}
+
+/** Amount paid − delivery fee = what the agent must send us for this order. */
+export const toRemitOf = (order: { amount?: number; logisticsCost?: number | null }) => Math.max(0, Number(order.amount ?? 0) - Number(order.logisticsCost ?? 0));
+
+function Head({ label, tip, right }: { label: string; tip: string; right?: boolean }) {
+  return <th className={`px-3 py-3 text-[12.5px] font-semibold text-gray-600 dark:text-slate-300 ${right ? "text-right" : "text-left"}`}><span className="inline-flex items-center gap-1 whitespace-nowrap" title={tip}>{label}<Info className="h-3.5 w-3.5 text-gray-400" /></span></th>;
 }
 
 export default function BatchAllocationPreview({ rows, repName, money, totalToApply, stepBadge, onOpenOrder, footer }: Props) {
@@ -169,8 +189,8 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
   const TABS: Array<{ key: Tab; label: string; icon: typeof List }> = [
     { key: "orders", label: "Order Allocation", icon: List }, { key: "reps", label: "By Sales Rep", icon: User }, { key: "summary", label: "Summary", icon: BarChart3 }
   ];
-  const th = "px-3 py-3 text-left text-[12.5px] font-semibold text-gray-600 dark:text-slate-300";
-  const td = "px-3 py-3 align-middle";
+  const th = "whitespace-nowrap px-3 py-3 text-left text-[12.5px] font-semibold text-gray-600 dark:text-slate-300";
+  const td = "px-2.5 py-3 align-middle";
 
   return (
     <section className="space-y-4">
@@ -209,7 +229,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
         <Kpi icon={Layers} label="Total Orders" value={rows.length} />
         <Kpi icon={CheckCircle2} label="Delivered (Added)" value={addedCount} tone="green" />
         <Kpi icon={Clock3} label="Pending to Add" value={rows.length - addedCount} tone="amber" />
-        <Kpi icon={Coins} label="Total to be Applied" value={money(totalToApply)} />
+        <Kpi icon={Coins} label="Cash You Entered" value={money(totalToApply)} />
       </div>
 
       {open && tab === "orders" && (
@@ -234,56 +254,73 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
             ]} />
           </div>
 
+          <p className="m-0 text-[12.5px] leading-5 text-gray-500 dark:text-slate-400">
+            <b className="text-gray-700 dark:text-slate-200">How to read it:</b> Amount Paid − Delivery Fee = <b className="text-gray-700 dark:text-slate-200">To Remit</b>.{" "}
+            <b className="text-gray-700 dark:text-slate-200">From This Cash</b> is the part of the cash you typed that goes to each order (oldest first).{" "}
+            <b className="text-gray-700 dark:text-slate-200">Still Owed</b> is what is left after you save.
+          </p>
+
           {tickedRows.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-[13px] text-violet-900 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-100">
               <b>{tickedRows.length} ticked</b>
-              <span>Outstanding {money(sum(tickedRows, (r) => r.outstanding))}</span>
-              <span>Applied now {money(sum(tickedRows, (r) => r.applied))}</span>
-              <span>After save {money(sum(tickedRows, (r) => Math.max(0, r.after)))}</span>
+              <span>To remit {money(sum(tickedRows, (r) => r.outstanding))}</span>
+              <span>From this cash {money(sum(tickedRows, (r) => r.applied))}</span>
+              <span>Still owed {money(sum(tickedRows, (r) => Math.max(0, r.after)))}</span>
               <button type="button" onClick={() => setTicked(new Set())} className="!min-h-0 ml-auto font-semibold underline">Clear</button>
             </div>
           )}
 
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] border-collapse text-[13.5px]">
+              <table className="w-full min-w-[1040px] border-collapse text-[13.5px]">
                 <thead className="bg-slate-50 dark:bg-slate-800/60">
                   <tr>
                     <th className="w-10 px-3 py-3">
                       <input type="checkbox" aria-label="Tick all on this page" checked={allShownTicked} className="!min-h-0 h-4 w-4 accent-[#5B3FD9]"
                         onChange={() => setTicked((cur) => { const next = new Set(cur); for (const r of shown) { if (allShownTicked) next.delete(r.order.id); else next.add(r.order.id); } return next; })} />
                     </th>
-                    <th className={th}>Order #</th><th className={th}>Customer</th><th className={th}>Sales Rep</th><th className={th}>Order Date</th>
+                    <th className={th}>Order #</th><th className={th}>Customer</th><th className={th}>Sales Rep</th>
                     <th className={th}>Delivery Status</th>
-                    <th className={th}><span className="inline-flex items-center gap-1" title="Added = Logistics has closed this delivery in stock (Delivered stock reconciled). Not Added = still waiting for Logistics. Below it: the delivery fee recorded on the order.">Delivered Added?<Info className="h-3.5 w-3.5 text-gray-400" /></span></th>
-                    <th className={th}>Outstanding</th><th className={th}>Applied Now</th><th className={th}>After Save</th><th className="w-12" />
+                    <Head label="Delivered Added?" tip="Added = Logistics has closed this delivery in stock (Delivered stock reconciled). Not Added = still waiting for Logistics." />
+                    <Head right label="Amount Paid" tip="What the customer paid for this order." />
+                    <Head right label="Delivery Fee" tip="What the agent charged to deliver it. The agent keeps this." />
+                    <Head right label="To Remit" tip="Amount Paid minus Delivery Fee: what the agent must send us for this order." />
+                    <Head right label="From This Cash" tip="How much of the cash you typed above goes to this order. Cash is shared out oldest delivered first." />
+                    <Head right label="Still Owed" tip="What the agent will still owe on this order after you save." />
+                    <th className="w-12" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
-                  {shown.length === 0 && <tr><td colSpan={11} className="px-3 py-8 text-center text-gray-500">No orders match these filters.</td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={12} className="px-3 py-8 text-center text-gray-500">No orders match these filters.</td></tr>}
                   {shown.map((r) => (
                     <tr key={r.order.id} className={`transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${ticked.has(r.order.id) ? "bg-violet-50/50 dark:bg-violet-500/5" : ""}`}>
                       <td className={td}>
                         <input type="checkbox" aria-label={`Tick order ${r.order.id}`} checked={ticked.has(r.order.id)} className="!min-h-0 h-4 w-4 accent-[#5B3FD9]"
                           onChange={() => setTicked((cur) => { const next = new Set(cur); if (next.has(r.order.id)) next.delete(r.order.id); else next.add(r.order.id); return next; })} />
                       </td>
-                      <td className={`${td} font-bold text-[#5B3FD9]`}>#{r.order.id}</td>
-                      <td className={`${td} max-w-[220px] truncate text-gray-900 dark:text-slate-100`}>{r.order.customer}</td>
+                      <td className={`${td} whitespace-nowrap`}><span className="block font-bold text-[#5B3FD9]">#{r.order.id}</span><span className="block text-[11.5px] text-gray-500">{r.orderDate || "-"}</span></td>
+                      <td className={`${td} max-w-[160px] truncate text-gray-900 dark:text-slate-100`}>{r.order.customer}</td>
                       <td className={`${td} max-w-[160px]`}><RepChip name={nameOf(r)} /></td>
-                      <td className={`${td} whitespace-nowrap text-gray-600 dark:text-slate-300`}>{r.orderDate || "-"}</td>
                       <td className={td}><StatusPill status={r.order.status} /></td>
                       <td className={td}>
                         <AddedPill k={addedOf(r)} />
-                        {isDelivered(r.order.status) && (Number(r.order.logisticsCost) > 0
-                          ? <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-slate-400">Delivery fee <b className="text-gray-800 dark:text-slate-200">{money(Number(r.order.logisticsCost))}</b></span>
-                          : <span className="mt-1 block whitespace-nowrap text-[12px] font-semibold text-amber-600">No delivery fee yet</span>)}
                       </td>
-                      <td className={`${td} whitespace-nowrap font-bold text-orange-600`}>{money(r.outstanding)}</td>
-                      <td className={`${td} whitespace-nowrap font-bold text-emerald-700`}>
-                        {money(r.applied)}
-                        {r.excessApplied > 0 && <span className="block text-[11px] font-semibold">incl. {money(r.excessApplied)} excess</span>}
+                      <td className={`${td} whitespace-nowrap text-right font-semibold text-gray-900 dark:text-slate-100`}>{money(Number(r.order.amount ?? 0))}</td>
+                      <td className={`${td} whitespace-nowrap text-right`}>
+                        {Number(r.order.logisticsCost) > 0 ? <span className="font-semibold text-gray-700 dark:text-slate-200">− {money(Number(r.order.logisticsCost))}</span>
+                          : isDelivered(r.order.status) ? <span className="text-[12px] font-semibold text-amber-600">Not recorded</span> : <span className="text-gray-400">—</span>}
                       </td>
-                      <td className={`${td} whitespace-nowrap font-bold ${r.after > 0 ? "text-orange-600" : r.after < 0 ? "text-emerald-700" : "text-gray-500"}`}>{r.after < 0 ? `Excess ${money(Math.abs(r.after))}` : money(r.after)}</td>
+                      <td className={`${td} whitespace-nowrap text-right`}>
+                        <span className="font-bold text-gray-900 dark:text-slate-50">{money(toRemitOf(r.order))}</span>
+                        {Number(r.order.amountRemitted) > 0 && <span className="block text-[11.5px] text-gray-500">{money(Number(r.order.amountRemitted))} received before</span>}
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-right font-bold ${r.applied > 0 ? "text-emerald-700" : "text-gray-400"}`}>
+                        {r.applied > 0 ? money(r.applied) : "—"}
+                        {r.excessApplied > 0 && <span className="block text-[11px] font-semibold">incl. {money(r.excessApplied)} extra</span>}
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-right font-bold ${r.after > 0 ? "text-orange-600" : "text-emerald-700"}`}>
+                        {r.after < 0 ? `${money(Math.abs(r.after))} extra` : r.after === 0 ? <span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" />Paid</span> : money(r.after)}
+                      </td>
                       <td className={td}>
                         {onOpenOrder && (
                           <button type="button" onClick={() => onOpenOrder(r.order.id)} title="Record or fix cash for this order on its own" aria-label={`Open order ${r.order.id}`}
@@ -319,7 +356,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] border-collapse text-[13.5px]">
               <thead className="bg-slate-50 dark:bg-slate-800/60">
-                <tr><th className={th}>Sales Rep</th><th className={th}>Orders</th><th className={th}>Delivered (Added)</th><th className={th}>Pending to Add</th><th className={th}>Outstanding</th><th className={th}>Applied Now</th><th className={th}>After Save</th></tr>
+                <tr><th className={th}>Sales Rep</th><th className={th}>Orders</th><th className={th}>Delivered (Added)</th><th className={th}>Pending to Add</th><th className={th}>Delivery Fees</th><th className={th}>To Remit</th><th className={th}>From This Cash</th><th className={th}>Still Owed</th></tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
                 {byRep.map((g) => {
@@ -330,7 +367,8 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
                       <td className={`${td} font-semibold`}>{g.rows.length}</td>
                       <td className={`${td} font-semibold text-emerald-700`}>{added}</td>
                       <td className={`${td} font-semibold text-orange-600`}>{g.rows.length - added}</td>
-                      <td className={`${td} font-bold text-orange-600`}>{money(sum(g.rows, (r) => r.outstanding))}</td>
+                      <td className={`${td} font-semibold text-gray-700 dark:text-slate-200`}>{money(sum(g.rows, (r) => Number(r.order.logisticsCost ?? 0)))}</td>
+                      <td className={`${td} font-bold text-gray-900 dark:text-slate-50`}>{money(sum(g.rows, (r) => r.outstanding))}</td>
                       <td className={`${td} font-bold text-emerald-700`}>{money(sum(g.rows, (r) => r.applied))}</td>
                       <td className={`${td} font-bold text-gray-700 dark:text-slate-200`}>{money(sum(g.rows, (r) => Math.max(0, r.after)))}</td>
                     </tr>
@@ -358,7 +396,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
               <div className="mb-2 flex items-baseline justify-between text-[13px]"><b className="text-gray-900 dark:text-slate-50">Cash against this batch</b><span className="text-gray-500">{pct}% covered</span></div>
               <div className="h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[["Outstanding", money(outstanding), "text-orange-600"], ["Applied now", money(applied), "text-emerald-700"], ["Still owed after save", money(owes), "text-gray-900 dark:text-slate-50"], ["Excess", money(excess), "text-emerald-700"]].map(([l, v, c]) => (
+                {[["To remit", money(outstanding), "text-gray-900 dark:text-slate-50"], ["From this cash", money(applied), "text-emerald-700"], ["Still owed after save", money(owes), "text-orange-600"], ["Extra cash", money(excess), "text-emerald-700"]].map(([l, v, c]) => (
                   <div key={l}><div className="text-[12px] text-gray-500">{l}</div><div className={`text-[16px] font-black ${c}`}>{v}</div></div>
                 ))}
               </div>

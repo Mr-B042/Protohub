@@ -238,7 +238,7 @@ import ChargeRiskBanner from "./components/ChargeRiskBanner";
 import CartLogOwedBanner from "./components/CartLogOwedBanner";
 import OrderHistoryModal from "./components/OrderHistoryModal";
 import DateWindowNav from "./components/DateWindowNav";
-import BatchAllocationPreview from "./components/BatchAllocationPreview";
+import BatchAllocationPreview, { AddedPill, RepChip, StatusPill, addedKeyFor } from "./components/BatchAllocationPreview";
 import { CartIntegrityPanel } from "./pages/cart-integrity/CartIntegrityPanel";
 import { MyInterestedPanel } from "./pages/cart-integrity/MyInterestedPanel";
 import type { UpsellPerfOrder } from "./pages/UpsellPerformancePage";
@@ -113436,32 +113436,58 @@ ${waybillLineItems(w).length > 1
                             {remittanceSinglePickOrders.length === 0 ? "This partner has nothing outstanding." : "No order here matches that search."}
                           </p>
                         ) : (
-                          <div className="max-h-80 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-slate-800 dark:border-slate-700/80">
+                          <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700/80">
+                            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_auto] gap-3 bg-slate-50 px-4 py-2.5 text-[12px] font-semibold text-gray-600 dark:bg-slate-800/60 dark:text-slate-300 lg:grid">
+                              <span>Order</span><span>Sales Rep</span><span>Delivery Status</span>
+                              <span title="Added = Logistics has closed this delivery in stock.">Delivered Added?</span>
+                              <span className="text-right" title="What the customer paid for this order.">Amount Paid</span>
+                              <span className="text-right" title="What the agent charged to deliver it. The agent keeps this.">Delivery Fee</span>
+                              <span className="text-right" title="Amount Paid minus Delivery Fee, minus any cash already received: what the agent still has to send us.">To Remit</span>
+                              <span className="w-[104px]" />
+                            </div>
+                            <div className="max-h-[26rem] divide-y divide-gray-100 overflow-y-auto dark:divide-slate-800">
                             {matches.map((order) => (
-                              <div key={order.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                                <div className="min-w-[150px] flex-1">
-                                  <div className="text-[13px] font-bold text-gray-900 dark:text-slate-100">{order.customer}</div>
-                                  <div className="text-[11px] text-gray-400">
-                                    {order.id} · {order.deliveredDate ?? orderCreatedKey(order) ?? "no delivered date"}
+                              <div key={order.id} className="grid grid-cols-2 items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_auto]">
+                                <div className="col-span-2 min-w-0 lg:col-span-1">
+                                  <div className="truncate text-[13.5px] font-bold text-gray-900 dark:text-slate-100">{order.customer}</div>
+                                  <div className="text-[12px] text-gray-500 dark:text-slate-400">
+                                    <span className="font-semibold text-[#5B3FD9]">#{order.id}</span> · {order.deliveredDate ?? orderCreatedKey(order) ?? "no delivered date"}
                                   </div>
                                   {order.remittanceEditOpen && (
                                     <span className="mt-1 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">Open for correction · {formatProductMoney(orderAmountRemitted(order), order.currency)} recorded</span>
                                   )}
                                 </div>
-                                <div className="text-right">
-                                  <span className="block text-[10px] uppercase tracking-wider text-gray-400">Outstanding</span>
-                                  <span className="block text-sm font-bold text-amber-700 dark:text-amber-300">
+                                <div className="min-w-0"><RepChip name={order.assignedRepId ? users.find((user) => user.id === order.assignedRepId)?.name ?? "Former staff" : "Unassigned"} /></div>
+                                <div><StatusPill status={order.status} /></div>
+                                <div>
+                                  <AddedPill k={addedKeyFor(order)} />
+                                </div>
+                                <div className="text-left lg:text-right">
+                                  <span className="block text-[10px] uppercase tracking-wider text-gray-400 lg:hidden">Amount paid</span>
+                                  <span className="block text-[13.5px] font-semibold text-gray-900 dark:text-slate-100">{formatProductMoney(order.amount, order.currency)}</span>
+                                </div>
+                                <div className="text-left lg:text-right">
+                                  <span className="block text-[10px] uppercase tracking-wider text-gray-400 lg:hidden">Delivery fee</span>
+                                  {orderLogisticsCost(order) > 0
+                                    ? <span className="block text-[13.5px] font-semibold text-gray-700 dark:text-slate-200">− {formatProductMoney(orderLogisticsCost(order), order.currency)}</span>
+                                    : <span className="block text-[12px] font-semibold text-amber-600">{order.status === "Delivered" ? "Not recorded" : "—"}</span>}
+                                </div>
+                                <div className="text-left lg:text-right">
+                                  <span className="block text-[10px] uppercase tracking-wider text-gray-400 lg:hidden">To remit</span>
+                                  <span className="block text-[14px] font-bold text-orange-600 dark:text-amber-300">
                                     {formatProductMoney(orderRemittanceOutstanding(order), order.currency)}
                                   </span>
+                                  {orderAmountRemitted(order) > 0 && <span className="block text-[11.5px] text-gray-500">{formatProductMoney(orderAmountRemitted(order), order.currency)} received before</span>}
                                 </div>
                                 <button
-                                  className="!min-h-0 shrink-0 rounded-md bg-[#1F8FE0] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1560a8]"
+                                  className="!min-h-0 w-full shrink-0 rounded-lg bg-[#1F8FE0] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1560a8] lg:w-[104px]"
                                   onClick={() => selectRemittanceOrderInline(order)}
                                 >
                                   {order.remittanceEditOpen && orderRemittanceOutstanding(order) <= 0 ? "Correct" : "Record cash"}
                                 </button>
                               </div>
                             ))}
+                            </div>
                           </div>
                         )}
                         <p className="m-0 text-[11px] text-gray-400 dark:text-slate-500">
