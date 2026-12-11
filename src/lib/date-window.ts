@@ -32,6 +32,46 @@ export function shiftWindow(window: DateWindow, days: number): DateWindow {
   return { start: shiftDay(window.start, days), end: shiftDay(window.end, days) };
 }
 
+/** Whole calendar months covered exactly (1st to last day), or 0 if the window is not that. */
+function wholeMonths(window: DateWindow): number {
+  if (!valid(window.start) || !valid(window.end) || window.start.slice(8) !== "01") return 0;
+  const end = parse(window.end);
+  const lastOfMonth = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+  if (end.getUTCDate() !== lastOfMonth) return 0;
+  const start = parse(window.start);
+  return (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + end.getUTCMonth() - start.getUTCMonth() + 1;
+}
+
+function addMonthsKey(dateKey: string, months: number): string {
+  const date = parse(dateKey);
+  return key(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1)));
+}
+
+/**
+ * What the arrows do (Bright, 11 Dec 2026): move by the window itself, not one
+ * day. Last Week → This Week, This Month → Last Month, a day → the next day.
+ * Whole months step by whole months (Nov 1–30 → Dec 1–31), so a month never
+ * turns into "Custom 30 Days".
+ */
+export function stepWindow(window: DateWindow, direction: 1 | -1): DateWindow {
+  const months = wholeMonths(window);
+  if (months > 0) {
+    const start = addMonthsKey(window.start, direction * months);
+    const end = shiftDay(addMonthsKey(start, months), -1);
+    return { start, end };
+  }
+  return shiftWindow(window, direction * Math.max(1, windowSize(window)));
+}
+
+/** "day", "week", "month", "3 months", "year" or "14 days": what one arrow press moves. */
+export function stepLabel(window: DateWindow): string {
+  const months = wholeMonths(window);
+  if (months === 12) return "year";
+  if (months > 0) return months === 1 ? "month" : `${months} months`;
+  const size = Math.max(1, windowSize(window));
+  return size === 1 ? "day" : size === 7 ? "week" : `${size} days`;
+}
+
 /**
  * Change the width, keeping the END fixed.
  *
