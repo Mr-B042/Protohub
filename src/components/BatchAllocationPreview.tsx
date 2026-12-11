@@ -19,6 +19,8 @@ export type AllocationRow = {
     assignedRepId?: string | null;
     currency?: string;
     stockReconciliationStatus?: string;
+    /** Delivery fee the agent charged (orders.logistics_cost). */
+    logisticsCost?: number | null;
   };
   orderDate: string;
   outstanding: number;
@@ -253,7 +255,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
                     </th>
                     <th className={th}>Order #</th><th className={th}>Customer</th><th className={th}>Sales Rep</th><th className={th}>Order Date</th>
                     <th className={th}>Delivery Status</th>
-                    <th className={th}><span className="inline-flex items-center gap-1" title="Added = Logistics has closed this delivery in stock (Delivered stock reconciled). Not Added = still waiting for Logistics.">Delivered Added?<Info className="h-3.5 w-3.5 text-gray-400" /></span></th>
+                    <th className={th}><span className="inline-flex items-center gap-1" title="Added = Logistics has closed this delivery in stock (Delivered stock reconciled). Not Added = still waiting for Logistics. Below it: the delivery fee recorded on the order.">Delivered Added?<Info className="h-3.5 w-3.5 text-gray-400" /></span></th>
                     <th className={th}>Outstanding</th><th className={th}>Applied Now</th><th className={th}>After Save</th><th className="w-12" />
                   </tr>
                 </thead>
@@ -270,7 +272,12 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
                       <td className={`${td} max-w-[160px]`}><RepChip name={nameOf(r)} /></td>
                       <td className={`${td} whitespace-nowrap text-gray-600 dark:text-slate-300`}>{r.orderDate || "-"}</td>
                       <td className={td}><StatusPill status={r.order.status} /></td>
-                      <td className={td}><AddedPill k={addedOf(r)} /></td>
+                      <td className={td}>
+                        <AddedPill k={addedOf(r)} />
+                        {isDelivered(r.order.status) && (Number(r.order.logisticsCost) > 0
+                          ? <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-slate-400">Delivery fee <b className="text-gray-800 dark:text-slate-200">{money(Number(r.order.logisticsCost))}</b></span>
+                          : <span className="mt-1 block whitespace-nowrap text-[12px] font-semibold text-amber-600">No delivery fee yet</span>)}
+                      </td>
                       <td className={`${td} whitespace-nowrap font-bold text-orange-600`}>{money(r.outstanding)}</td>
                       <td className={`${td} whitespace-nowrap font-bold text-emerald-700`}>
                         {money(r.applied)}
