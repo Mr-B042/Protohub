@@ -238,6 +238,7 @@ import ChargeRiskBanner from "./components/ChargeRiskBanner";
 import CartLogOwedBanner from "./components/CartLogOwedBanner";
 import OrderHistoryModal from "./components/OrderHistoryModal";
 import DateWindowNav from "./components/DateWindowNav";
+import RemitOrderCard from "./components/RemitOrderCard";
 import BatchAllocationPreview, { AddedPill, RepChip, StatusPill, addedKeyFor } from "./components/BatchAllocationPreview";
 import { CartIntegrityPanel } from "./pages/cart-integrity/CartIntegrityPanel";
 import { MyInterestedPanel } from "./pages/cart-integrity/MyInterestedPanel";
@@ -1491,6 +1492,8 @@ type TrackedOrder = {
   agentCoverageStateSnapshot?: string | null;
   stockDeducted?: boolean;
   stockReconciliationStatus?: "not_applicable" | "pending" | "partial" | "exception" | "reconciled" | "voided";
+  /** When Logistics closed the delivery in stock (orders.stock_reconciled_at). */
+  stockReconciledAt?: string;
   logisticsCost?: number;
   amountRemitted?: number;
   remittanceStatus?: "Pending" | "Partial" | "Paid";
@@ -7493,6 +7496,7 @@ const normalizeTrackedOrder = (value: any): TrackedOrder => {
     agentLocationCitySnapshot: value?.agentLocationCitySnapshot ?? value?.agent_location_city_snapshot ?? null,
     agentCoverageStateSnapshot: value?.agentCoverageStateSnapshot ?? value?.agent_coverage_state_snapshot ?? null,
     stockReconciliationStatus: value?.stockReconciliationStatus ?? value?.stock_reconciliation_status ?? "not_applicable",
+    stockReconciledAt: value?.stockReconciledAt ?? value?.stock_reconciled_at ?? undefined,
     latitude: typeof (value?.latitude ?? value?.lat) === "number" ? (value?.latitude ?? value?.lat) : value?.latitude === null ? null : undefined,
     longitude: typeof (value?.longitude ?? value?.lng) === "number" ? (value?.longitude ?? value?.lng) : value?.longitude === null ? null : undefined,
     geoAccuracy: value?.geoAccuracy ?? value?.geo_accuracy ?? null,
@@ -113437,8 +113441,8 @@ ${waybillLineItems(w).length > 1
                           </p>
                         ) : (
                           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700/80">
-                            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_auto] gap-3 bg-slate-50 px-4 py-2.5 text-[12px] font-semibold text-gray-600 dark:bg-slate-800/60 dark:text-slate-300 lg:grid">
-                              <span>Order</span><span>Sales Rep</span><span>Delivery Status</span>
+                            <div className="hidden grid-cols-[minmax(0,2.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.75fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_auto] gap-3 bg-slate-50 px-4 py-2.5 text-[12px] font-semibold text-gray-600 dark:bg-slate-800/60 dark:text-slate-300 lg:grid">
+                              <span>Customer &amp; Order</span><span>Sales Rep</span><span>Delivery Status</span>
                               <span title="Added = Logistics has closed this delivery in stock.">Delivered Added?</span>
                               <span className="text-right" title="What the customer paid for this order.">Amount Paid</span>
                               <span className="text-right" title="What the agent charged to deliver it. The agent keeps this.">Delivery Fee</span>
@@ -113447,12 +113451,9 @@ ${waybillLineItems(w).length > 1
                             </div>
                             <div className="max-h-[26rem] divide-y divide-gray-100 overflow-y-auto dark:divide-slate-800">
                             {matches.map((order) => (
-                              <div key={order.id} className="grid grid-cols-2 items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_auto]">
+                              <div key={order.id} className="grid grid-cols-2 items-start gap-3 px-4 py-3.5 lg:items-center transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40 lg:grid-cols-[minmax(0,2.6fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.75fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_auto]">
                                 <div className="col-span-2 min-w-0 lg:col-span-1">
-                                  <div className="truncate text-[13.5px] font-bold text-gray-900 dark:text-slate-100">{order.customer}</div>
-                                  <div className="text-[12px] text-gray-500 dark:text-slate-400">
-                                    <span className="font-semibold text-[#5B3FD9]">#{order.id}</span> · {order.deliveredDate ?? orderCreatedKey(order) ?? "no delivered date"}
-                                  </div>
+                                  <RemitOrderCard order={order} agentName={agents.find((a) => a.id === order.agentId)?.name} money={(value) => formatProductMoney(value, order.currency)} />
                                   {order.remittanceEditOpen && (
                                     <span className="mt-1 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">Open for correction · {formatProductMoney(orderAmountRemitted(order), order.currency)} recorded</span>
                                   )}
@@ -113460,7 +113461,7 @@ ${waybillLineItems(w).length > 1
                                 <div className="min-w-0"><RepChip name={order.assignedRepId ? users.find((user) => user.id === order.assignedRepId)?.name ?? "Former staff" : "Unassigned"} /></div>
                                 <div><StatusPill status={order.status} /></div>
                                 <div>
-                                  <AddedPill k={addedKeyFor(order)} />
+                                  <AddedPill k={addedKeyFor(order)} at={order.stockReconciledAt} />
                                 </div>
                                 <div className="text-left lg:text-right">
                                   <span className="block text-[10px] uppercase tracking-wider text-gray-400 lg:hidden">Amount paid</span>

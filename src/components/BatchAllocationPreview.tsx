@@ -19,6 +19,7 @@ export type AllocationRow = {
     assignedRepId?: string | null;
     currency?: string;
     stockReconciliationStatus?: string;
+    stockReconciledAt?: string;
     /** Delivery fee the agent charged (orders.logistics_cost). */
     logisticsCost?: number | null;
     /** What the customer paid for the order. */
@@ -62,7 +63,21 @@ export function addedKeyFor(order: { status?: string; stockReconciliationStatus?
 }
 const ADDED_LABEL: Record<AddedKey, string> = { added: "Added", notAdded: "Not Added", partial: "Part added", problem: "Problem", notNeeded: "Before the check", na: "-" };
 
-export function AddedPill({ k }: { k: AddedKey }) {
+/** "4 Dec 2026, 3:02 pm" in Lagos time. */
+export const stampOf = (raw?: string | null) => {
+  if (!raw) return "";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-NG", { timeZone: "Africa/Lagos", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).replace(" am", " am").replace(" pm", " pm");
+};
+
+export function AddedPill({ k, at }: { k: AddedKey; at?: string | null }) {
+  const pill = <AddedBadge k={k} />;
+  if (k !== "added" || !stampOf(at)) return pill;
+  return <span className="inline-block">{pill}<span className="mt-1 block whitespace-nowrap text-[11.5px] text-gray-500 dark:text-slate-400">Added {stampOf(at)}</span></span>;
+}
+
+function AddedBadge({ k }: { k: AddedKey }) {
   if (k === "na") return <span className="text-gray-400">—</span>;
   const tone = k === "added" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : k === "partial" ? "border-amber-200 bg-amber-50 text-amber-700" : k === "problem" ? "border-rose-200 bg-rose-50 text-rose-700" : "border-gray-200 bg-white text-gray-600";
   const Icon = k === "added" ? CheckCircle2 : k === "problem" ? AlertTriangle : Circle;
@@ -303,7 +318,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
                       <td className={`${td} max-w-[160px]`}><RepChip name={nameOf(r)} /></td>
                       <td className={td}><StatusPill status={r.order.status} /></td>
                       <td className={td}>
-                        <AddedPill k={addedOf(r)} />
+                        <AddedPill k={addedOf(r)} at={r.order.stockReconciledAt} />
                       </td>
                       <td className={`${td} whitespace-nowrap text-right font-semibold text-gray-900 dark:text-slate-100`}>{money(Number(r.order.amount ?? 0))}</td>
                       <td className={`${td} whitespace-nowrap text-right`}>
