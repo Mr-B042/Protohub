@@ -238,6 +238,7 @@ import ChargeRiskBanner from "./components/ChargeRiskBanner";
 import CartLogOwedBanner from "./components/CartLogOwedBanner";
 import OrderHistoryModal from "./components/OrderHistoryModal";
 import DateWindowNav from "./components/DateWindowNav";
+import BatchAllocationPreview from "./components/BatchAllocationPreview";
 import { CartIntegrityPanel } from "./pages/cart-integrity/CartIntegrityPanel";
 import { MyInterestedPanel } from "./pages/cart-integrity/MyInterestedPanel";
 import type { UpsellPerfOrder } from "./pages/UpsellPerformancePage";
@@ -14819,7 +14820,6 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [remittanceBatchRefreshing, setRemittanceBatchRefreshing] = useState(false);
   const [remittanceSingleSearch, setRemittanceSingleSearch] = useState("");
   const [batchRulesOpen, setBatchRulesOpen] = useState(false);
-  const [batchAllocationOpen, setBatchAllocationOpen] = useState(false);
   // Partner receivable table: status tab, sort and paging.
   const [remittanceStatusTab, setRemittanceStatusTab] = useState<"all" | "owing" | "partial" | "settled" | "nocash">("all");
   const [remittanceSortBy, setRemittanceSortBy] = useState<"outstandingDesc" | "outstandingAsc" | "logisticsDesc" | "logisticsAsc" | "expectedDesc" | "expectedAsc" | "receivedDesc" | "receivedAsc" | "revenueDesc" | "ordersDesc" | "agingDesc" | "receiptsDesc" | "statusAsc" | "nameAsc">("outstandingDesc");
@@ -104307,7 +104307,7 @@ ${waybillLineItems(w).length > 1
         return (
         <div className="modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 dark:bg-[rgba(3,7,18,0.82)] backdrop-blur-[6px] p-2 sm:p-4 overflow-y-auto">
           <section
-            className={`relative my-auto bg-white dark:bg-[#0f1822] dark:border dark:border-slate-800/90 rounded-2xl shadow-2xl w-full flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-hidden ${modal === "sendToAgent" ? "h-[calc(100dvh-1rem)] sm:h-[46rem]" : ""} ${modal === "bonusBreakdown" || modal === "recordBatchRemittance" || modal === "pdaMediaViewer" || modal === "salesBonusFullReport" ? "max-w-5xl" :modal === "recordRemittance" || modal === "sendToAgent" || modal === "bonusSettings" || modal === "stateAvailability" || modal === "addPackage" || modal === "editPackage" ? "max-w-4xl" : modal === "logFollowUpAttempt" || modal === "addPersonalDeliveryAgent" ? "max-w-4xl" : modal === "createWaybill" ? "max-w-5xl" : modal === "orderDetails" && !isMarketerOrderView ? "max-w-6xl" : modal === "cartFollowUp" ? "max-w-3xl" : modal === "orderWorkflow" || modal === "salesExpansionLog" ? "max-w-3xl" : modal === "remittanceReceipts" ? "max-w-4xl" :modal === "createOrder" || modal === "editOrderItems" || modal === "addExtraItems" || modal === "editOrderCustomer" || modal === "changeOrderStatus" || (modal === "orderDetails" && isMarketerOrderView) || modal === "productDetails" || modal === "agentDetails" || modal === "salesRepDetails" || modal === "editSalesRep" || modal === "addSalesRep" || modal === "editUser" || modal === "addUser" || modal === "addProduct" || modal === "addAgent" || modal === "carts" || modal === "waybillDetails" ? "max-w-2xl" : "max-w-lg"} ${orderDetailsGold ? "!border-2 !border-amber-500 !shadow-[0_0_30px_rgba(251,191,36,0.4)] dark:!border-amber-400/60 dark:!shadow-[0_0_32px_rgba(251,191,36,0.25)]" : ""}`}
+            className={`relative my-auto bg-white dark:bg-[#0f1822] dark:border dark:border-slate-800/90 rounded-2xl shadow-2xl w-full flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[90vh] overflow-hidden ${modal === "sendToAgent" ? "h-[calc(100dvh-1rem)] sm:h-[46rem]" : ""} ${modal === "recordBatchRemittance" ? "max-w-[1400px]" : modal === "bonusBreakdown" || modal === "pdaMediaViewer" || modal === "salesBonusFullReport" ? "max-w-5xl" :modal === "recordRemittance" || modal === "sendToAgent" || modal === "bonusSettings" || modal === "stateAvailability" || modal === "addPackage" || modal === "editPackage" ? "max-w-4xl" : modal === "logFollowUpAttempt" || modal === "addPersonalDeliveryAgent" ? "max-w-4xl" : modal === "createWaybill" ? "max-w-5xl" : modal === "orderDetails" && !isMarketerOrderView ? "max-w-6xl" : modal === "cartFollowUp" ? "max-w-3xl" : modal === "orderWorkflow" || modal === "salesExpansionLog" ? "max-w-3xl" : modal === "remittanceReceipts" ? "max-w-4xl" :modal === "createOrder" || modal === "editOrderItems" || modal === "addExtraItems" || modal === "editOrderCustomer" || modal === "changeOrderStatus" || (modal === "orderDetails" && isMarketerOrderView) || modal === "productDetails" || modal === "agentDetails" || modal === "salesRepDetails" || modal === "editSalesRep" || modal === "addSalesRep" || modal === "editUser" || modal === "addUser" || modal === "addProduct" || modal === "addAgent" || modal === "carts" || modal === "waybillDetails" ? "max-w-2xl" : "max-w-lg"} ${orderDetailsGold ? "!border-2 !border-amber-500 !shadow-[0_0_30px_rgba(251,191,36,0.4)] dark:!border-amber-400/60 dark:!shadow-[0_0_32px_rgba(251,191,36,0.25)]" : ""}`}
             style={orderDetailsGold ? { animation: "goldGlowPulse 2.6s ease-in-out infinite" } : undefined}
             role="dialog" aria-modal="true" aria-labelledby="modal-title"
           >
@@ -113673,90 +113673,25 @@ ${waybillLineItems(w).length > 1
                     </section>
                   )}
 
-                  {/* 4 - where the money lands */}
-                  <section>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        {stepBadge(4)}
-                        <div>
-                          <h3 className="m-0 flex flex-wrap items-center gap-2 text-sm font-bold leading-tight text-gray-900 dark:text-slate-50">
-                            Allocation Preview
-                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{remittanceBatchOrders.length} order{remittanceBatchOrders.length === 1 ? "" : "s"}</span>
-                          </h3>
-                          <p className="m-0 text-[11px] text-gray-400 dark:text-slate-500">Orders will be settled (oldest delivered first).</p>
-                        </div>
-                      </div>
-                      <button
-                        className="!min-h-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                        onClick={() => setBatchAllocationOpen((prev) => !prev)}
-                        aria-expanded={batchAllocationOpen}
-                      >
-                        View Allocation
-                        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${batchAllocationOpen ? "rotate-180" : ""}`} />
-                      </button>
-                    </div>
-
-                    <div className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 dark:border-slate-700/80 dark:bg-slate-700/80 sm:grid-cols-3">
-                      <div className="flex items-center gap-2.5 bg-gray-50/80 px-4 py-3 dark:bg-slate-800/40">
-                        <CalendarDays className="h-4 w-4 shrink-0 text-gray-400" />
-                        <span>
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">Oldest order</span>
-                          <span className="block text-sm font-bold text-gray-900 dark:text-slate-50">{oldest ? `#${oldest.id}` : "-"}</span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 bg-gray-50/80 px-4 py-3 dark:bg-slate-800/40">
-                        <CalendarDays className="h-4 w-4 shrink-0 text-gray-400" />
-                        <span>
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">Newest order</span>
-                          <span className="block text-sm font-bold text-gray-900 dark:text-slate-50">{newest ? `#${newest.id}` : "-"}</span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 bg-gray-50/80 px-4 py-3 dark:bg-slate-800/40">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                        <span>
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-slate-500">Total to be applied</span>
-                          <span className="block text-sm font-bold text-gray-900 dark:text-slate-50">{money(remittanceBatchAmountValue)}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {batchAllocationOpen && (
-                      <div className="mt-3 overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700/80">
-                        <div className="max-h-72 divide-y divide-gray-100 overflow-y-auto dark:divide-slate-800">
-                          {remittanceBatchAllocationPreview.map(({ order, outstanding, applied, excessApplied, after }) => (
-                            <div key={order.id} className="grid grid-cols-1 gap-3 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,0.9fr))]">
-                              <div>
-                                <div className="font-semibold text-[#1F8FE0]">{order.id}</div>
-                                <div className="text-gray-900 dark:text-slate-100">{order.customer}</div>
-                                <div className="text-xs text-gray-400">{order.deliveredDate ?? orderCreatedKey(order) ?? "No delivered date"}</div>
-                              </div>
-                              <div>
-                                <span className="text-[10px] uppercase tracking-wider text-gray-400">Outstanding</span>
-                                <div className="font-semibold text-amber-700 dark:text-amber-300">{formatProductMoney(outstanding, order.currency)}</div>
-                              </div>
-                              <div>
-                                <span className="text-[10px] uppercase tracking-wider text-gray-400">Applied now</span>
-                                <div className="font-semibold text-green-700 dark:text-green-300">{formatProductMoney(applied, order.currency)}</div>
-                                {excessApplied > 0 && <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">includes {formatProductMoney(excessApplied, order.currency)} excess</div>}
-                              </div>
-                              <div>
-                                <span className="text-[10px] uppercase tracking-wider text-gray-400">After save</span>
-                                <div className={`font-semibold ${after > 0 ? "text-amber-700 dark:text-amber-300" : after < 0 ? "text-emerald-700 dark:text-emerald-300" : "text-gray-500 dark:text-slate-400"}`}>
-                                  {after < 0 ? `Excess ${formatProductMoney(Math.abs(after), order.currency)}` : formatProductMoney(after, order.currency)}
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {excess && (
-                      <p className="m-0 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-200">
+                  {/* 4 - where the money lands (Bright's design, 11 Dec 2026) */}
+                  <BatchAllocationPreview
+                    rows={remittanceBatchAllocationPreview.map((row) => ({ ...row, orderDate: orderCreatedKey(row.order) ?? row.order.date ?? "" }))}
+                    repName={(id) => (id ? users.find((user) => user.id === id)?.name ?? "Former staff" : "Unassigned")}
+                    money={money}
+                    totalToApply={remittanceBatchAmountValue}
+                    stepBadge={stepBadge(4)}
+                    onOpenOrder={(orderId) => {
+                      const order = remittanceSinglePickOrders.find((item) => item.id === orderId);
+                      if (!order) return;
+                      setRemittanceModalMode("single");
+                      selectRemittanceOrderInline(order);
+                    }}
+                    footer={excess ? (
+                      <p className="m-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-emerald-200">
                         Excess cash of {money(remittanceBatchExcessAmount)} will be attached to the final allocation above. That keeps the ledger balanced instead of throwing the cash away.
                       </p>
-                    )}
-                  </section>
+                    ) : null}
+                  />
                   </>)}
 
                   {!inlineRecording && (
