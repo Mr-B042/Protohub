@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ArrowLeftRight, Lightbulb } from "lucide-react";
 import {
   DateWindow, PRESET_LABEL, PRESET_ORDER, PresetKey, WINDOW_SIZES,
-  formatWindow, matchPreset, normaliseWindow, presetRange, resizeWindow, shiftDay, shiftWindow,
+  formatWindow, matchPreset, normaliseWindow, presetRange, resizeWindow, shiftDay, shiftWindow, stepLabel, stepWindow,
   windowLabel, windowSize, windowSizeLabel
 } from "../lib/date-window";
 
@@ -134,8 +134,8 @@ export default function DateWindowNav({ value, onChange, todayKey, variant = "to
     }
     if (!back && !forward) return;
     event.preventDefault();
-    const step = event.altKey ? 365 : event.shiftKey ? 7 : 1;
-    onChange(shiftWindow(value, back ? -step : step));
+    if (event.altKey || event.shiftKey) { const step = event.altKey ? 365 : 7; onChange(shiftWindow(value, back ? -step : step)); return; }
+    onChange(stepWindow(value, back ? -1 : 1));
   };
 
   const applyPreset = (preset: PresetKey) => {
@@ -290,8 +290,8 @@ export default function DateWindowNav({ value, onChange, todayKey, variant = "to
   return (
     <div ref={rootRef} tabIndex={0} onKeyDown={onToolbarKey}
       className="relative flex flex-wrap items-center gap-2 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20">
-      <button type="button" aria-label="Move back one day" title="Back one day (←)"
-        onClick={() => onChange(shiftWindow(value, -1))}
+      <button type="button" aria-label={`Move back one ${stepLabel(value)}`} title={`Back one ${stepLabel(value)} (←)`}
+        onClick={() => onChange(stepWindow(value, -1))}
         className="!min-h-0 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50">
         <ChevronLeft className="h-4 w-4" />
       </button>
@@ -327,8 +327,8 @@ export default function DateWindowNav({ value, onChange, todayKey, variant = "to
         ), document.body)}
       </div>
 
-      <button type="button" aria-label="Move forward one day" title="Forward one day (→)"
-        onClick={() => onChange(shiftWindow(value, 1))}
+      <button type="button" aria-label={`Move forward one ${stepLabel(value)}`} title={`Forward one ${stepLabel(value)} (→)`}
+        onClick={() => onChange(stepWindow(value, 1))}
         className="!min-h-0 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50">
         <ChevronRight className="h-4 w-4" />
       </button>
@@ -364,7 +364,7 @@ export default function DateWindowNav({ value, onChange, todayKey, variant = "to
 
       <p className="m-0 hidden w-full items-center gap-2 text-[11px] font-semibold text-slate-400 xl:flex">
         <Lightbulb className="h-3.5 w-3.5 shrink-0" />
-        Click the toolbar, then ← → to move by day, Shift for a week, PgUp / PgDn for a month, Alt for a year.
+        The arrows move by the range shown (a day, a week, a month). Click the toolbar, then ← → do the same; Shift moves a week, PgUp / PgDn 30 days, Alt a year.
       </p>
     </div>
   );
