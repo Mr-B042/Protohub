@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { BonusError, bonusPage, bonusSettingsFor, bonusPersonFor, cancelCharge, saveBonusSettings } from "../lib/logistics-bonus.js";
+import { BonusError, bonusPage, bonusSettingsFor, bonusPersonFor, cancelCharge, reviewPage, saveBonusSettings } from "../lib/logistics-bonus.js";
+import { ReviewError, decideReview, saveReview } from "../lib/inventory-review.js";
 
 /**
  * Logistics weekly bonus (Bright, 2 Dec 2026), under Inventory & Logistics
@@ -14,7 +15,7 @@ router.use(requireAuth);
 const VIEW = ["Owner", "Admin", "Inventory Manager", "Inventory Manager & Logistics Operations"] as const;
 
 const fail = (res: any, error: unknown, fallback: string) => {
-  if (error instanceof BonusError) { res.status(error.status).json({ error: error.message }); return; }
+  if (error instanceof BonusError || error instanceof ReviewError) { res.status(error.status).json({ error: error.message }); return; }
   const message = error instanceof Error ? error.message : (error as any)?.message ?? fallback;
   res.status(500).json({ error: String(message || fallback) });
 };
@@ -44,7 +45,9 @@ const settingsSchema = z.object({
   stockCheckAmount: z.number().int().min(0).max(100_000).optional(),
   stockCheckHour: z.number().int().min(0).max(23).optional(),
   stockCheckFixMinutes: z.number().int().min(5).max(240).optional(),
-  responsibleUserId: z.string().uuid().nullable().optional()
+  responsibleUserId: z.string().uuid().nullable().optional(),
+  reviewDeduction: z.number().int().min(0).max(1_000_000).optional(),
+  waybillCheckAmount: z.number().int().min(0).max(100_000).optional()
 });
 
 router.put("/settings", requireRole("Owner"), async (req, res) => {
@@ -65,9 +68,54 @@ const cancelSchema = z.object({ note: z.string().trim().min(3).max(500) });
 router.post("/charges/:id/cancel", requireRole("Owner"), async (req, res) => {
   const parsed = cancelSchema.safeParse(req.body ?? {});
   if (!parsed.success) { res.status(400).json({ error: "Write why this charge is cancelled (at least 3 letters)." }); return; }
-  const table = req.query.kind === "stock_check" ? "stock_check_charges" : "logistics_log_charges";
+  const table = req.query.kind === "stock_check" ? "stock_check_charges" : req.query.kind === "waybill_check" ? "waybill_check_flags" : "logistics_log_charges";
   try { res.json(await cancelCharge(req.user!.orgId, String(req.params.id).slice(0, 40), { name: req.user!.name ?? null }, parsed.data.note, table)); }
   catch (error) { fail(res, error, "Could not cancel the charge."); }
+});
+
+// ── Weekly review (Bright, 11 Dec 2026) ─────────────────────────────────────
+// The bonus passes through the weekly report: a Manager or Admin scores
+// Accuracy and Speed out of 100; the Owner may change them, then locks the
+// week (or returns it). The person on the bonus may read her own week.
+
+const REVIEWERS = ["Owner", "Admin", "Manager"] as const;
+
+router.get("/review", requireRole(...REVIEWERS, "Inventory Manager", "Inventory Manager & Logistics Operations"), async (req, res) => {
+  try {
+    const page = await reviewPage(req.user!.orgId, typeof req.query.week === "string" ? req.query.week : null);
+    const role = req.user!.role;
+    const isReviewer = (REVIEWERS as readonly string[]).includes(role);
+    if (!isReviewer && page.person?.id !== req.user!.id) { res.status(403).json({ error: "Only the person on the bonus and leadership can see this review." }); return; }
+    const locked = page.review?.status === "locked";
+    res.json({ ...page, canScore: isReviewer && !locked && !page.weekProblem && !!page.person, canDecide: role === "Owner", isOwner: role === "Owner" });
+  } catch (error) { fail(res, error, "Could not load the weekly review."); }
+});
+
+const scoreSchema = z.object({
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  accuracy: z.number(), accuracyNote: z.string().max(1000).nullable().optional(),
+  speed: z.number(), speedNote: z.string().max(1000).nullable().optional()
+});
+
+router.post("/review", requireRole(...REVIEWERS), async (req, res) => {
+  const parsed = scoreSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: "Give both scores (0 to 100) and the week, then save again." }); return; }
+  try {
+    const settings = await bonusSettingsFor(req.user!.orgId);
+    const person = await bonusPersonFor(req.user!.orgId, settings);
+    const { week, ...input } = parsed.data;
+    res.json({ review: await saveReview(req.user!.orgId, settings, person, { id: req.user!.id, name: req.user!.name ?? null, role: req.user!.role }, week, input) });
+  } catch (error) { fail(res, error, "Could not save the scores."); }
+});
+
+const decideSchema = z.object({ week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), action: z.enum(["lock", "return", "reopen"]), note: z.string().max(1000).optional() });
+
+router.post("/review/decide", requireRole("Owner"), async (req, res) => {
+  const parsed = decideSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: "Choose lock, return or reopen for a week." }); return; }
+  try {
+    res.json({ review: await decideReview(req.user!.orgId, { id: req.user!.id, name: req.user!.name ?? null, role: req.user!.role }, parsed.data.week, parsed.data.action, String(parsed.data.note ?? "").trim()) });
+  } catch (error) { fail(res, error, "Could not save that."); }
 });
 
 export default router;

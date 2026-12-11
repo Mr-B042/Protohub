@@ -5659,8 +5659,32 @@ export type TelegramAutomation = {
 };
 // ── Logistics weekly bonus (Bright, 2 Dec 2026) ─────────────────────────────
 export type LbSettings = { weeklyAmount: number; perPiece: number; deadlineHour: number; chargeHour: number; workingDays: number[]; daysOff: string[]; chargesFrom: string; responsibleUserId: string | null;
-  stockCheckHour: number; stockCheckFixMinutes: number; stockCheckAmount: number; stockCheckFrom: string };
-export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; stockCheckCharges: number; net: number; payout: number; carriedForward: number };
+  stockCheckHour: number; stockCheckFixMinutes: number; stockCheckAmount: number; stockCheckFrom: string;
+  reviewDeduction?: number; reviewFrom?: string; waybillCheckAmount?: number; waybillChecksFrom?: string };
+export type LbReviewStatus = "waiting" | "scored" | "returned" | "locked" | "not_needed";
+export type LbWeek = { weekStart: string; weekEnd: string; bonus: number; broughtForward: number; lateLogCharges: number; waybillFines: number; stockCheckCharges: number;
+  waybillCheckFines?: number; reviewDeduction?: number; needsReview?: boolean; reviewStatus?: LbReviewStatus; reviewAccuracy?: number | null; reviewSpeed?: number | null;
+  net: number; payout: number; carriedForward: number };
+/** Waybill checks (11 Dec 2026): received too fast, saved late, stock sent with no waybill. */
+export type LbWaybillCheck = {
+  id: string; kind: "too_fast" | "late_entry" | "no_waybill"; waybillId: string | null; label: string; date: string; amount: number;
+  detail: { from?: string; to?: string; savedAt?: string; receivedAt?: string; tookMinutes?: number; minMinutes?: number; km?: number | null; sentDate?: string; daysLate?: number; lines?: number; pieces?: number; products?: Array<{ name: string; qty: number }> };
+  state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null;
+};
+export type LbReview = {
+  weekStart: string; userName: string; accuracy: number; accuracyNote: string | null; speed: number; speedNote: string | null; deduction: number;
+  status: "scored" | "locked" | "returned"; scoredByName: string | null; scoredAt: string | null; lockedByName: string | null; lockedAt: string | null; ownerNote: string | null;
+  history: Array<{ at: string; by: string; role?: string; action: string; accuracy?: number; speed?: number; deduction?: number; note?: string }>;
+};
+type LbCount = { count: number; amount: number };
+export type LbReviewPage = {
+  nowMs: number; today: string; weekStart: string; weekEnd: string; person: { id: string; name: string } | null;
+  settings: { reviewDeduction: number; reviewFrom: string; waybillCheckAmount: number; weeklyAmount: number };
+  weekProblem: string; review: LbReview | null; statement: LbWeek | null;
+  facts: { lateLogs: LbCount; stockMissed: LbCount; stockNotFixed: LbCount; stockCopied: LbCount; waybillFollowUp: LbCount; tooFast: LbCount; lateEntry: LbCount; noWaybill: LbCount; returnsNoWaybill: { lines: number; pieces: number; hubs: number } };
+  waybillChecks: LbWaybillCheck[];
+  canScore: boolean; canDecide: boolean; isOwner: boolean;
+};
 export type LbToLog = {
   lineId: string; orderId: string; product: string; pieces: number; state: string; agent: string; deliveredAt: string;
   deadlineMs: number; late: boolean; daysCharged: number; chargedSoFar: number; nextChargeMs: number; nextChargeAmount: number;
@@ -5673,12 +5697,16 @@ export type LbPage = {
   range?: { from: string; to: string }; weekCount?: number;
   flagged: Array<{ lineId: string; orderId: string; product: string; pieces: number; note: string; flaggedAt: string | null }>;
   charges: LbCharge[]; waybillFines: LbWaybillFine[]; canManage: boolean;
+  waybillChecks?: LbWaybillCheck[]; review?: LbReview | null; reviewNeeded?: boolean;
   stockCheckCharges: Array<{ id: string; hub: string; date: string; kind: "missed" | "mismatch" | "copied_count"; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName: string | null; note: string | null }>;
 };
 export const logisticsBonusApi = {
   page: (week?: string, range?: { from: string; to: string }) => get<LbPage>(`/api/logistics-bonus${range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : week ? `?week=${encodeURIComponent(week)}` : ""}`),
-  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "chargeHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
-  cancelCharge: (id: string, note: string, kind?: "stock_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note })
+  saveSettings: (body: Partial<Pick<LbSettings, "weeklyAmount" | "perPiece" | "deadlineHour" | "chargeHour" | "daysOff" | "stockCheckAmount" | "stockCheckHour" | "stockCheckFixMinutes" | "reviewDeduction" | "waybillCheckAmount">>) => put<{ settings: LbSettings; person: { id: string; name: string } | null }>("/api/logistics-bonus/settings", body),
+  cancelCharge: (id: string, note: string, kind?: "stock_check" | "waybill_check") => post<{ ok: boolean }>(`/api/logistics-bonus/charges/${encodeURIComponent(id)}/cancel${kind ? `?kind=${kind}` : ""}`, { note }),
+  review: (week?: string) => get<LbReviewPage>(`/api/logistics-bonus/review${week ? `?week=${encodeURIComponent(week)}` : ""}`),
+  saveReview: (body: { week: string; accuracy: number; accuracyNote?: string | null; speed: number; speedNote?: string | null }) => post<{ review: LbReview }>("/api/logistics-bonus/review", body),
+  decideReview: (body: { week: string; action: "lock" | "return" | "reopen"; note?: string }) => post<{ review: LbReview }>("/api/logistics-bonus/review/decide", body)
 };
 
 // ── Daily Stock Check (Bright, 2 Dec 2026) ─────────────────────────────────

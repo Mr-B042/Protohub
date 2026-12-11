@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, ClipboardCheck, Layers, ListTodo, TrendingUp, Clock, Coins, Info, ListChecks, Loader2, PackageCheck, PiggyBank, Receipt, RefreshCw, SearchX, Settings, TrendingDown, Wallet, X } from "lucide-react";
 import { logisticsBonusApi, stockCheckApi, waybillFollowUpApi, type LbCharge, type LbPage, type LbToLog, type ScBoard, type WfDashboard } from "../../lib/api";
+import { waybillCheckText } from "../../components/InventoryWeeklyReviewCard";
 import { CountdownStrip } from "../../components/FineCountdown";
 import { logsCountdown, stockCheckCountdown, waybillNoticeCountdown, waybillSessionCountdown } from "../../lib/inventory-deadlines";
 import { useLiveNow } from "../waybill-follow-up/Timers";
@@ -14,13 +15,14 @@ import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, TabBar, Sea
  */
 
 type Tab = "log" | "charges" | "weeks" | "how" | "settings";
-type Kind = "all" | "late" | "stock" | "waybill";
-type ChargeRow = { key: string; kind: Exclude<Kind, "all">; date: string; what: string; detail: string; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName?: string | null; note?: string | null; charge: (LbCharge & { kind?: "stock_check" }) | null };
+type Kind = "all" | "late" | "stock" | "waybill" | "check";
+type ChargeRow = { key: string; kind: Exclude<Kind, "all">; date: string; what: string; detail: string; amount: number; state: "charged" | "not_charged" | "cancelled"; decidedByName?: string | null; note?: string | null; charge: (LbCharge & { kind?: "stock_check" | "waybill_check" }) | null };
 
 const TAB_ICON: Record<Tab, typeof Info> = { log: ListTodo, charges: Layers, weeks: TrendingUp, how: Info, settings: Settings };
 const hourText = (h: number) => `${h % 12 || 12}:00 ${h < 12 ? "AM" : "PM"}`;
-const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery log", stock: "Daily stock check", waybill: "Waybill follow-up" };
-const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500" };
+const KIND_LABEL: Record<Exclude<Kind, "all">, string> = { late: "Late delivery log", stock: "Daily stock check", waybill: "Waybill follow-up", check: "Waybill check" };
+const KIND_DOT: Record<Exclude<Kind, "all">, string> = { late: "bg-rose-500", stock: "bg-violet-500", waybill: "bg-sky-500", check: "bg-amber-500" };
+const REVIEW_TEXT: Record<string, string> = { waiting: "Waiting for the manager's scores", scored: "Scored · waiting for the Owner to lock", returned: "Returned to the manager", locked: "Locked" };
 
 export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOpenStockCheck, onOpenWaybills }: { onToast: (message: string) => void; onOpenReconciliation: () => void; onOpenStockCheck?: () => void; onOpenWaybills?: () => void }) {
   // Every live deadline side by side (Bright, 3 Dec 2026: no fine as a surprise).
@@ -57,7 +59,14 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOp
       key: `s-${row.id}`, kind: "stock" as const, date: row.date, what: row.kind === "missed" ? "Stock check missed" : row.kind === "copied_count" ? "Stock count changed to match the system" : "Stock count not fixed", detail: row.hub, amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note,
       charge: { id: row.id, orderId: "", product: row.hub, pieces: 0, date: row.date, deliveredAt: "", amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note, kind: "stock_check" as const }
     })),
-    ...data.waybillFines.map((row) => ({ key: `w-${row.id}`, kind: "waybill" as const, date: row.date, what: KIND_LABEL.waybill, detail: `Waybill ${row.waybillId}`, amount: row.amount, state: "charged" as const, charge: null }))
+    ...data.waybillFines.map((row) => ({ key: `w-${row.id}`, kind: "waybill" as const, date: row.date, what: KIND_LABEL.waybill, detail: `Waybill ${row.waybillId}`, amount: row.amount, state: "charged" as const, charge: null })),
+    ...(data.waybillChecks ?? []).map((row) => {
+      const t = waybillCheckText(row);
+      return {
+        key: `k-${row.id}`, kind: "check" as const, date: row.date, what: t.title, detail: `${row.waybillId ? `${row.waybillId} · ` : ""}${t.text}`, amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note,
+        charge: { id: row.id, orderId: "", product: row.label, pieces: 0, date: row.date, deliveredAt: "", amount: row.amount, state: row.state, decidedByName: row.decidedByName, note: row.note, kind: "waybill_check" as const }
+      };
+    })
   ].sort((a, b) => b.date.localeCompare(a.date)), [data]);
 
   if (!data) {
@@ -70,7 +79,11 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOp
   const multi = !isOneWeek;
   const isThisWeek = !multi && w.weekStart === thisWeek;
   const stockCheck = w.stockCheckCharges ?? 0;
-  const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines + stockCheck;
+  const waybillChecks = w.waybillCheckFines ?? 0;
+  const reviewOff = w.reviewDeduction ?? 0;
+  const takenOff = w.broughtForward + w.lateLogCharges + w.waybillFines + stockCheck + waybillChecks + reviewOff;
+  const review = data.review ?? null;
+  const reviewState = review?.status ?? "waiting";
   const kept = w.bonus > 0 ? Math.max(0, Math.min(1, Math.max(0, w.net) / w.bonus)) : 0;
   const s = data.settings;
   const lateNow = data.toLog.filter((row) => row.late || nowMs >= row.nextChargeMs);
@@ -131,7 +144,7 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOp
         <Kpi icon={Wallet} tone="purple" label={multi ? `A · Bonus (${weekCount} week${weekCount === 1 ? "" : "s"})` : "A · Bonus this week"} value={naira(w.bonus)} sub={multi ? `${naira(s.weeklyAmount)} a week` : "If every delivery is logged on time"} />
         <Kpi icon={TrendingDown} tone={takenOff ? "red" : "slate"} label="B · Taken off" value={takenOff ? `−${naira(takenOff)}` : naira(0)}>
           <div className="mt-2 space-y-1 text-[12px]">
-            {[["Late logs", w.lateLogCharges, "bg-rose-500"], ["Stock checks", stockCheck, "bg-violet-500"], ["Waybill fines", w.waybillFines, "bg-sky-500"], ["Owed from before", w.broughtForward, "bg-slate-400"]].map(([label, value, dot]) => (
+            {[["Late logs", w.lateLogCharges, "bg-rose-500"], ["Stock checks", stockCheck, "bg-violet-500"], ["Waybill fines", w.waybillFines, "bg-sky-500"], ["Waybill checks", waybillChecks, "bg-amber-500"], ["Weekly review", reviewOff, "bg-fuchsia-500"], ["Owed from before", w.broughtForward, "bg-slate-400"]].map(([label, value, dot]) => (
               <div key={String(label)} className="flex items-center justify-between gap-2 text-gray-600 dark:text-slate-300">
                 <span className="inline-flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${dot}`} />{label}</span>
                 <span className={Number(value) ? "font-semibold text-rose-600" : "text-gray-400"}>{Number(value) ? `−${naira(Number(value))}` : "₦0"}</span>
@@ -145,6 +158,24 @@ export default function LogisticsBonusPage({ onToast, onOpenReconciliation, onOp
         </Kpi>
         <Kpi icon={Coins} tone={data.owedNow ? "red" : "slate"} label="Still owed overall" value={naira(data.owedNow)} sub={data.owedNow ? "Taken from the coming weeks" : "Nothing owed"} />
       </div>
+
+      {/* Weekly review (Bright, 11 Dec 2026): the bonus passes through the weekly report. */}
+      {!multi && data.reviewNeeded && (
+        <div className={`${surface} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${reviewState === "locked" ? "bg-emerald-50 text-emerald-600" : "bg-[#EEEBFC] text-[#5B3FD9]"}`}><ClipboardCheck className="h-5 w-5" /></span>
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold text-gray-900 dark:text-white">Weekly review · {REVIEW_TEXT[reviewState]}</div>
+              <div className="text-[12.5px] text-gray-500 dark:text-slate-400">
+                {review
+                  ? <>Accuracy <b className={review.accuracy < 100 ? "text-rose-600" : "text-emerald-700"}>{review.accuracy}/100</b>{review.accuracyNote ? ` (${review.accuracyNote})` : ""} · Speed <b className={review.speed < 100 ? "text-rose-600" : "text-emerald-700"}>{review.speed}/100</b>{review.speedNote ? ` (${review.speedNote})` : ""}</>
+                  : <>After the week ends, the manager scores Accuracy and Speed out of 100. Each below 100 takes {naira(s.reviewDeduction ?? 1000)} off. This week is paid once the Owner locks it.</>}
+              </div>
+            </div>
+          </div>
+          {review && <span className={`text-[16px] font-bold tabular-nums ${review.deduction ? "text-rose-600" : "text-emerald-700"}`}>{review.deduction ? `−${naira(review.deduction)}` : "Nothing off"}</span>}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className={`${surface} overflow-hidden`}>
@@ -258,7 +289,8 @@ function Charges({ rows, weekStart, canManage, beforeStart, onToast, onChanged }
           { key: "all", label: "All", count: live.length },
           { key: "late", label: "Late logs", count: countKind("late"), dot: KIND_DOT.late },
           { key: "stock", label: "Stock checks", count: countKind("stock"), dot: KIND_DOT.stock },
-          { key: "waybill", label: "Waybill fines", count: countKind("waybill"), dot: KIND_DOT.waybill }
+          { key: "waybill", label: "Waybill fines", count: countKind("waybill"), dot: KIND_DOT.waybill },
+          { key: "check", label: "Waybill checks", count: countKind("check"), dot: KIND_DOT.check }
         ]} />
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={search} onChange={setSearch} placeholder="Search order, product, agent or waybill" />
@@ -296,6 +328,7 @@ function Charges({ rows, weekStart, canManage, beforeStart, onToast, onChanged }
             { label: "Late logs", value: `−${naira(sumOf(shown.filter((row) => row.kind === "late")))}`, tone: "red" },
             { label: "Stock checks", value: `−${naira(sumOf(shown.filter((row) => row.kind === "stock")))}`, tone: "red" },
             { label: "Waybill fines", value: `−${naira(sumOf(shown.filter((row) => row.kind === "waybill")))}`, tone: "red" },
+            { label: "Waybill checks", value: `−${naira(sumOf(shown.filter((row) => row.kind === "check")))}`, tone: "red" },
             { label: "Total", value: `−${naira(sumOf(shown))}`, tone: "red", big: true }
           ]} />
         </>
@@ -352,13 +385,13 @@ function CancelModal({ row, onClose, onDone }: { row: ChargeRow; onClose: () => 
 
 function Weeks({ data, thisWeek, onPick }: { data: LbPage; thisWeek: string; onPick: (week: string) => void }) {
   if (data.weeks.length === 0) return <Empty icon={ListChecks} title="No weeks yet" text={`The first week starts ${dayLabel(data.startsOn, true)}.`} />;
-  const total = (key: "payout" | "lateLogCharges" | "waybillFines" | "stockCheckCharges") => data.weeks.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
+  const total = (key: "payout" | "lateLogCharges" | "waybillFines" | "stockCheckCharges" | "waybillCheckFines" | "reviewDeduction") => data.weeks.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full !min-w-[760px] text-left text-[13.5px]">
+        <table className="w-full !min-w-[980px] text-left text-[13.5px]">
           <thead className="bg-gray-50/80 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-slate-800/50 dark:text-slate-400">
-            <tr><th className="px-4 py-2.5">Week</th><th className="px-4 py-2.5 text-right">Bonus</th><th className="px-4 py-2.5 text-right">Owed before</th><th className="px-4 py-2.5 text-right">Late logs</th><th className="px-4 py-2.5 text-right">Stock checks</th><th className="px-4 py-2.5 text-right">Waybill</th><th className="px-4 py-2.5 text-right">Paid</th><th className="px-4 py-2.5 text-right">Owed after</th></tr>
+            <tr><th className="px-4 py-2.5">Week</th><th className="px-4 py-2.5 text-right">Bonus</th><th className="px-4 py-2.5 text-right">Owed before</th><th className="px-4 py-2.5 text-right">Late logs</th><th className="px-4 py-2.5 text-right">Stock checks</th><th className="px-4 py-2.5 text-right">Waybill</th><th className="px-4 py-2.5 text-right">Waybill checks</th><th className="px-4 py-2.5 text-right">Review</th><th className="px-4 py-2.5 text-right">Paid</th><th className="px-4 py-2.5 text-right">Owed after</th></tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-slate-800 [&_td]:align-middle">
             {data.weeks.map((row) => {
@@ -371,7 +404,16 @@ function Weeks({ data, thisWeek, onPick }: { data: LbPage; thisWeek: string; onP
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600">{neg(row.lateLogCharges)}</td>
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600">{neg(row.stockCheckCharges ?? 0)}</td>
                   <td className="px-4 py-3 text-right tabular-nums text-rose-600">{neg(row.waybillFines)}</td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{naira(row.payout)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-rose-600">{neg(row.waybillCheckFines ?? 0)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {row.needsReview ? (
+                      <span className="inline-flex flex-col items-end">
+                        <span className="text-rose-600">{neg(row.reviewDeduction ?? 0)}</span>
+                        <span className={`text-[11px] font-semibold ${row.reviewStatus === "locked" ? "text-emerald-700" : "text-amber-700"}`}>{row.reviewStatus === "locked" ? "Locked" : row.reviewStatus === "waiting" ? "Not scored" : row.reviewStatus === "returned" ? "Returned" : "Not locked"}</span>
+                      </span>
+                    ) : <span className="text-gray-400">–</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{naira(row.payout)}{row.needsReview && row.reviewStatus !== "locked" && row.weekEnd < data.today && <span className="block text-[11px] font-semibold text-amber-700">Held until locked</span>}</td>
                   <td className="px-4 py-3 text-right font-semibold tabular-nums text-rose-600">{row.carriedForward ? naira(row.carriedForward) : "–"}</td>
                 </tr>
               );
@@ -384,6 +426,8 @@ function Weeks({ data, thisWeek, onPick }: { data: LbPage; thisWeek: string; onP
         { label: "Late logs", value: `−${naira(total("lateLogCharges"))}`, tone: "red" },
         { label: "Stock checks", value: `−${naira(total("stockCheckCharges"))}`, tone: "red" },
         { label: "Waybill fines", value: `−${naira(total("waybillFines"))}`, tone: "red" },
+        { label: "Waybill checks", value: `−${naira(total("waybillCheckFines"))}`, tone: "red" },
+        { label: "Weekly review", value: `−${naira(total("reviewDeduction"))}`, tone: "red" },
         { label: "Paid in all", value: naira(total("payout")), big: true }
       ]} />
     </>
@@ -396,8 +440,8 @@ function How({ data }: { data: LbPage }) {
   const s = data.settings;
   const steps = [
     { letter: "A", tone: "bg-[#EEEBFC] text-[#5B3FD9]", title: `${naira(s.weeklyAmount)} every week`, text: "Each week runs Sunday to Saturday and starts with the full bonus." },
-    { letter: "B", tone: "bg-rose-50 text-rose-600", title: "What comes off", text: `A delivered order is due by ${hourText(s.deadlineHour)} the next working day. Still not logged at ${hourText(s.chargeHour)}: ${naira(s.perPiece)} a piece, and again at ${hourText(s.chargeHour)} every working morning until it's logged. A Daily Stock Check missed by ${s.stockCheckHour % 12 || 12}:00 or not fixed within ${s.stockCheckFixMinutes} minutes: ${naira(s.stockCheckAmount)} an agent. Waybill follow-up fines too.` },
-    { letter: "C", tone: "bg-emerald-50 text-emerald-700", title: "What's left is paid", text: "Below zero, the difference is owed and comes off next week, until it's paid back. Sundays and days off never count." }
+    { letter: "B", tone: "bg-rose-50 text-rose-600", title: "What comes off", text: `A delivered order is due by ${hourText(s.deadlineHour)} the next working day. Still not logged at ${hourText(s.chargeHour)}: ${naira(s.perPiece)} a piece, and again at ${hourText(s.chargeHour)} every working morning until it's logged. A Daily Stock Check missed by ${s.stockCheckHour % 12 || 12}:00 or not fixed within ${s.stockCheckFixMinutes} minutes: ${naira(s.stockCheckAmount)} an agent. Waybill follow-up fines too. From ${dayLabel(s.waybillChecksFrom ?? "2026-12-13")}: ${naira(s.waybillCheckAmount ?? 200)} for a waybill marked received sooner than the trip can take (at least 1 hour, longer for far states), a waybill saved a day or more after it was sent, and each hub sent stock with no waybill that day.` },
+    { letter: "C", tone: "bg-emerald-50 text-emerald-700", title: "Weekly review, then paid", text: `After each week the manager scores Accuracy and Speed out of 100; each below 100 takes ${naira(s.reviewDeduction ?? 1000)} off. The week is paid once the Owner locks it. Below zero, the difference is owed and comes off next week. Sundays and days off never count.` }
   ];
   return (
     <div className="grid gap-3 p-4 md:grid-cols-3">
@@ -417,7 +461,7 @@ function How({ data }: { data: LbPage }) {
 
 function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) {
   const s = data.settings;
-  const [form, setForm] = useState({ due: String(s.deadlineHour), charge: String(s.chargeHour), weekly: String(s.weeklyAmount), perPiece: String(s.perPiece), stockAmount: String(s.stockCheckAmount), stockHour: String(s.stockCheckHour), fix: String(s.stockCheckFixMinutes), daysOff: s.daysOff.join(", ") });
+  const [form, setForm] = useState({ due: String(s.deadlineHour), charge: String(s.chargeHour), weekly: String(s.weeklyAmount), perPiece: String(s.perPiece), stockAmount: String(s.stockCheckAmount), stockHour: String(s.stockCheckHour), fix: String(s.stockCheckFixMinutes), daysOff: s.daysOff.join(", "), review: String(s.reviewDeduction ?? 1000), check: String(s.waybillCheckAmount ?? 200) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const num = (v: string) => Number(v.replace(/[,\s₦]/g, ""));
@@ -425,7 +469,7 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
     const off = form.daysOff.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean);
     const bad = off.find((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d));
     if (bad) { setError(`"${bad}" is not a date. Write days off like 2026-12-25.`); return; }
-    const values = [num(form.weekly), num(form.perPiece), num(form.stockAmount), num(form.stockHour), num(form.fix)];
+    const values = [num(form.weekly), num(form.perPiece), num(form.stockAmount), num(form.stockHour), num(form.fix), num(form.review), num(form.check)];
     if (values.some((v) => !Number.isFinite(v) || v < 0)) { setError("Amounts and hours must be numbers."); return; }
     if (num(form.due) > 23 || num(form.charge) > 23 || !Number.isFinite(num(form.due)) || !Number.isFinite(num(form.charge))) { setError("Hours must be 0 to 23 (9 = 9 AM)."); return; }
     if (num(form.charge) < num(form.due)) { setError("The charge hour can't be before the due hour."); return; }
@@ -433,7 +477,7 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
     if (num(form.fix) < 5 || num(form.fix) > 240) { setError("Minutes to fix must be between 5 and 240."); return; }
     setSaving(true); setError("");
     try {
-      await logisticsBonusApi.saveSettings({ deadlineHour: Math.round(num(form.due)), chargeHour: Math.round(num(form.charge)), weeklyAmount: Math.round(values[0]), perPiece: Math.round(values[1]), stockCheckAmount: Math.round(values[2]), stockCheckHour: Math.round(values[3]), stockCheckFixMinutes: Math.round(values[4]), daysOff: off });
+      await logisticsBonusApi.saveSettings({ deadlineHour: Math.round(num(form.due)), chargeHour: Math.round(num(form.charge)), weeklyAmount: Math.round(values[0]), perPiece: Math.round(values[1]), stockCheckAmount: Math.round(values[2]), stockCheckHour: Math.round(values[3]), stockCheckFixMinutes: Math.round(values[4]), reviewDeduction: Math.round(values[5]), waybillCheckAmount: Math.round(values[6]), daysOff: off });
       onSaved();
     } catch (saveError: any) { setError(String(saveError?.message ?? "Could not save. Try again.")); }
     finally { setSaving(false); }
@@ -451,6 +495,8 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
         <label className={label}>Stock check: ₦ an agent<input className={field} inputMode="numeric" value={form.stockAmount} onChange={(e) => setForm({ ...form, stockAmount: e.target.value })} /></label>
         <label className={label}>Stock check due at (hour, 12 = noon)<input className={field} inputMode="numeric" value={form.stockHour} onChange={(e) => setForm({ ...form, stockHour: e.target.value })} /></label>
         <label className={label}>Minutes to fix a count<input className={field} inputMode="numeric" value={form.fix} onChange={(e) => setForm({ ...form, fix: e.target.value })} /></label>
+        <label className={label}>Weekly review: ₦ off for each score below 100<input className={field} inputMode="numeric" value={form.review} onChange={(e) => setForm({ ...form, review: e.target.value })} /></label>
+        <label className={label}>Waybill check: ₦ each<input className={field} inputMode="numeric" value={form.check} onChange={(e) => setForm({ ...form, check: e.target.value })} /></label>
         <label className={label}>Days off (never count)<input className={field} value={form.daysOff} onChange={(e) => setForm({ ...form, daysOff: e.target.value })} placeholder="2026-12-25, 2026-12-26" /></label>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
