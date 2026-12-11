@@ -14,6 +14,7 @@ import { LogMissDisputesPanel } from "../components/LogMissParts";
 import { FineAppealsPanel } from "../components/FineAppealParts";
 import { OrderDecisionsModal, type DecisionKind } from "../components/OrderDecisionsModal";
 import { HeadOfSalesBadge, headOfSalesBonusStatus } from "../components/HeadOfSalesParts";
+import InventoryWeeklyReviewCard from "../components/InventoryWeeklyReviewCard";
 import { bonusComponentsFull, bonusInitialFinal, buildCompanySnapshot, type CompanyWeeklySnapshot, type ManagerBonusPreview, type MonthlyIncentiveReport, type WeeklyReportSnapshot } from "./weekly-report-model";
 import type { HeadOfSalesReview, LogMissDispute, FineAppeal, WeeklyLogMissRow, ManagerFundTotals, WeeklyBonusQuery, WeeklyCompanyReport, WeeklyReportAuditEntry, WeeklyReportCorrection } from "../lib/api";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
@@ -498,6 +499,9 @@ export default function OwnerWeeklyApprovalPage({
                 } />
                 {repTable}
               </Panel>
+
+              {/* Inventory Manager weekly review (Bright, 11 Dec 2026): score check, then lock. */}
+              <InventoryWeeklyReviewCard weekStart={weekStart} />
 
               <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 {managerReportPanel}

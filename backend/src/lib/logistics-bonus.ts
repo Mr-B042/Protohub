@@ -15,6 +15,7 @@ import {
   DEFAULT_BONUS_SETTINGS, addDays, chargeDays, cleanBonusSettings, deadlineFor, lagosDay, nextWorkingDay, atHourMs, weekStartOf, weekStatements, weeksUpTo,
   type BonusSettings, type WeekStatement
 } from "./logistics-bonus-rules.js";
+import { noWaybillReturns, reviewWeekProblem, reviewsFor, runWaybillChecks, shapeReview, waybillChecksFor, type ReviewRow, type WaybillCheckRow } from "./inventory-review.js";
 
 const LOGISTICS_ROLE = "Inventory Manager & Logistics Operations";
 export const WAYBILL_PENALTY_TYPE = "waybill_follow_up_miss";
@@ -51,6 +52,7 @@ export async function saveBonusSettings(orgId: string, byName: string | null, in
     org_id: orgId, weekly_amount: next.weeklyAmount, per_piece: next.perPiece, deadline_hour: next.deadlineHour, charge_hour: next.chargeHour,
     working_days: next.workingDays, days_off: next.daysOff, charges_from: next.chargesFrom, responsible_user_id: next.responsibleUserId,
     stock_check_hour: next.stockCheckHour, stock_check_fix_minutes: next.stockCheckFixMinutes, stock_check_amount: next.stockCheckAmount, stock_check_from: next.stockCheckFrom,
+    review_deduction: next.reviewDeduction, review_from: next.reviewFrom, waybill_check_amount: next.waybillCheckAmount, waybill_checks_from: next.waybillChecksFrom,
     updated_by_name: byName, updated_at: new Date().toISOString()
   }, { onConflict: "org_id" });
   if (error) throw error;
@@ -134,6 +136,14 @@ export async function runLogisticsBonusJob(nowMs = Date.now()) {
     } catch (jobError: any) {
       logger.error("logistics bonus job failed", { orgId: org.id, error: String(jobError?.message ?? jobError) });
     }
+    // Waybill checks (11 Dec 2026): received too fast, entered late, no waybill.
+    try {
+      const settings = await bonusSettingsFor(org.id);
+      const flagged = await runWaybillChecks(org.id, nowMs, settings, await bonusPersonFor(org.id, settings));
+      if (flagged) logger.info("logistics bonus: waybill checks flagged", { orgId: org.id, flagged });
+    } catch (jobError: any) {
+      logger.error("waybill checks job failed", { orgId: org.id, error: String(jobError?.message ?? jobError) });
+    }
   }
 }
 
@@ -170,9 +180,11 @@ async function waybillFinesFor(orgId: string, userId: string, fromDay: string) {
   }));
 }
 
-function totalsByWeek(charges: ChargeRow[], fines: Array<{ weekStart: string; amount: number }>, stockChecks: StockCheckChargeRow[]) {
-  const map = new Map<string, { lateLog: number; waybill: number; stockCheck: number }>();
-  const slot = (week: string) => { if (!map.has(week)) map.set(week, { lateLog: 0, waybill: 0, stockCheck: 0 }); return map.get(week)!; };
+function totalsByWeek(charges: ChargeRow[], fines: Array<{ weekStart: string; amount: number }>, stockChecks: StockCheckChargeRow[], waybillChecks: WaybillCheckRow[] = [], reviews: Map<string, ReviewRow> = new Map()) {
+  const map = new Map<string, { lateLog: number; waybill: number; stockCheck: number; waybillCheck: number; review: number }>();
+  const slot = (week: string) => { if (!map.has(week)) map.set(week, { lateLog: 0, waybill: 0, stockCheck: 0, waybillCheck: 0, review: 0 }); return map.get(week)!; };
+  for (const row of waybillChecks) if (row.state === "charged") slot(String(row.week_start)).waybillCheck += Number(row.amount);
+  for (const [week, row] of reviews) slot(week).review += Number(row.deduction ?? 0);
   for (const charge of charges) if (charge.state === "charged") slot(String(charge.week_start)).lateLog += Number(charge.amount);
   for (const fine of fines) slot(fine.weekStart).waybill += fine.amount;
   for (const row of stockChecks) if (row.state === "charged") slot(String(row.week_start)).stockCheck += Number(row.amount);
@@ -207,8 +219,18 @@ async function statementsFor(orgId: string, settings: BonusSettings, person: { i
   const charges = await chargesFor(orgId, person?.id ?? null, firstWeek);
   const fines = person ? await waybillFinesFor(orgId, person.id, settings.chargesFrom) : [];
   const stockChecks = await stockCheckChargesFor(orgId, person?.id ?? null, firstWeek);
+  const waybillChecks = await waybillChecksFor(orgId, person?.id ?? null, firstWeek);
+  const reviews = await reviewsFor(orgId, firstWeek);
   const weeks = lagosDay(nowMs) < firstWeek ? [] : weeksUpTo(settings.chargesFrom, lagosDay(nowMs));
-  return { charges, fines, stockChecks, statements: weekStatements(weeks, totalsByWeek(charges, fines, stockChecks), settings.weeklyAmount) };
+  const reviewFromWeek = weekStartOf(settings.reviewFrom);
+  // A week from the review start is only paid once its review is locked
+  // (Bright, 11 Dec 2026: the bonus passes through the weekly report).
+  const statements = weekStatements(weeks, totalsByWeek(charges, fines, stockChecks, waybillChecks, reviews), settings.weeklyAmount).map((row) => {
+    const review = reviews.get(row.weekStart);
+    const needsReview = row.weekStart >= reviewFromWeek;
+    return { ...row, needsReview, reviewStatus: needsReview ? (review?.status ?? "waiting") : "not_needed", reviewAccuracy: review?.accuracy_score ?? null, reviewSpeed: review?.speed_score ?? null };
+  });
+  return { charges, fines, stockChecks, waybillChecks, reviews, statements };
 }
 
 /** Everything the page shows for one week (default: this week). */
@@ -216,7 +238,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
   const settings = await bonusSettingsFor(orgId);
   const person = await bonusPersonFor(orgId, settings);
   const today = lagosDay(nowMs);
-  const { charges, fines, stockChecks, statements } = await statementsFor(orgId, settings, person, nowMs);
+  const { charges, fines, stockChecks, waybillChecks, reviews, statements } = await statementsFor(orgId, settings, person, nowMs);
   const thisWeek = weekStartOf(today);
   const weekStart = weekStartInput && /^\d{4}-\d{2}-\d{2}$/.test(weekStartInput) ? weekStartOf(weekStartInput) : thisWeek;
   // A date range (Bright, 2 Dec 2026: Today … This Year): the bonus is weekly,
@@ -227,6 +249,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
     : { from: weekStart, to: addDays(weekStart, 6) };
   const inWeeks = statements.filter((row) => row.weekEnd >= range.from && row.weekStart <= range.to);
   const single: WeekStatement = statements.find((row) => row.weekStart === weekStart) ?? weekStatements([weekStart], new Map(), settings.weeklyAmount)[0];
+  const sumOf = (key: keyof WeekStatement) => inWeeks.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
   const statement: WeekStatement = !rangeInput ? single : inWeeks.length === 0
     ? { ...weekStatements([weekStartOf(range.from)], new Map(), settings.weeklyAmount)[0], weekStart: weekStartOf(range.from), weekEnd: addDays(weekStartOf(range.to), 6), bonus: 0, net: 0, payout: 0 }
     : (() => {
@@ -237,6 +260,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
         bonus: inWeeks.reduce((sum, row) => sum + row.bonus, 0), broughtForward: inWeeks[0].broughtForward,
         lateLogCharges: inWeeks.reduce((sum, row) => sum + row.lateLogCharges, 0), waybillFines: inWeeks.reduce((sum, row) => sum + row.waybillFines, 0),
         stockCheckCharges: inWeeks.reduce((sum, row) => sum + row.stockCheckCharges, 0),
+        waybillCheckFines: sumOf("waybillCheckFines"), reviewDeduction: sumOf("reviewDeduction"),
         net: payout - last.carriedForward, payout, carriedForward: last.carriedForward
       };
     })();
@@ -272,8 +296,16 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
     decidedByName: row.decided_by_name, note: row.decision_note
   }));
 
+  const weekWaybillChecks = waybillChecks.filter((row) => (rangeInput ? inRange(String(row.flag_date)) : String(row.week_start) === weekStart)).map((row) => ({
+    id: row.id, kind: row.kind, waybillId: row.waybill_id, label: row.label, date: String(row.flag_date), amount: Number(row.amount), detail: row.detail ?? {},
+    state: row.state, decidedByName: row.decided_by_name, note: row.decision_note
+  }));
+
   return {
     nowMs, today, settings, person, started,
+    waybillChecks: weekWaybillChecks,
+    review: rangeInput ? null : shapeReview(reviews.get(weekStart)),
+    reviewNeeded: !rangeInput && weekStart >= weekStartOf(settings.reviewFrom),
     week: statement,
     range, weekCount: rangeInput ? inWeeks.length : 1,
     weeks: [...(rangeInput ? inWeeks : statements)].reverse(),
@@ -284,7 +316,7 @@ export async function bonusPage(orgId: string, weekStartInput: string | null, no
   };
 }
 
-export async function cancelCharge(orgId: string, chargeId: string, owner: { name: string | null }, note: string, table: "logistics_log_charges" | "stock_check_charges" = "logistics_log_charges") {
+export async function cancelCharge(orgId: string, chargeId: string, owner: { name: string | null }, note: string, table: "logistics_log_charges" | "stock_check_charges" | "waybill_check_flags" = "logistics_log_charges") {
   const { data, error } = await supabase.from(table).select("id, state").eq("org_id", orgId).eq("id", chargeId).maybeSingle();
   if (error) throw error;
   if (!data) throw new BonusError(404, "That charge was not found.");
@@ -309,14 +341,56 @@ export async function bonusPayrollFor(orgId: string, month: string, nowMs = Date
   if (!person) return null;
   const { statements } = await statementsFor(orgId, settings, person, nowMs);
   const today = lagosDay(nowMs);
-  // Only finished weeks pay; this week is still running.
-  const inMonth = statements.filter((row) => row.weekEnd.slice(0, 7) === month && row.weekEnd < today);
+  // Only finished weeks pay; this week is still running. From the review
+  // start, a week pays only once the Owner has locked its weekly review.
+  const finished = statements.filter((row) => row.weekEnd.slice(0, 7) === month && row.weekEnd < today);
+  const inMonth = finished.filter((row) => !row.needsReview || row.reviewStatus === "locked");
   return {
     userId: person.id,
     payout: inMonth.reduce((sum, row) => sum + row.payout, 0),
     weeks: inMonth,
+    heldWeeks: finished.filter((row) => !inMonth.includes(row)).map((row) => row.weekStart),
     waybillFinesInsideBonusFrom: settings.chargesFrom
   };
 }
 
 export { addDays };
+
+// ── Weekly review (Bright, 11 Dec 2026) ─────────────────────────────────────
+
+/** What the Manager / Owner sees to score one week: the scores and what the system found. */
+export async function reviewPage(orgId: string, weekInput: string | null, nowMs = Date.now()) {
+  const settings = await bonusSettingsFor(orgId);
+  const person = await bonusPersonFor(orgId, settings);
+  const today = lagosDay(nowMs);
+  // Default: the last finished week.
+  const weekStart = weekInput && /^\d{4}-\d{2}-\d{2}$/.test(weekInput) ? weekStartOf(weekInput) : addDays(weekStartOf(today), -7);
+  const { charges, fines, stockChecks, waybillChecks, reviews, statements } = await statementsFor(orgId, settings, person, nowMs);
+  const statement = statements.find((row) => row.weekStart === weekStart) ?? null;
+  const inWeek = <T extends { week_start?: string; weekStart?: string }>(row: T) => String(row.week_start ?? row.weekStart) === weekStart;
+  const charged = (row: { state?: string }) => row.state === "charged";
+  const lateLogs = charges.filter(inWeek).filter(charged);
+  const stock = stockChecks.filter(inWeek).filter(charged);
+  const wbFines = fines.filter(inWeek);
+  const checks = waybillChecks.filter(inWeek);
+  const count = (list: Array<{ amount: number | string }>) => ({ count: list.length, amount: list.reduce((sum, row) => sum + Number(row.amount), 0) });
+  return {
+    nowMs, today, weekStart, weekEnd: addDays(weekStart, 6), person,
+    settings: { reviewDeduction: settings.reviewDeduction, reviewFrom: settings.reviewFrom, waybillCheckAmount: settings.waybillCheckAmount, weeklyAmount: settings.weeklyAmount },
+    weekProblem: reviewWeekProblem(weekStart, settings, nowMs),
+    review: shapeReview(reviews.get(weekStart)),
+    statement,
+    facts: {
+      lateLogs: count(lateLogs),
+      stockMissed: count(stock.filter((row) => row.kind === "missed")),
+      stockNotFixed: count(stock.filter((row) => row.kind === "mismatch")),
+      stockCopied: count(stock.filter((row) => row.kind === "copied_count")),
+      waybillFollowUp: count(wbFines),
+      tooFast: count(checks.filter(charged).filter((row) => row.kind === "too_fast")),
+      lateEntry: count(checks.filter(charged).filter((row) => row.kind === "late_entry")),
+      noWaybill: count(checks.filter(charged).filter((row) => row.kind === "no_waybill")),
+      returnsNoWaybill: person && weekStart >= weekStartOf(settings.chargesFrom) ? await noWaybillReturns(orgId, person.id, weekStart) : { lines: 0, pieces: 0, hubs: 0 }
+    },
+    waybillChecks: checks.map((row) => ({ id: row.id, kind: row.kind, waybillId: row.waybill_id, label: row.label, date: String(row.flag_date), amount: Number(row.amount), detail: row.detail ?? {}, state: row.state, decidedByName: row.decided_by_name, note: row.decision_note }))
+  };
+}

@@ -77,3 +77,20 @@ test("settings clean up bad values", () => {
   assert.deepEqual(s.daysOff, ["2026-12-25"]);
   assert.equal(s.chargesFrom, "2026-12-07");
 });
+
+test("waybill checks and the weekly review come off the week too", () => {
+  const [week] = weekStatements(["2026-12-13"], new Map([["2026-12-13", { lateLog: 500, waybill: 0, stockCheck: 100, waybillCheck: 400, review: 2000 }]]), 7500);
+  assert.equal(week.waybillCheckFines, 400);
+  assert.equal(week.reviewDeduction, 2000);
+  assert.equal(week.net, 7500 - 500 - 100 - 400 - 2000);
+  assert.equal(week.payout, 4500);
+});
+
+test("new settings default to the 13 Dec start", () => {
+  const s = cleanBonusSettings({});
+  assert.equal(s.reviewDeduction, 1000);
+  assert.equal(s.waybillCheckAmount, 200);
+  assert.equal(s.reviewFrom, "2026-12-13");
+  assert.equal(s.waybillChecksFrom, "2026-12-13");
+  assert.equal(cleanBonusSettings({ review_deduction: 500, waybill_check_amount: 300 }).reviewDeduction, 500);
+});

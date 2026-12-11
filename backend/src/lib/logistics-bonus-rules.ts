@@ -33,12 +33,20 @@ export type BonusSettings = {
   stockCheckFixMinutes: number;
   stockCheckAmount: number;
   stockCheckFrom: string;
+  /** Weekly review (11 Dec 2026): Accuracy + Speed out of 100, each below 100 takes this off. */
+  reviewDeduction: number;
+  /** First week (its Sunday or any day in it) that needs a locked review before it is paid. */
+  reviewFrom: string;
+  /** Waybill checks (11 Dec 2026): received too fast, entered late, sent with no waybill. */
+  waybillCheckAmount: number;
+  waybillChecksFrom: string;
 };
 
 export const DEFAULT_BONUS_SETTINGS: BonusSettings = {
   weeklyAmount: 7500, perPiece: 50, deadlineHour: 9, chargeHour: 10, workingDays: [1, 2, 3, 4, 5, 6],
   daysOff: ["2026-12-25", "2026-12-26", "2027-01-01"], chargesFrom: "2026-12-07", responsibleUserId: null,
-  stockCheckHour: 12, stockCheckFixMinutes: 30, stockCheckAmount: 100, stockCheckFrom: "2026-12-07"
+  stockCheckHour: 12, stockCheckFixMinutes: 30, stockCheckAmount: 100, stockCheckFrom: "2026-12-07",
+  reviewDeduction: 1000, reviewFrom: "2026-12-13", waybillCheckAmount: 200, waybillChecksFrom: "2026-12-13"
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -69,7 +77,11 @@ export function cleanBonusSettings(raw: Record<string, unknown> | null | undefin
     stockCheckHour: intIn(pick("stock_check_hour", "stockCheckHour"), 0, 23, DEFAULT_BONUS_SETTINGS.stockCheckHour),
     stockCheckFixMinutes: intIn(pick("stock_check_fix_minutes", "stockCheckFixMinutes"), 5, 240, DEFAULT_BONUS_SETTINGS.stockCheckFixMinutes),
     stockCheckAmount: money(pick("stock_check_amount", "stockCheckAmount"), DEFAULT_BONUS_SETTINGS.stockCheckAmount),
-    stockCheckFrom: DATE_RE.test(String(pick("stock_check_from", "stockCheckFrom") ?? "")) ? String(pick("stock_check_from", "stockCheckFrom")) : DEFAULT_BONUS_SETTINGS.stockCheckFrom
+    stockCheckFrom: DATE_RE.test(String(pick("stock_check_from", "stockCheckFrom") ?? "")) ? String(pick("stock_check_from", "stockCheckFrom")) : DEFAULT_BONUS_SETTINGS.stockCheckFrom,
+    reviewDeduction: money(pick("review_deduction", "reviewDeduction"), DEFAULT_BONUS_SETTINGS.reviewDeduction),
+    reviewFrom: DATE_RE.test(String(pick("review_from", "reviewFrom") ?? "")) ? String(pick("review_from", "reviewFrom")) : DEFAULT_BONUS_SETTINGS.reviewFrom,
+    waybillCheckAmount: money(pick("waybill_check_amount", "waybillCheckAmount"), DEFAULT_BONUS_SETTINGS.waybillCheckAmount),
+    waybillChecksFrom: DATE_RE.test(String(pick("waybill_checks_from", "waybillChecksFrom") ?? "")) ? String(pick("waybill_checks_from", "waybillChecksFrom")) : DEFAULT_BONUS_SETTINGS.waybillChecksFrom
   };
 }
 
@@ -129,6 +141,10 @@ export type WeekStatement = {
   waybillFines: number;
   /** Daily Stock Check: missed or not fixed in time. */
   stockCheckCharges: number;
+  /** Waybill checks: received too fast, entered late, sent with no waybill. */
+  waybillCheckFines: number;
+  /** Weekly review: Accuracy / Speed below 100. */
+  reviewDeduction: number;
   /** bonus − broughtForward − charges; below zero means money owed. */
   net: number;
   /** What is paid for the week (never below zero). */
@@ -141,16 +157,18 @@ export type WeekStatement = {
  * Weeks in order, each one's owed amount carried into the next.
  * `charges` maps weekStart → { lateLog, waybill } in naira.
  */
-export type WeekCharges = { lateLog: number; waybill: number; stockCheck?: number };
+export type WeekCharges = { lateLog: number; waybill: number; stockCheck?: number; waybillCheck?: number; review?: number };
 export function weekStatements(weekStarts: string[], charges: Map<string, WeekCharges>, weeklyAmount: number): WeekStatement[] {
   let owed = 0;
   return [...weekStarts].sort().map((weekStart) => {
     const c = charges.get(weekStart) ?? { lateLog: 0, waybill: 0 };
     const stockCheck = c.stockCheck ?? 0;
-    const net = weeklyAmount - owed - c.lateLog - c.waybill - stockCheck;
+    const waybillCheck = c.waybillCheck ?? 0;
+    const review = c.review ?? 0;
+    const net = weeklyAmount - owed - c.lateLog - c.waybill - stockCheck - waybillCheck - review;
     const statement: WeekStatement = {
       weekStart, weekEnd: addDays(weekStart, 6), bonus: weeklyAmount, broughtForward: owed,
-      lateLogCharges: c.lateLog, waybillFines: c.waybill, stockCheckCharges: stockCheck, net, payout: Math.max(0, net), carriedForward: Math.max(0, -net)
+      lateLogCharges: c.lateLog, waybillFines: c.waybill, stockCheckCharges: stockCheck, waybillCheckFines: waybillCheck, reviewDeduction: review, net, payout: Math.max(0, net), carriedForward: Math.max(0, -net)
     };
     owed = statement.carriedForward;
     return statement;
