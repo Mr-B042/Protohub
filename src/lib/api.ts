@@ -6758,6 +6758,71 @@ export const stockBuyingApi = {
     get<StockProductDetail>(`/api/stock-buying/health/product?productId=${encodeURIComponent(productId)}${opts.month ? `&month=${opts.month}` : ""}${opts.period ? `&period=${opts.period}` : ""}${opts.windowDays ? `&window=${opts.windowDays}` : ""}`)
 };
 
+// ── Loan Turnover (Owner, migration 389) ─────────────────────────────────────
+export type LoanInterestMode = "amount" | "percent" | "percent_month";
+export type LoanHealth = "paid_off" | "safe" | "tight" | "at_risk" | "overdue" | "not_started";
+export type LoanInstallmentState = "paid" | "part_paid" | "overdue" | "due_soon" | "upcoming";
+export type LoanInstallment = { position: number; dueOn: string; amount: number; paid: number; left: number; daysAway: number; state: LoanInstallmentState };
+export type LoanRound = {
+  round: number; pieces: number; arrived: number; sold: number; left: number; stockCost: number; fees: number; earned: number; paidIn: number;
+  withAgent: number; costOfSold: number; waybills: number; firstArrived: string | null; lastSale: string | null; soldPct: number;
+  status: "on_the_way" | "selling" | "sold_out"; daysToSell: number | null;
+};
+export type LoanSummary = {
+  interest: number; toPay: number; repaid: number; owedLeft: number; paidPct: number;
+  installments: LoanInstallment[]; next: (LoanInstallment & { daysToNext: number }) | null;
+  rounds: LoanRound[]; roundsDone: number; turnovers: number; targetTurnovers: number;
+  pieces: number; sold: number; piecesLeft: number; piecesOnTheWay: number; stockCost: number; fees: number; spent: number;
+  earned: number; paidIn: number; withAgent: number; costOfSold: number; costLeft: number;
+  pot: number; unusedLoan: number; ownMoneyAdded: number; firstRoundCost: number;
+  paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
+  needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
+  stockLeftValue: number | null; stillComing: number; coverage: number | null;
+  health: LoanHealth; profitSoFar: number; expectedProfit: number | null; marginBeforeInterest: number | null; returnOnLoan: number | null;
+  weeks: Array<{ week: string; pieces: number; earned: number }>;
+};
+export type LoanHub = {
+  key: string; agentId: string; locationId: string | null; hubLabel: string; state: string; pieces: number; sold: number; left: number; onTheWay: number;
+  earned: number; paidIn: number; withAgent: number; stockCost: number; soldPct: number; lastSale: string | null; waybills: number;
+  products: Array<{ productId: string; productName: string; pieces: number; sold: number }>;
+};
+export type LoanWaybill = {
+  waybillId: string; round: number; found: boolean; status: string; dispatchedOn: string | null; receivedOn: string | null; hubLabel: string; state: string;
+  pieces: number; sold: number; stockCost: number; fee: number; products: Array<{ productName: string; pieces: number; sold: number }>; addedByName: string;
+};
+export type LoanRecord = {
+  id: string; lender: string; amount: number; receivedOn: string; interestMode: LoanInterestMode; interestValue: number; interestTotal: number;
+  targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
+};
+export type LoanEntry = {
+  loan: LoanRecord; summary: LoanSummary; hubs: LoanHub[]; waybills: LoanWaybill[];
+  repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
+};
+export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };
+export type LoanWaybillOption = {
+  id: string; status: string; dispatchedOn: string; receivedOn: string | null; agentId: string; agentName: string; hubName: string; state: string;
+  from: string; fromAgent: boolean; pieces: number; stockCost: number; fee: number; products: Array<{ productName: string; pieces: number }>;
+  tickedTo: { loanId: string; round: number; lender: string } | null;
+};
+export type LoanTermsInput = {
+  lender: string; amount: number; receivedOn: string; interestMode: LoanInterestMode; interestValue: number; targetTurnovers: number;
+  note?: string | null; installments: Array<{ dueOn: string; amount: number }>;
+};
+
+export const loansApi = {
+  book: () => get<LoanBook>("/api/loans"),
+  waybillOptions: (days = 90) => get<{ waybills: LoanWaybillOption[] }>(`/api/loans/waybill-options?days=${days}`),
+  create: (body: LoanTermsInput) => post<{ id: string }>("/api/loans", body),
+  update: (id: string, body: LoanTermsInput) => put<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}`, body),
+  remove: (id: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}`),
+  setStatus: (id: string, status: "active" | "closed") => post<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/status`, { status }),
+  tick: (id: string, waybillIds: string[], round: number) => post<{ ok: boolean; added: number }>(`/api/loans/${encodeURIComponent(id)}/waybills`, { waybillIds, round }),
+  setRound: (id: string, waybillId: string, round: number) => patch<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`, { round }),
+  untick: (id: string, waybillId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`),
+  repay: (id: string, body: { paidOn: string; amount: number; note?: string | null }) => post<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments`, body),
+  removeRepayment: (id: string, repaymentId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments/${encodeURIComponent(repaymentId)}`)
+};
+
 export const stockIntelApi = {
   sold: (args: { start: string; end: string; productId?: string | null }) =>
     get<StockSoldData>(`/api/stock-intel/sold?start=${args.start}&end=${args.end}${args.productId ? `&productId=${encodeURIComponent(args.productId)}` : ""}`),

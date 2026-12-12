@@ -1,0 +1,245 @@
+import { Router, type Request, type Response } from "express";
+import { z } from "zod";
+import { supabase } from "../lib/supabase.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
+import { humanFirstMessage } from "../lib/validation-message.js";
+import { isMissingTable, loadLoanBook, loadWaybillOptions, unitCostSnapshot } from "../lib/loan-data.js";
+import { interestTotal, planProblem } from "../lib/loan-model.js";
+
+// ── Loan Turnover (Owner) ───────────────────────────────────────────────────
+// GET    /api/loans                              every loan with its full picture
+// GET    /api/loans/waybill-options?days=        waybills to agent hubs that can be ticked
+// POST   /api/loans                              new loan: lender, amount, interest, payment dates
+// PUT    /api/loans/:id                          change the terms / payment dates
+// DELETE /api/loans/:id                          remove a loan typed by mistake
+// POST   /api/loans/:id/status                   close (paid off / stop tracking) or reopen
+// POST   /api/loans/:id/waybills                 tick waybills to the loan, for one round
+// PATCH  /api/loans/:id/waybills/:waybillId      move a ticked waybill to another round
+// DELETE /api/loans/:id/waybills/:waybillId      untick
+// POST   /api/loans/:id/repayments               record money paid back
+// DELETE /api/loans/:id/repayments/:repaymentId  remove a payment typed by mistake
+//
+// Owner only. Records only (Bright: "loan page only"): never moves stock,
+// never writes an expense, never touches a bank account.
+
+const router = Router();
+router.use(requireAuth);
+router.use(requireRole("Owner"));
+
+const NOT_READY = "Loan Turnover is still being set up on the database. Try again in a few minutes.";
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
+
+const branchOf = (req: Request, res: Response) => {
+  const branchId = req.user!.branchId;
+  if (!branchId) { res.status(400).json({ error: "Open a branch first." }); return null; }
+  return branchId;
+};
+
+const fail = (res: Response, where: string, what: string, error: any) => {
+  if (isMissingTable(error)) return res.status(503).json({ error: NOT_READY });
+  console.error(`[loans ${where}]`, error?.message ?? error);
+  return res.status(500).json({ error: `${what}: ${error?.message ?? "unknown problem"}. Try again.` });
+};
+
+async function ownLoan(req: Request, branchId: string, id: string) {
+  const { data, error } = await supabase.from("loans").select("id, lender, amount, received_on")
+    .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data as { id: string; lender: string; amount: number; received_on: string } | null;
+}
+
+router.get("/", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try { res.json(await loadLoanBook({ orgId: req.user!.orgId, branchId })); }
+  catch (error) { fail(res, "book", "Loans did not load", error); }
+});
+
+router.get("/waybill-options", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try { res.json({ waybills: await loadWaybillOptions({ orgId: req.user!.orgId, branchId, days: Number(req.query.days ?? 90) || 90 }) }); }
+  catch (error) { fail(res, "options", "Waybills did not load", error); }
+});
+
+const termsSchema = z.object({
+  lender: z.string().trim().min(2, "Type who lent the money.").max(120),
+  amount: z.number().positive("Type the amount you borrowed."),
+  receivedOn: day,
+  interestMode: z.enum(["amount", "percent", "percent_month"]),
+  interestValue: z.number().min(0, "Interest can't be below zero."),
+  targetTurnovers: z.number().int().min(1).max(12),
+  note: z.string().trim().max(500).optional().nullable(),
+  installments: z.array(z.object({ dueOn: day, amount: z.number().positive("Each payment needs an amount above zero.") })).min(1, "Add at least one payment date.").max(24)
+});
+
+function checkTerms(body: z.infer<typeof termsSchema>) {
+  const installments = [...body.installments].sort((a, b) => a.dueOn.localeCompare(b.dueOn)).map((i, idx) => ({ position: idx + 1, ...i }));
+  const interest = interestTotal({ amount: body.amount, receivedOn: body.receivedOn, interestMode: body.interestMode, interestValue: body.interestValue, installments });
+  return { installments, interest, problem: planProblem({ amount: body.amount, receivedOn: body.receivedOn, interest, installments }) };
+}
+
+async function writeInstallments(orgId: string, loanId: string, installments: Array<{ position: number; dueOn: string; amount: number }>) {
+  const del = await supabase.from("loan_installments").delete().eq("loan_id", loanId);
+  if (del.error) throw del.error;
+  const ins = await supabase.from("loan_installments").insert(installments.map((i) => ({ org_id: orgId, loan_id: loanId, position: i.position, due_on: i.dueOn, amount: i.amount })));
+  if (ins.error) throw ins.error;
+}
+
+router.post("/", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = termsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  const body = parsed.data;
+  const { installments, interest, problem } = checkTerms(body);
+  if (problem) return res.status(400).json({ error: problem });
+  try {
+    const { data, error } = await supabase.from("loans").insert({
+      org_id: req.user!.orgId, branch_id: branchId, lender: body.lender, amount: body.amount, received_on: body.receivedOn,
+      interest_mode: body.interestMode, interest_value: body.interestValue, interest_total: interest,
+      target_turnovers: body.targetTurnovers, note: body.note || null,
+      created_by: req.user!.id, created_by_name: req.user!.name ?? ""
+    }).select("id").single();
+    if (error) throw error;
+    try { await writeInstallments(req.user!.orgId, String(data.id), installments); }
+    catch (instError) { await supabase.from("loans").delete().eq("id", data.id); throw instError; }
+    res.status(201).json({ id: String(data.id) });
+  } catch (error) { fail(res, "create", "The loan was not saved", error); }
+});
+
+router.put("/:id", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = termsSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  const body = parsed.data;
+  const { installments, interest, problem } = checkTerms(body);
+  if (problem) return res.status(400).json({ error: problem });
+  try {
+    if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });
+    const { error } = await supabase.from("loans").update({
+      lender: body.lender, amount: body.amount, received_on: body.receivedOn, interest_mode: body.interestMode,
+      interest_value: body.interestValue, interest_total: interest, target_turnovers: body.targetTurnovers,
+      note: body.note || null, updated_at: new Date().toISOString()
+    }).eq("id", req.params.id);
+    if (error) throw error;
+    await writeInstallments(req.user!.orgId, req.params.id, installments);
+    res.json({ ok: true });
+  } catch (error) { fail(res, "update", "The changes were not saved", error); }
+});
+
+router.delete("/:id", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });
+    const { error } = await supabase.from("loans").delete().eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (error) { fail(res, "delete", "The loan was not removed", error); }
+});
+
+router.post("/:id/status", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ status: z.enum(["active", "closed"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  try {
+    if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });
+    const closed = parsed.data.status === "closed";
+    const { error } = await supabase.from("loans").update({ status: parsed.data.status, closed_at: closed ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", req.params.id);
+    if (error) throw error;
+    res.json({ ok: true });
+  } catch (error) { fail(res, "status", "The loan was not updated", error); }
+});
+
+const roundSchema = z.number().int().min(1, "Round must be 1 or more.").max(12, "Round can't be above 12.");
+
+router.post("/:id/waybills", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ waybillIds: z.array(z.string().min(1)).min(1, "Tick at least one waybill.").max(200), round: roundSchema }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  const { waybillIds, round } = parsed.data;
+  try {
+    if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });
+    const ids = [...new Set(waybillIds)];
+    const snaps = await unitCostSnapshot(req.user!.orgId, ids);
+    const bad = ids.filter((id) => { const s = snaps.find((x) => x.id === id); return !s || s.branchId !== branchId || !s.toAgent || s.status === "Cancelled"; });
+    if (bad.length) return res.status(400).json({ error: `${bad.join(", ")} can't be ticked: only waybills to an agent in this branch that are not cancelled.` });
+    const { data: taken, error: takenError } = await supabase.from("loan_waybills").select("waybill_id, loan_id").eq("org_id", req.user!.orgId).in("waybill_id", ids);
+    if (takenError) throw takenError;
+    if ((taken ?? []).length) {
+      const list = (taken as any[]).map((t) => t.waybill_id).join(", ");
+      return res.status(409).json({ error: `${list} ${taken!.length === 1 ? "is" : "are"} already ticked to a loan. Untick ${taken!.length === 1 ? "it" : "them"} there first, so stock is never counted twice.` });
+    }
+    const { error } = await supabase.from("loan_waybills").insert(ids.map((id) => ({
+      org_id: req.user!.orgId, branch_id: branchId, loan_id: req.params.id, waybill_id: id, round,
+      unit_costs: snaps.find((s) => s.id === id)!.unitCosts, added_by: req.user!.id, added_by_name: req.user!.name ?? ""
+    })));
+    if (error) {
+      if ((error as any).code === "23505") return res.status(409).json({ error: "One of those waybills was just ticked to a loan. Refresh and try again." });
+      throw error;
+    }
+    res.status(201).json({ ok: true, added: ids.length });
+  } catch (error) { fail(res, "tick", "The waybills were not ticked", error); }
+});
+
+router.patch("/:id/waybills/:waybillId", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ round: roundSchema }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  try {
+    const { data, error } = await supabase.from("loan_waybills").update({ round: parsed.data.round })
+      .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("loan_id", req.params.id).eq("waybill_id", req.params.waybillId).select("id");
+    if (error) throw error;
+    if (!data?.length) return res.status(404).json({ error: "That waybill isn't ticked to this loan." });
+    res.json({ ok: true });
+  } catch (error) { fail(res, "round", "The round was not changed", error); }
+});
+
+router.delete("/:id/waybills/:waybillId", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    const { data, error } = await supabase.from("loan_waybills").delete()
+      .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("loan_id", req.params.id).eq("waybill_id", req.params.waybillId).select("id");
+    if (error) throw error;
+    if (!data?.length) return res.status(404).json({ error: "That waybill isn't ticked to this loan." });
+    res.json({ ok: true });
+  } catch (error) { fail(res, "untick", "The waybill was not unticked", error); }
+});
+
+router.post("/:id/repayments", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ paidOn: day, amount: z.number().positive("Type how much you paid back."), note: z.string().trim().max(300).optional().nullable() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
+  try {
+    const loan = await ownLoan(req, branchId, req.params.id);
+    if (!loan) return res.status(404).json({ error: "That loan isn't in this branch." });
+    if (parsed.data.paidOn < String(loan.received_on)) return res.status(400).json({ error: "That date is before you got the loan." });
+    const { error } = await supabase.from("loan_repayments").insert({
+      org_id: req.user!.orgId, loan_id: req.params.id, paid_on: parsed.data.paidOn, amount: parsed.data.amount,
+      note: parsed.data.note || null, created_by: req.user!.id, created_by_name: req.user!.name ?? ""
+    });
+    if (error) throw error;
+    res.status(201).json({ ok: true });
+  } catch (error) { fail(res, "repay", "The payment was not saved", error); }
+});
+
+router.delete("/:id/repayments/:repaymentId", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  try {
+    if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });
+    const { data, error } = await supabase.from("loan_repayments").delete().eq("loan_id", req.params.id).eq("id", req.params.repaymentId).select("id");
+    if (error) throw error;
+    if (!data?.length) return res.status(404).json({ error: "That payment isn't on this loan." });
+    res.json({ ok: true });
+  } catch (error) { fail(res, "unrepay", "The payment was not removed", error); }
+});
+
+export default router;
