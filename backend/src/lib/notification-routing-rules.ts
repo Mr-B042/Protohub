@@ -23,11 +23,11 @@ type AlertDef = { label: string; group: "Orders" | "Follow-ups" | "Abandoned car
 
 export const ALERTS: Record<AlertKey, AlertDef> = {
   order_new:         { group: "Orders", label: "New order", hint: "A new order comes in.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
-  order_confirmed:   { group: "Orders", label: "Order confirmed", hint: "The customer confirmed the order.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: false, push: true, stay: false } },
+  order_confirmed:   { group: "Orders", label: "Order confirmed (Pending / Ready / Scheduled)", hint: "The customer confirmed the order. The alert says the exact status: Order Pending, Order Ready or Order Scheduled with the day.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: false, push: true, stay: false } },
   order_delivered:   { group: "Orders", label: "Order delivered", hint: "The order was delivered.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
   order_failed:      { group: "Orders", label: "Order failed", hint: "Delivery failed.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: false, push: true, stay: true } },
   order_cancelled:   { group: "Orders", label: "Order cancelled", hint: "The order was cancelled.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: false, push: true, stay: true } },
-  order_rescheduled: { group: "Orders", label: "Order rescheduled", hint: "The delivery date was moved.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
+  order_rescheduled: { group: "Orders", label: "Order rescheduled", hint: "The order was set to Rescheduled; the alert gives the new day.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
   order_assigned:    { group: "Orders", label: "Order assigned", hint: "An order was given to a rep.", repApplies: true, defaults: { roles: [], rep: true, push: true, stay: false } },
   order_recovered:   { group: "Orders", label: "Recovered order", hint: "An order that came in while the system was down.", repApplies: true, defaults: { roles: ["Owner", "Admin"], rep: true, push: true, stay: false } },
   order_late_send:   { group: "Orders", label: "Order not sent out in 15 min", hint: "A rep left an order in New past 15 working minutes (from 10am, 11am on Mondays).", repApplies: true, defaults: { roles: ["Owner", "Admin", "Manager"], rep: false, push: true, stay: false } },

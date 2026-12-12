@@ -26,6 +26,7 @@ import {
   sendInternalDeliveredEmail
 } from "../lib/mailer.js";
 import { notifyOrderEvent } from "../lib/order-notifications.js";
+import { orderStatusLabel, scheduledLabel } from "../lib/order-status-label.js";
 import { hideSilentOrders, productLaunch } from "../lib/product-launch.js";
 import { sendNewOrderSms, sendOrderStatusSms } from "../lib/sms.js";
 import {
@@ -2134,12 +2135,20 @@ router.patch("/:id/status", requireRole("Owner", "Admin", "Manager", "Sales Rep"
     return;
   }
 
-  // In-app notifications
-  await notifyOrderEvent(req.user!.orgId, {
+  // In-app notifications, by the exact status the app shows (Ready, Scheduled,
+  // Rescheduled...), not the stored one. A save that changes nothing a person
+  // would see (same status, same label, same day) sends nothing: one order sent
+  // "Order Confirmed" three times in four minutes (12 Dec 2026).
+  const labelBefore = existing ? orderStatusLabel(existing) : null;
+  const labelAfter = orderStatusLabel(data);
+  const dayBefore = existing ? scheduledLabel(existing) : null;
+  const dayAfter = scheduledLabel(data);
+  const nothingNew = existing?.status === status && labelBefore === labelAfter && dayBefore === dayAfter;
+  if (!nothingNew) await notifyOrderEvent(req.user!.orgId, {
     id: data.id, customer: data.customer, phone: data.phone, amount: data.amount, currency: data.currency,
     productName: data.product_name, packageName: data.package_name,
     assignedRepId: data.assigned_rep_id
-  }, status);
+  }, status, { label: labelAfter, day: dayAfter });
 
   // Customer: status change email
   sendOrderStatusEmail(req.user!.orgId, {

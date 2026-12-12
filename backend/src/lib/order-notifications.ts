@@ -92,15 +92,28 @@ const STATUS_CONFIG: Record<string, { type: string; title: string; recipientRole
   Assigned:     { type: "order_assigned",     title: "Order Assigned",     recipientRoles: [],        includeRep: true },
 };
 
+/** The exact status the app shows (Pending, Ready, Scheduled, Rescheduled...) and the delivery day. */
+export type OrderStatusDetail = { label: string; day?: string | null };
+
 /**
  * Create in-app notifications + send push for an order status event.
  * Awaited by the caller but never throws — logs errors internally.
+ *
+ * `detail` (Bright, 12 Dec 2026): a confirmed order is announced by the exact
+ * status the app shows ("Order Ready", "Order Scheduled · Mon 14 Dec"), not
+ * "Order Confirmed"; a Postponed order set to Rescheduled is announced as
+ * "Order Rescheduled". Other Postponed results (Call Back, Not Answering...)
+ * stay silent as before.
  */
-export async function notifyOrderEvent(orgId: string, order: OrderContext, toStatus: string) {
-  const config = STATUS_CONFIG[toStatus];
+export async function notifyOrderEvent(orgId: string, order: OrderContext, toStatus: string, detail?: OrderStatusDetail) {
+  const event = toStatus === "Postponed" && detail?.label === "Rescheduled" ? "Rescheduled" : toStatus;
+  const config = STATUS_CONFIG[event];
   if (!config) return; // Postponed and other untracked statuses — no notification
+  const exact = detail && (event === "Confirmed" || event === "Rescheduled");
+  const headline = exact ? `Order ${detail!.label}` : config.title;
+  const dayNote = exact && detail!.day && (detail!.label === "Scheduled" || detail!.label === "Rescheduled") ? ` · ${detail!.day}` : "";
   // Telegram has its own recipients (Telegram Automation Center), not Alert routing.
-  void telegramOrderEvent(orgId, order.id, toStatus);
+  void telegramOrderEvent(orgId, order.id, event, detail);
 
   try {
     // A Silent Test order (Product Launch) is the Owner's alone: no rep, Admin
@@ -114,7 +127,8 @@ export async function notifyOrderEvent(orgId: string, order: OrderContext, toSta
 
     if (recipients.size === 0) return;
 
-    const title = `${silent ? `${LAUNCH_STAGE_LABEL.silent} · ` : ""}${config.title} #${order.id}`;
+    // e.g. "Order Ready #7148", "Order Scheduled #7148 · Mon 14 Dec"
+    const title = `${silent ? `${LAUNCH_STAGE_LABEL.silent} · ` : ""}${headline} #${order.id}${dayNote}`;
     const branding = await getOrgPushBranding(orgId);
 
     const rows = [...recipients.entries()].map(([recipientId, role]) => ({
@@ -139,7 +153,7 @@ export async function notifyOrderEvent(orgId: string, order: OrderContext, toSta
           body: pushSummaryFor(role, order),
           kind: config.type,
           url: orderLinkForRole(role, order.id),
-          tag: `order-${order.id}-${toStatus}`,
+          tag: `order-${order.id}-${detail?.label ?? event}`,
           brandName: branding.brandName,
           brandLogo: branding.brandLogo
         }).catch((err) => console.warn("[order-notifications] push send error:", err))
