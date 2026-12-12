@@ -228,8 +228,10 @@ export function orderPath(role: string, orderId: string) {
 }
 
 /** An order event, worded for one recipient's role. */
-export function orderDraft(trigger: TriggerKey, order: OrderInfo, role: string): Draft {
-  const head = ORDER_HEAD[trigger] ?? { icon: "📦", title: "ORDER UPDATE" };
+export function orderDraft(trigger: TriggerKey, order: OrderInfo, role: string, detail?: { label: string; day?: string | null }): Draft {
+  const base = ORDER_HEAD[trigger] ?? { icon: "📦", title: "ORDER UPDATE" };
+  // The exact status the app shows (Ready, Scheduled...) instead of "Confirmed".
+  const head = detail && (trigger === "order_confirmed" || trigger === "order_rescheduled") ? { icon: base.icon, title: `ORDER ${detail.label.toUpperCase()}` } : base;
   const customerOk = seesCustomer(role);
   const lines = [
     `${head.icon} <b>${head.title}</b>`,
@@ -239,6 +241,7 @@ export function orderDraft(trigger: TriggerKey, order: OrderInfo, role: string):
     ...(customerOk && order.amount != null ? [`Amount: ${naira(order.amount)}`] : []),
     ...(customerOk && order.customer ? [`Customer: ${tgEscape(order.customer)}`] : []),
     ...(placeLine(order) ? [`Location: ${tgEscape(placeLine(order))}`] : []),
+    ...(detail?.day && (detail.label === "Scheduled" || detail.label === "Rescheduled") ? [`Delivery day: ${tgEscape(detail.day)}`] : []),
     ...(order.repName ? [`Assigned to: ${tgEscape(order.repName)}`] : []),
     ...(trigger === "order_failed" && order.callOutcome && customerOk ? [`Reason: ${tgEscape(order.callOutcome.split("\n")[0].slice(0, 160))}`] : [])
   ];

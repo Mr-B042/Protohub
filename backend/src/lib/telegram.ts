@@ -410,7 +410,7 @@ const STATUS_TRIGGER: Record<string, TriggerKey> = {
 };
 
 /** Called where the app announces an order event (order-notifications.ts). Never throws. */
-export async function telegramOrderEvent(orgId: string, orderId: string, status: string) {
+export async function telegramOrderEvent(orgId: string, orderId: string, status: string, detail?: { label: string; day?: string | null }) {
   try {
     const trigger = STATUS_TRIGGER[status];
     if (!trigger) return;
@@ -422,8 +422,9 @@ export async function telegramOrderEvent(orgId: string, orderId: string, status:
     await runTrigger(orgId, trigger, {
       assignedRepId: order.assignedRepId, orderId: order.id, ownerOnly: order.silent, branchId: order.branchId,
       // New/assigned once per order; later status changes once per day.
-      dedupeBase: trigger === "order_new" ? order.id : `${order.id}:${status}:${lagosDateKey()}`,
-      draftFor: (person) => orderDraft(trigger, order, person.role)
+      // The exact status counts: Ready after Pending on the same day is news.
+      dedupeBase: trigger === "order_new" ? order.id : `${order.id}:${status}:${detail?.label ?? ""}:${detail?.day ?? ""}:${lagosDateKey()}`,
+      draftFor: (person) => orderDraft(trigger, order, person.role, detail)
     });
   } catch (error) {
     logger.warn("telegram order event failed", { orgId, orderId, status, error: String((error as Error)?.message ?? error) });
