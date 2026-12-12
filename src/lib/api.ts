@@ -6775,6 +6775,12 @@ export type LoanAdvice = {
   shortBy: number; shortAt: { position: number; dueOn: string } | null; tightest: { position: number; dueOn: string; spare: number } | null;
   series: Array<{ day: number; withRestock: number; keepAll: number; due: number }>;
 };
+export type LoanTurnForecast = {
+  status: "reached" | "on_track" | "behind" | "no_sales" | "no_end"; target: number; now: number; byEnd: number | null;
+  endOn: string | null; daysLeft: number | null; costPerDay: number; piecesPerDay: number | null;
+  needCostPerDay: number | null; needPiecesPerDay: number | null; speedUpPct: number | null; targetDate: string | null; reachable: number;
+  levels: Array<{ turns: number; date: string | null; inTime: boolean; done: boolean }>;
+};
 export type LoanSummary = {
   interest: number; toPay: number; repaid: number; owedLeft: number; paidPct: number;
   installments: LoanInstallment[]; next: (LoanInstallment & { daysToNext: number }) | null;
@@ -6785,7 +6791,7 @@ export type LoanSummary = {
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
-  health: LoanHealth; advice: LoanAdvice; profitSoFar: number; expectedProfit: number | null; marginBeforeInterest: number | null; returnOnLoan: number | null;
+  health: LoanHealth; advice: LoanAdvice; turnForecast: LoanTurnForecast; profitSoFar: number; expectedProfit: number | null; marginBeforeInterest: number | null; returnOnLoan: number | null;
   weeks: Array<{ week: string; pieces: number; earned: number }>;
 };
 export type LoanHub = {

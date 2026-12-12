@@ -124,7 +124,7 @@ const sameHub = (lot: LoanLot, d: LoanDelivery) =>
  * arrival first). Lots from ALL loans go in together so one delivered piece is
  * never counted for two loans.
  */
-export type LotTake = { loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number };
+export type LotTake = { loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number; cost: number };
 
 export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (productId: string) => number): { lots: LotResult[]; takes: LotTake[] } {
   const takes: LotTake[] = [];
@@ -163,7 +163,7 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
         lot.withAgent += owed * share;
         lot.costOfSold += lot.unitCost * take;
         if (!lot.lastSale || d.deliveredOn > lot.lastSale) lot.lastSale = d.deliveredOn;
-        takes.push({ loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share });
+        takes.push({ loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share, cost: lot.unitCost * take });
       }
     }
   }
@@ -173,12 +173,13 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
 
 /** Pieces and money per day for one loan, from the takes matchLots logged. */
 export function dailySales(takes: LotTake[], loanId: string) {
-  const days = new Map<string, { pieces: number; earned: number }>();
+  const days = new Map<string, { pieces: number; earned: number; cost: number }>();
   for (const take of takes) {
     if (take.loanId !== loanId) continue;
-    const day = days.get(take.day) ?? { pieces: 0, earned: 0 };
+    const day = days.get(take.day) ?? { pieces: 0, earned: 0, cost: 0 };
     day.pieces += take.pieces;
     day.earned += take.earned;
+    day.cost += take.cost;
     days.set(take.day, day);
   }
   return days;
@@ -192,7 +193,7 @@ export function summarizeLoan(args: {
   terms: LoanTerms;
   lots: LotResult[];
   /** Pieces and money per day from this loan's lots (dailySales). */
-  daily: Map<string, { pieces: number; earned: number }>;
+  daily: Map<string, { pieces: number; earned: number; cost?: number }>;
   today: string;
 }) {
   const { terms, lots, today } = args;
@@ -271,14 +272,24 @@ export function summarizeLoan(args: {
   const paceDays = firstArrived ? Math.max(1, Math.min(PACE_DAYS, daysBetween(firstArrived, today) + 1)) : 0;
   let pacePieces = 0;
   let paceEarned = 0;
+  let paceCost = 0;
   if (paceDays > 0) {
     const from = addDays(today, -(paceDays - 1));
-    for (const [day, v] of args.daily) if (day >= from && day <= today) { pacePieces += v.pieces; paceEarned += v.earned; }
+    for (const [day, v] of args.daily) if (day >= from && day <= today) { pacePieces += v.pieces; paceEarned += v.earned; paceCost += v.cost ?? 0; }
   }
   const earnedPerDay = paceDays > 0 ? round2(paceEarned / paceDays) : 0;
   const piecesPerDay = paceDays > 0 ? Math.round((pacePieces / paceDays) * 100) / 100 : 0;
   const netPerPiece = sold > 0 ? round2(earned / sold) : null;
   const daysToSellLeft = piecesPerDay > 0 ? Math.ceil(piecesLeft / piecesPerDay) : null;
+
+  // Turnover forecast: at today's pace, how many times will the money go round
+  // before the last payment? (Bright, 13 Dec 2026: "if we choose 2 but sales are
+  // slow, tell us there won't be 2, 3 or 4".)
+  const lastDue = installments.reduce<string | null>((m, i) => (!m || i.dueOn > m ? i.dueOn : m), null);
+  const turnForecast = forecastTurnovers({
+    amount: terms.amount, target: terms.targetTurnovers, costOfSold, soldPieces: sold,
+    costPerDay: paceDays > 0 ? paceCost / paceDays : 0, today, endOn: lastDue, paid: owedLeft <= 0.5
+  });
 
   // Safe plan: what the next payment needs from each day of sales.
   const daysToNext = next ? Math.max(1, next.daysAway) : null;
@@ -330,7 +341,7 @@ export function summarizeLoan(args: {
     pot, unusedLoan, loanLeft, ownMoneyAdded, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
-    health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice,
+    health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
     weeks: [...weeks.values()]
   };
 }
@@ -482,3 +493,56 @@ export function restockAdvice(a: {
 }
 
 export type RestockAdvice = ReturnType<typeof restockAdvice>;
+
+// ── Turnover forecast ───────────────────────────────────────────────────────
+// Turnovers = cost of loan stock sold ÷ amount borrowed. At today's selling pace
+// (cost of loan stock sold a day, last PACE_DAYS days) up to the last payment
+// date. Assumes you keep restocking so there is always loan stock to sell.
+
+export type TurnForecastStatus = "reached" | "on_track" | "behind" | "no_sales" | "no_end";
+
+export function forecastTurnovers(a: {
+  amount: number; target: number; costOfSold: number; soldPieces: number; costPerDay: number;
+  today: string; endOn: string | null; paid?: boolean;
+}) {
+  const now = a.amount > 0 ? a.costOfSold / a.amount : 0;
+  const daysLeft = a.endOn ? Math.max(0, daysBetween(a.today, a.endOn)) : null;
+  const pace = Math.max(0, a.costPerDay);
+  const byEnd = daysLeft !== null && a.amount > 0 ? (a.costOfSold + pace * daysLeft) / a.amount : null;
+  const costPerPiece = a.soldPieces > 0 ? a.costOfSold / a.soldPieces : null;
+  /** Day the money has gone round n times at this pace (null = never at this pace). */
+  const dateFor = (n: number) => {
+    const still = n * a.amount - a.costOfSold;
+    if (still <= 0) return a.today;
+    return pace > 0 ? addDays(a.today, Math.ceil(still / pace)) : null;
+  };
+  const top = Math.max(4, a.target);
+  const levels = Array.from({ length: top }, (_, i) => i + 1).map((n) => {
+    const date = dateFor(n);
+    return { turns: n, date, inTime: Boolean(date && (!a.endOn || date <= a.endOn)), done: now >= n };
+  });
+  const stillForTarget = Math.max(0, a.target * a.amount - a.costOfSold);
+  const needPerDay = daysLeft && daysLeft > 0 ? stillForTarget / daysLeft : null;
+  const speedUpPct = needPerDay !== null && pace > 0 ? Math.round((needPerDay / pace - 1) * 100) : null;
+
+  let status: TurnForecastStatus;
+  if (now >= a.target) status = "reached";
+  else if (!a.endOn) status = "no_end";
+  else if (pace <= 0) status = "no_sales";
+  else status = byEnd !== null && byEnd >= a.target ? "on_track" : "behind";
+
+  return {
+    status, target: a.target, now: Math.round(now * 100) / 100,
+    byEnd: byEnd === null ? null : Math.round(byEnd * 10) / 10,
+    endOn: a.endOn, daysLeft,
+    costPerDay: Math.round(pace),
+    piecesPerDay: costPerPiece ? Math.round((pace / costPerPiece) * 10) / 10 : null,
+    needCostPerDay: needPerDay === null ? null : Math.round(needPerDay),
+    needPiecesPerDay: needPerDay !== null && costPerPiece ? Math.round((needPerDay / costPerPiece) * 10) / 10 : null,
+    speedUpPct, targetDate: dateFor(a.target),
+    reachable: levels.filter((l) => l.inTime || l.done).reduce((m, l) => Math.max(m, l.turns), 0),
+    levels
+  };
+}
+
+export type TurnForecast = ReturnType<typeof forecastTurnovers>;

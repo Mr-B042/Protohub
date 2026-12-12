@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailySales, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+import { dailySales, forecastTurnovers, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
 
 const lot = (over: Partial<LoanLot>): LoanLot => ({
   loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
@@ -189,4 +189,25 @@ test("advice: no sales yet, or nothing owed", () => {
   const done = adv({ installments: [] });
   assert.equal(done.verdict, "paid_off");
   assert.equal(done.restock, 150_000);
+});
+
+test("turnover forecast: slow sales say the target will not be reached, and what it takes", () => {
+  // ₦1M loan, ₦600K of stock sold so far (0.6×), selling ₦20K of stock a day, 30 days to the last payment.
+  const f = forecastTurnovers({ amount: 1_000_000, target: 2, costOfSold: 600_000, soldPieces: 600, costPerDay: 20_000, today: "2026-12-13", endOn: "2027-01-12" });
+  assert.equal(f.status, "behind");
+  assert.equal(f.byEnd, 1.2); // 600K + 30 × 20K = 1.2M
+  assert.equal(f.reachable, 1);
+  assert.equal(f.needCostPerDay, 46_667); // 1.4M still ÷ 30 days
+  assert.equal(f.needPiecesPerDay, 46.7);
+  assert.equal(f.speedUpPct, 133);
+  assert.equal(f.targetDate, "2027-02-21"); // 1.4M ÷ 20K = 70 days
+  assert.equal(f.levels[1].inTime, false);
+});
+
+test("turnover forecast: on track, already reached, no sales", () => {
+  const base = { amount: 1_000_000, target: 2, costOfSold: 600_000, soldPieces: 600, today: "2026-12-13", endOn: "2027-01-12" };
+  assert.equal(forecastTurnovers({ ...base, costPerDay: 50_000 }).status, "on_track");
+  assert.equal(forecastTurnovers({ ...base, costPerDay: 50_000 }).reachable, 2);
+  assert.equal(forecastTurnovers({ ...base, costOfSold: 2_100_000, costPerDay: 0 }).status, "reached");
+  assert.equal(forecastTurnovers({ ...base, costPerDay: 0 }).status, "no_sales");
 });
