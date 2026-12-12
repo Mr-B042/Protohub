@@ -54,7 +54,7 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
 
   return (
     <Modal title="Tick the waybills this loan filled" icon={IconTruck} busy={saving} onClose={onClose} wide
-      sub={<>Only stock on ticked waybills counts as loan stock. {onOtherLoans > 0 && <>{onOtherLoans} waybill{onOtherLoans === 1 ? " is" : "s are"} already on another loan and hidden.</>}</>}
+      sub={<>Tick only the waybills that brought loan stock from your store. When a hub (e.g. Abuja) sends it on, the page follows it there by itself. {onOtherLoans > 0 && <>{onOtherLoans} waybill{onOtherLoans === 1 ? " is" : "s are"} already on another loan and hidden.</>}</>}
       footer={<>
         <span className="mr-auto text-[12.5px] text-gray-600">
           <b className="text-gray-900">{picked.size}</b> ticked · stock + waybill fees <b className="text-gray-900">{money(chosenCost)}</b>
@@ -99,16 +99,18 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
         {rows.map((o) => {
           const mine = o.tickedTo?.loanId === entry.loan.id;
           const on = picked.has(o.id);
+          // Hub-to-hub: loan stock follows it by itself, so it can't be ticked.
+          const relayed = o.fromAgent && !mine;
           return (
-            <button key={o.id} type="button" disabled={mine} onClick={() => toggle(o.id)}
-              className={`!min-h-0 flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition ${mine ? "cursor-default border-emerald-200 bg-emerald-50/50" : on ? "border-violet-400 bg-violet-50 ring-2 ring-violet-100" : "border-gray-200 bg-white hover:border-violet-200"}`}>
+            <button key={o.id} type="button" disabled={mine || relayed} onClick={() => toggle(o.id)}
+              className={`!min-h-0 flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition ${relayed ? "cursor-not-allowed border-gray-100 bg-gray-50 opacity-70" : mine ? "cursor-default border-emerald-200 bg-emerald-50/50" : on ? "border-violet-400 bg-violet-50 ring-2 ring-violet-100" : "border-gray-200 bg-white hover:border-violet-200"}`}>
               <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 ${mine ? "border-emerald-500 bg-emerald-500 text-white" : on ? "border-violet-600 bg-violet-600 text-white" : "border-gray-300"}`}>{(on || mine) && <Check className="h-4 w-4" />}</span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <b className="text-[13.5px] text-gray-900">{o.agentName}{o.hubName ? ` · ${o.hubName}` : ""}</b>
                   <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{o.state || "No state"}</span>
                   <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${o.status === "Received" ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>{o.status === "Received" ? `Received ${shortDay(o.receivedOn)}` : "On the way"}</span>
-                  {o.fromAgent && <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700" title="Moved from another agent, not new stock from your store">From another agent</span>}
+                  {o.fromAgent && <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700" title="Loan stock follows hub-to-hub waybills by itself">From another agent: followed by itself</span>}
                   {mine && <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">On this loan · round {o.tickedTo!.round}</span>}
                 </span>
                 <span className="mt-0.5 block truncate text-[12px] text-gray-500">{o.id} · sent {shortDay(o.dispatchedOn)} from {o.from || "store"} · {o.products.map((p) => `${pcs(p.pieces)} ${p.productName}`).join(", ")}</span>
