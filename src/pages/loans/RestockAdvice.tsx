@@ -92,7 +92,7 @@ export function RestockAdvice({ entry, today, onTick }: { entry: LoanEntry; toda
 function Fig({ icon: I, tone, label, value, note }: { icon: JourneyIcon; tone: string; label: string; value: string; note?: string }) {
   return (
     <div className="min-w-0 rounded-xl border border-gray-100 p-2.5 dark:border-slate-800">
-      <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-gray-500"><I className="h-4 w-4 shrink-0" style={{ color: tone } as never} />{label}</span>
+      <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-gray-500"><span className="shrink-0" style={{ color: tone }}><I className="h-4 w-4" /></span>{label}</span>
       <FitText max={18} className="mt-0.5 font-black" style={{ color: tone }}>{value}</FitText>
       {note && <span className="block truncate text-[11px] text-gray-500">{note}</span>}
     </div>
