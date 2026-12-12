@@ -12,6 +12,7 @@ import { TickWaybillsModal } from "./TickWaybillsModal";
 import { RepaymentModal } from "./RepaymentModal";
 import { ProductCostsModal } from "./ProductCostsModal";
 import { RestockAdvice } from "./RestockAdvice";
+import { TurnForecast, turnForecastLine } from "./TurnForecast";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -157,7 +158,7 @@ function LoanCard({ entry, selected, onClick }: { entry: LoanEntry; selected: bo
         </span>
         <FitText max={19} className="mt-0.5 font-black text-gray-900 dark:text-slate-50">{money(loan.amount)}</FitText>
         <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] font-semibold text-gray-500">
-          <span>{s.turnovers.toFixed(1)}× of {s.targetTurnovers}× turned</span>
+          <span className={s.turnForecast.status === "behind" ? "font-bold text-rose-600" : ""}>{s.turnovers.toFixed(1)}× of {s.targetTurnovers}× turned{s.turnForecast.status === "behind" ? ` · heading for ~${s.turnForecast.byEnd?.toFixed(1)}×` : ""}</span>
           <span>{s.next ? `Next ${money(s.next.left)} · ${shortDay(s.next.dueOn)}` : "No payment due"}</span>
         </span>
       </span>
@@ -332,6 +333,8 @@ function OverviewTab({ entry, today, onCosts, onTick }: { entry: LoanEntry; toda
           {s.keepPercent !== null && s.keepPercent <= 100 && s.next && <Say tone={s.keepPercent > 60 ? "warn" : "good"}>From every {money(10000)} the loan stock brings in, put {money(Math.round(s.keepPercent * 100))} aside for {entry.loan.lender}. That meets payment {s.next.position} on {shortDay(s.next.dueOn)}.</Say>}
           {s.keepPercent !== null && s.keepPercent > 100 && s.next && <Say tone="bad">At this pace loan sales bring {money(Math.round(s.earnedPerDay * s.next.daysToNext))} before {shortDay(s.next.dueOn)}, short of {money(s.next.left)}. Plan {money(Math.max(0, s.next.left - Math.round(s.earnedPerDay * s.next.daysToNext) - Math.max(0, s.pot)))} from elsewhere, or push these agents.</Say>}
           {s.coverage !== null && s.coverage < 1 && <Say tone="bad">Even if all loan stock sells at today's prices, it brings about {money(s.stillComing)}, less than the {money(s.owedLeft)} still owed.</Say>}
+          {s.turnForecast.status === "behind" && <Say tone="bad">{turnForecastLine(entry)}. You need to sell {money(s.turnForecast.needCostPerDay ?? 0)} of loan stock a day{s.turnForecast.speedUpPct !== null ? ` (${s.turnForecast.speedUpPct}% faster)` : ""}. See Turnovers.</Say>}
+          {s.turnForecast.status === "on_track" && <Say tone="good">{turnForecastLine(entry)}.</Say>}
           {s.turnovers >= s.targetTurnovers && <Say tone="good">The money has gone round {s.turnovers.toFixed(1)}×, your aim was {s.targetTurnovers}×.</Say>}
           {s.expectedProfit !== null && <Say tone={s.expectedProfit > 0 ? "good" : "bad"}>If the rest sells at the same price, this loan makes {signedMoney(s.expectedProfit)} after interest ({pct(s.returnOnLoan)} of what you borrowed).</Say>}
         </ul>
@@ -484,6 +487,7 @@ function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: strin
   const target = Math.max(1, s.targetTurnovers);
   return (
     <div className="space-y-4">
+      <TurnForecast entry={entry} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-violet-100 bg-gradient-to-b from-violet-50 to-white p-5 text-center dark:border-violet-500/20 dark:from-violet-500/10 dark:to-slate-900">
           <Ring pct={(s.turnovers / target) * 100} size={150} stroke={13}>
