@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailySales, loanCostFor, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+import { dailySales, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
 
 const lot = (over: Partial<LoanLot>): LoanLot => ({
   loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
@@ -142,4 +142,51 @@ test("loan cost: that round's own cost, else the whole-loan cost, else none", ()
   assert.equal(loanCostFor(costs, 1, "P"), 9_800);
   assert.equal(loanCostFor(costs, 1, "Q"), null);
   assert.equal(loanCostFor(undefined, 1, "P"), null);
+});
+
+const adv = (over: Partial<Parameters<typeof restockAdvice>[0]>) => restockAdvice({
+  pot: 500_000, withAgent: 0, earnedPerDay: 10_000, earned: 200_000, costOfSold: 100_000, stockLeftValue: 100_000,
+  installments: [{ position: 1, dueOn: "2027-02-10", left: 300_000, daysAway: 60 }], leadDays: 4, ...over
+});
+
+test("advice: plenty of time = restock, but never more than 30 days of sales", () => {
+  const a = adv({});
+  assert.equal(a.verdict, "restock");
+  // 30 days × 10,000 a day ÷ ₦2 back per ₦1 = 150,000 of stock
+  assert.equal(a.restock, 150_000);
+  assert.equal(a.keep, 350_000);
+  assert.equal(a.restockBack, 300_000);
+  assert.equal(a.restockStartsSelling, 10); // after the 10 days of loan stock already out
+});
+
+test("advice: loan stock already out lasts long = not yet, and when", () => {
+  // 450,000 left at 10,000 a day = 45 days; restock from day 45 − 4 − 10 = 31
+  const a = adv({ stockLeftValue: 450_000 });
+  assert.equal(a.verdict, "not_yet");
+  assert.equal(a.restock, 0);
+  assert.equal(a.keep, 500_000);
+  assert.equal(a.restockFromDay, 31);
+  assert.equal(a.laterRestock, 150_000);
+});
+
+test("advice: payment in 5 days = keep almost all of it", () => {
+  // cash on day 5 = 500,000 − R + 2 days of sales (20,000); needs 460,000 + 10%
+  const a = adv({ installments: [{ position: 1, dueOn: "2026-12-17", left: 460_000, daysAway: 5 }] });
+  assert.equal(a.verdict, "hold");
+  assert.equal(a.restock, 10_000);
+  assert.equal(a.keep, 490_000);
+});
+
+test("advice: not enough even keeping everything = short, and by how much", () => {
+  const a = adv({ pot: 100_000, installments: [{ position: 1, dueOn: "2026-12-15", left: 300_000, daysAway: 3 }] });
+  assert.equal(a.verdict, "short");
+  assert.equal(a.restock, 0);
+  assert.equal(a.shortBy, 230_000); // 330,000 needed − 100,000 held (no sales cash lands within 3 days)
+});
+
+test("advice: no sales yet, or nothing owed", () => {
+  assert.equal(adv({ earnedPerDay: 0, earned: 0, costOfSold: 0 }).verdict, "no_sales");
+  const done = adv({ installments: [] });
+  assert.equal(done.verdict, "paid_off");
+  assert.equal(done.restock, 150_000);
 });
