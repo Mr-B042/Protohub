@@ -33,8 +33,11 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
   }, [options, search, state, entry.loan.id]);
   const onOtherLoans = (options ?? []).filter((o) => o.tickedTo && o.tickedTo.loanId !== entry.loan.id).length;
   const chosen = (options ?? []).filter((o) => picked.has(o.id));
-  const chosenCost = chosen.reduce((s, o) => s + o.stockCost + o.fee, 0);
-  const alreadySpent = entry.summary.spent;
+  // Priced at this loan's own product costs where set, else the system cost.
+  const loanCost = new Map(entry.products.filter((p) => p.loanCost !== null).map((p) => [p.productId, p.loanCost!]));
+  const priced = (o: LoanWaybillOption) => Math.round(o.products.reduce((s, p) => s + p.pieces * (loanCost.get(p.productId) ?? p.unitCost), 0));
+  const chosenCost = chosen.reduce((s, o) => s + priced(o) + o.fee, 0);
+  const leftAfter = entry.summary.loanLeft - chosenCost;
 
   const toggle = (id: string) => setPicked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
@@ -54,7 +57,7 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
       footer={<>
         <span className="mr-auto text-[12.5px] text-gray-600">
           <b className="text-gray-900">{picked.size}</b> ticked · stock + waybill fees <b className="text-gray-900">{money(chosenCost)}</b>
-          {round === 1 && chosenCost + alreadySpent > entry.loan.amount && <span className="ml-1 font-bold text-amber-700">· round 1 would cost more than the loan</span>}
+          {round === 1 && <> · loan money left after this: <b className={leftAfter < 0 ? "text-rose-700" : "text-emerald-700"}>{leftAfter < 0 ? `${money(-leftAfter)} over the loan` : money(leftAfter)}</b></>}
         </span>
         <button type="button" className={btnGhost} onClick={onClose} disabled={saving}>Cancel</button>
         <button type="button" className={btnPrimary} onClick={save} disabled={saving || picked.size === 0}>{saving ? "Ticking…" : `Tick to round ${round}`}</button>
@@ -110,7 +113,7 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
                 <span className="mt-0.5 block truncate text-[12px] text-gray-500">{o.id} · sent {shortDay(o.dispatchedOn)} from {o.from || "store"} · {o.products.map((p) => `${pcs(p.pieces)} ${p.productName}`).join(", ")}</span>
               </span>
               <span className="shrink-0 text-right">
-                <b className="block text-[13.5px] text-gray-900">{money(o.stockCost)}</b>
+                <b className="block text-[13.5px] text-gray-900">{money(priced(o))}</b>
                 <span className="block text-[11.5px] text-gray-500">{pcs(o.pieces)} pcs{o.fee > 0 ? ` · fee ${money(o.fee)}` : ""}</span>
               </span>
             </button>

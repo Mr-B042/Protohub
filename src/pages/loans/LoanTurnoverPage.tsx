@@ -10,6 +10,7 @@ import {
 import { LoanFormModal } from "./LoanFormModal";
 import { TickWaybillsModal } from "./TickWaybillsModal";
 import { RepaymentModal } from "./RepaymentModal";
+import { ProductCostsModal } from "./ProductCostsModal";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -27,7 +28,7 @@ export default function LoanTurnoverPage({ onToast }: { onToast: (message: strin
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("Overview");
   const [showClosed, setShowClosed] = useState(false);
-  const [modal, setModal] = useState<null | "new" | "edit" | "tick" | "repay">(null);
+  const [modal, setModal] = useState<null | "new" | "edit" | "tick" | "repay" | "costs">(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -95,7 +96,7 @@ export default function LoanTurnoverPage({ onToast }: { onToast: (message: strin
 
           {selected && (
             <LoanDetail entry={selected} tab={tab} setTab={setTab} today={book.today}
-              onEdit={() => setModal("edit")} onTick={() => setModal("tick")} onRepay={() => setModal("repay")}
+              onEdit={() => setModal("edit")} onCosts={() => setModal("costs")} onTick={() => setModal("tick")} onRepay={() => setModal("repay")}
               onChanged={(m) => { onToast(m); load(); }} onRemoved={(m) => { onToast(m); setSelectedId(null); load(); }} />
           )}
         </>
@@ -104,6 +105,7 @@ export default function LoanTurnoverPage({ onToast }: { onToast: (message: strin
       {modal === "new" && <LoanFormModal entry={null} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "edit" && selected && <LoanFormModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "tick" && selected && <TickWaybillsModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "costs" && selected && <ProductCostsModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
       {modal === "repay" && selected && <RepaymentModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
     </div>
   );
@@ -163,9 +165,9 @@ function LoanCard({ entry, selected, onClick }: { entry: LoanEntry; selected: bo
   );
 }
 
-function LoanDetail({ entry, tab, setTab, today, onEdit, onTick, onRepay, onChanged, onRemoved }: {
+function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepay, onChanged, onRemoved }: {
   entry: LoanEntry; tab: Tab; setTab: (t: Tab) => void; today: string;
-  onEdit: () => void; onTick: () => void; onRepay: () => void; onChanged: (m: string) => void; onRemoved: (m: string) => void;
+  onEdit: () => void; onCosts: () => void; onTick: () => void; onRepay: () => void; onChanged: (m: string) => void; onRemoved: (m: string) => void;
 }) {
   const { loan, summary: s } = entry;
   const [menu, setMenu] = useState(false);
@@ -209,6 +211,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onTick, onRepay, onChan
             {menu && (
               <span className="absolute right-0 z-20 mt-1 block w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                 <button type="button" onClick={() => { setMenu(false); onEdit(); }} className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><Pencil className="h-4 w-4" />Change loan</button>
+                <button type="button" onClick={() => { setMenu(false); onCosts(); }} className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><IconStock className="h-4 w-4" />Product costs</button>
                 <button type="button" onClick={() => run(() => loansApi.setStatus(loan.id, loan.status === "active" ? "closed" : "active"), loan.status === "active" ? "Loan closed." : "Loan reopened.")}
                   className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><RefreshCw className="h-4 w-4" />{loan.status === "active" ? "Close loan" : "Reopen loan"}</button>
                 <button type="button" onClick={() => { if (window.confirm(`Remove the loan from ${loan.lender}? Its payments and ticked waybills go with it. Only do this if it was added by mistake.`)) void run(() => loansApi.remove(loan.id), "Loan removed.", true); }}
@@ -236,8 +239,8 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onTick, onRepay, onChan
             <button type="button" className={btnPrimary} onClick={onTick}><Truck className="h-4 w-4" />Tick waybills</button>
           </div>
         )}
-        {tab === "Overview" && <OverviewTab entry={entry} />}
-        {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} />}
+        {tab === "Overview" && <OverviewTab entry={entry} onCosts={onCosts} onTick={onTick} />}
+        {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
         {tab === "Turnovers" && <TurnoversTab entry={entry} onTick={onTick} />}
         {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}
         {tab === "Profit" && <ProfitTab entry={entry} />}
@@ -246,7 +249,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onTick, onRepay, onChan
   );
 }
 
-function OverviewTab({ entry }: { entry: LoanEntry }) {
+function OverviewTab({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: () => void; onTick: () => void }) {
   const s = entry.summary;
   const h = HEALTH[s.health];
   const coverPct = s.owedLeft > 0 ? Math.min(100, (s.stillComing / s.owedLeft) * 100) : 100;
@@ -294,6 +297,8 @@ function OverviewTab({ entry }: { entry: LoanEntry }) {
         </Panel>
       </div>
 
+      <LoanUsedPanel entry={entry} onCosts={onCosts} onTick={onTick} />
+
       {/* Money journey */}
       <Panel title="Where the money is" sub="From the lender, into stock, through your agents, and back">
         <div className="flex flex-col items-stretch gap-4 md:flex-row md:items-start">
@@ -320,7 +325,6 @@ function OverviewTab({ entry }: { entry: LoanEntry }) {
         <ul className="m-0 space-y-2 p-0">
           {entry.waybills.length === 0 && <Say tone="info">Tick the waybills this loan filled. Until then nothing can be followed.</Say>}
           {s.piecesOnTheWay > 0 && <Say tone="info">{pcs(s.piecesOnTheWay)} loan pieces are still on the way to agents. They count once the waybill is marked received.</Say>}
-          {s.unusedLoan > 0 && s.rounds.length > 0 && <Say tone="warn">{money(s.unusedLoan)} of the loan is not on any round-1 waybill yet. Tick the rest, or it may be sitting idle.</Say>}
           {s.withAgent > 0 && <Say tone="warn">Agents still hold {money(s.withAgent)} from loan stock they delivered. Chase it: it is part of the next payment.</Say>}
           {s.keepPercent !== null && s.keepPercent <= 100 && s.next && <Say tone={s.keepPercent > 60 ? "warn" : "good"}>From every {money(10000)} the loan stock brings in, put {money(Math.round(s.keepPercent * 100))} aside for {entry.loan.lender}. That meets payment {s.next.position} on {shortDay(s.next.dueOn)}.</Say>}
           {s.keepPercent !== null && s.keepPercent > 100 && s.next && <Say tone="bad">At this pace loan sales bring {money(Math.round(s.earnedPerDay * s.next.daysToNext))} before {shortDay(s.next.dueOn)}, short of {money(s.next.left)}. Plan {money(Math.max(0, s.next.left - Math.round(s.earnedPerDay * s.next.daysToNext) - Math.max(0, s.pot)))} from elsewhere, or push these agents.</Say>}
@@ -329,6 +333,55 @@ function OverviewTab({ entry }: { entry: LoanEntry }) {
           {s.expectedProfit !== null && <Say tone={s.expectedProfit > 0 ? "good" : "bad"}>If the rest sells at the same price, this loan makes {signedMoney(s.expectedProfit)} after interest ({pct(s.returnOnLoan)} of what you borrowed).</Say>}
         </ul>
       </Panel>
+    </div>
+  );
+}
+
+/** Borrowed → round-1 stock + waybill fees → what is left of the loan (or how far over it went). */
+function LoanUsedPanel({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: () => void; onTick: () => void }) {
+  const s = entry.summary;
+  const amount = entry.loan.amount;
+  const over = s.loanLeft < 0;
+  // The bar is the loan, or round 1's cost when that went over it.
+  const scale = Math.max(amount, s.firstRoundCost + s.firstRoundFees) || 1;
+  const own = entry.products.filter((p) => p.loanCost !== null).length;
+  const seg = (v: number) => `${Math.max(0, (v / scale) * 100)}%`;
+  return (
+    <Panel title="How the loan money was used" sub="Round 1 = stock bought with the loan itself"
+      action={<button type="button" className={btnGhost} onClick={onCosts}><IconStock className="h-4 w-4" />Product costs{own > 0 ? ` (${own} changed)` : ""}</button>}>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <UseBox label="Borrowed" value={money(amount)} tone="#7c3aed" />
+        <UseBox label="Round-1 stock (at loan costs)" value={money(s.firstRoundCost)} tone="#2563eb" note={`${pcs(s.rounds.find((r) => r.round === 1)?.pieces ?? 0)} pcs on ${s.rounds.find((r) => r.round === 1)?.waybills ?? 0} waybill(s)`} />
+        <UseBox label="Waybill fees (round 1)" value={money(s.firstRoundFees)} tone="#64748b" />
+        <UseBox label={over ? "Went over the loan" : "Loan money left"} value={over ? money(-s.loanLeft) : money(s.loanLeft)} tone={over ? "#e11d48" : "#10b981"}
+          note={over ? "paid from your own money" : s.loanLeft > 0 ? "not in any stock yet" : "all of it is in stock"} />
+      </div>
+      <div className="mt-4 flex h-4 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800">
+        <span className="h-full bg-blue-600" style={{ width: seg(s.firstRoundCost) }} title={`Stock ${money(s.firstRoundCost)}`} />
+        <span className="h-full bg-slate-400" style={{ width: seg(s.firstRoundFees) }} title={`Fees ${money(s.firstRoundFees)}`} />
+        {!over && <span className="h-full bg-emerald-400" style={{ width: seg(s.loanLeft) }} title={`Left ${money(s.loanLeft)}`} />}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] font-semibold text-gray-600">
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />Stock</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" />Waybill fees</span>
+        {!over && <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />Left</span>}
+      </div>
+      <ul className="m-0 mt-3 space-y-2 p-0">
+        {!over && s.loanLeft > 0 && <Say tone="warn">{money(s.loanLeft)} of the loan is not in any stock yet. Tick the waybills it paid for, or keep it for the next payment so it is not spent on other things.</Say>}
+        {over && <Say tone="bad">Round 1 cost {money(-s.loanLeft)} more than you borrowed. If that is wrong, check the product costs or untick a waybill that was not bought with the loan.</Say>}
+        {s.rounds.length === 0 && <Say tone="info">No waybills ticked yet. <button type="button" onClick={onTick} className="!min-h-0 font-bold text-violet-700 underline">Tick them</button> to see how much of the loan is left.</Say>}
+        {own > 0 && <Say tone="info">{own} product{own === 1 ? " uses" : "s use"} your own cost for this loan instead of the system cost.</Say>}
+      </ul>
+    </Panel>
+  );
+}
+
+function UseBox({ label, value, tone, note }: { label: string; value: string; tone: string; note?: string }) {
+  return (
+    <div className="min-w-0 rounded-2xl border border-gray-100 p-3 dark:border-slate-800">
+      <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-gray-500"><span className="h-2.5 w-2.5 rounded-full" style={{ background: tone }} />{label}</span>
+      <FitText max={20} className="mt-1 font-black" style={{ color: tone }}>{value}</FitText>
+      {note && <span className="block text-[11px] text-gray-500">{note}</span>}
     </div>
   );
 }
@@ -343,7 +396,7 @@ function Mini({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-function AgentsTab({ entry, onChanged }: { entry: LoanEntry; onChanged: (m: string) => void }) {
+function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged: (m: string) => void; onCosts: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const maxRound = entry.waybills.reduce((m, w) => Math.max(m, w.round), 1);
@@ -393,7 +446,7 @@ function AgentsTab({ entry, onChanged }: { entry: LoanEntry; onChanged: (m: stri
         )}
       </Panel>
 
-      <Panel title="Ticked waybills" sub="Change a round or untick one ticked by mistake">
+      <Panel title="Ticked waybills" sub="Change a round or untick one ticked by mistake" action={<button type="button" className={btnGhost} onClick={onCosts}><IconStock className="h-4 w-4" />Product costs</button>}>
         {entry.waybills.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">None yet.</p> : (
           <div className="grid gap-2 lg:grid-cols-2">
             {entry.waybills.map((w) => (

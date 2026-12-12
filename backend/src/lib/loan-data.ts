@@ -29,6 +29,13 @@ async function inChunks<T>(ids: string[], run: (part: string[]) => PromiseLike<{
   return out;
 }
 
+/** {"<product id>": cost} with only real, non-negative numbers. */
+export function cleanCosts(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (value && typeof value === "object") for (const [k, v] of Object.entries(value as Record<string, unknown>)) { const n = Number(v); if (k && Number.isFinite(n) && n >= 0) out[k] = n; }
+  return out;
+}
+
 export type LoanRow = {
   id: string; lender: string; amount: number; receivedOn: string; interestMode: InterestMode; interestValue: number;
   interestTotal: number; targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
@@ -75,8 +82,11 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   const locationIds = [...new Set(waybills.map((w) => String(w.to_agent_location_id ?? "")).filter(Boolean))];
   const labels = await hubLabels(agentIds, locationIds);
 
+  // Cost per piece set on the loan itself (bought dearer or cheaper than the system cost).
+  const loanCosts = new Map<string, Record<string, number>>(loanRows.map((l) => [String(l.id), cleanCosts(l.product_costs)]));
   // Lots: one per ticked waybill line.
   const lots: LoanLot[] = [];
+  const tickedCost = new Map<LoanLot, number>();
   const productIds = new Set<string>();
   for (const tick of tickRows) {
     const w = waybillById.get(String(tick.waybill_id));
@@ -98,6 +108,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
         dispatchedOn: w.dispatched_date ? String(w.dispatched_date) : null,
         receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)) : null
       });
+      tickedCost.set(lots[lots.length - 1], num(snap[item.productId]));
     }
   }
 
@@ -125,7 +136,11 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
 
   const costs = await loadUnitCosts([...productIds]);
   const costOf = (id: string) => costs.get(id) ?? 0;
-  for (const lot of lots) if (!(lot.unitCost > 0)) lot.unitCost = costOf(lot.productId);
+  for (const lot of lots) {
+    if (!(lot.unitCost > 0)) { lot.unitCost = costOf(lot.productId); tickedCost.set(lot, lot.unitCost); }
+    const own = loanCosts.get(lot.loanId)?.[lot.productId];
+    if (own !== undefined) lot.unitCost = own;
+  }
 
   const { lots: matched, takes } = matchLots(lots, deliveries, costOf);
 
@@ -146,8 +161,22 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       createdByName: String(row.created_by_name ?? ""), createdAt: String(row.created_at ?? "")
     };
     const ticks = tickRows.filter((t) => String(t.loan_id) === id);
+    const own = loanCosts.get(id) ?? {};
+    const productMap = new Map<string, { productId: string; productName: string; pieces: number; tickedValue: number }>();
+    for (const lot of lots.filter((l) => l.loanId === id)) {
+      const p = productMap.get(lot.productId) ?? { productId: lot.productId, productName: lot.productName, pieces: 0, tickedValue: 0 };
+      p.pieces += lot.pieces;
+      p.tickedValue += lot.pieces * (tickedCost.get(lot) ?? 0);
+      productMap.set(lot.productId, p);
+    }
+    const products = [...productMap.values()].map((p) => {
+      const tickedCostEach = p.pieces > 0 ? Math.round((p.tickedValue / p.pieces) * 100) / 100 : 0;
+      const loanCost = own[p.productId] ?? null;
+      const used = loanCost ?? tickedCostEach;
+      return { productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
+    }).sort((a, b) => b.total - a.total);
     return {
-      loan, summary,
+      loan, summary, products,
       hubs: hubRows(mine),
       waybills: ticks.map((t) => {
         const w = waybillById.get(String(t.waybill_id));
@@ -205,7 +234,7 @@ export async function loadWaybillOptions(args: { orgId: string; branchId: string
       pieces: items.reduce((s, i) => s + i.quantity, 0),
       stockCost: Math.round(items.reduce((s, i) => s + i.quantity * (costs.get(i.productId) ?? 0), 0)),
       fee: num(w.waybill_fee),
-      products: items.map((i) => ({ productName: i.productName, pieces: i.quantity })),
+      products: items.map((i) => ({ productId: i.productId, productName: i.productName, pieces: i.quantity, unitCost: costs.get(i.productId) ?? 0 })),
       tickedTo: tickedBy.get(String(w.id)) ?? null
     };
   });
