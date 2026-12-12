@@ -246,8 +246,13 @@ export function summarizeLoan(args: {
 
   // Money in the loan pot: borrowed − spent on stock + paid in by agents − paid back.
   const pot = round2(terms.amount - spent + paidIn - repaid);
-  const firstRoundCost = rounds.find((r) => r.round === Math.min(...rounds.map((x) => x.round)))?.stockCost ?? 0;
-  const unusedLoan = round2(Math.max(0, terms.amount - (rounds[0] ? rounds[0].stockCost + rounds[0].fees : 0)));
+  // Round 1 = stock bought with the loan itself. What it did not use is still loan money
+  // (negative = round 1 cost more than the loan, the rest came from elsewhere).
+  const r1 = rounds.find((r) => r.round === 1);
+  const firstRoundCost = r1?.stockCost ?? 0;
+  const firstRoundFees = r1?.fees ?? 0;
+  const loanLeft = round2(terms.amount - firstRoundCost - firstRoundFees);
+  const unusedLoan = Math.max(0, loanLeft);
   const ownMoneyAdded = round2(Math.max(0, -pot));
   const turnovers = terms.amount > 0 ? Math.round((costOfSold / terms.amount) * 100) / 100 : 0;
   const roundsDone = rounds.filter((r) => r.status === "sold_out").length;
@@ -305,7 +310,7 @@ export function summarizeLoan(args: {
     installments, next: next ? { ...next, daysToNext: daysToNext! } : null,
     rounds, roundsDone, turnovers, targetTurnovers: terms.targetTurnovers,
     pieces, sold, piecesLeft, piecesOnTheWay, stockCost, fees, spent, earned, paidIn, withAgent, costOfSold, costLeft,
-    pot, unusedLoan, ownMoneyAdded, firstRoundCost,
+    pot, unusedLoan, loanLeft, ownMoneyAdded, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
     health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan,

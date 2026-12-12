@@ -93,6 +93,9 @@ test("summary: pot, turnovers, keep-aside % and profit after interest", () => {
   // pot = 100,000 − 81,000 spent + 40,000 paid in − 20,000 paid back
   assert.equal(s.pot, 39_000);
   assert.equal(s.turnovers, 0.2); // 20,000 cost sold / 100,000
+  // round 1 used 80,000 stock + 1,000 fee of the 100,000 loan
+  assert.equal(s.loanLeft, 19_000);
+  assert.equal(s.unusedLoan, 19_000);
   // next payment: 55,000 − 20,000 = 35,000 in 8 days → 4,375 a day
   assert.equal(s.next?.left, 35_000);
   assert.equal(s.needPerDay, 4_375);
@@ -123,4 +126,12 @@ test("hub rows group lots per agent hub", () => {
   assert.equal(rows[0].pieces, 10);
   assert.equal(rows[0].sold, 1);
   assert.equal(rows[0].waybills, 2);
+});
+
+test("loan money left: only round 1 uses the loan; going over shows as below zero", () => {
+  const { lots: out, takes } = matchLots([lot({ round: 1, pieces: 120, fee: 500 }), lot({ waybillId: "WB-2", round: 2, pieces: 50 })], [], cost);
+  const s = summarizeLoan({ terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" });
+  assert.equal(s.firstRoundCost, 120_000);
+  assert.equal(s.loanLeft, -20_500);
+  assert.equal(s.unusedLoan, 0);
 });

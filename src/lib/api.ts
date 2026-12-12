@@ -6774,7 +6774,7 @@ export type LoanSummary = {
   rounds: LoanRound[]; roundsDone: number; turnovers: number; targetTurnovers: number;
   pieces: number; sold: number; piecesLeft: number; piecesOnTheWay: number; stockCost: number; fees: number; spent: number;
   earned: number; paidIn: number; withAgent: number; costOfSold: number; costLeft: number;
-  pot: number; unusedLoan: number; ownMoneyAdded: number; firstRoundCost: number;
+  pot: number; unusedLoan: number; loanLeft: number; ownMoneyAdded: number; firstRoundCost: number; firstRoundFees: number;
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
@@ -6794,14 +6794,15 @@ export type LoanRecord = {
   id: string; lender: string; amount: number; receivedOn: string; interestMode: LoanInterestMode; interestValue: number; interestTotal: number;
   targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
 };
+export type LoanProductCost = { productId: string; productName: string; pieces: number; systemCost: number; tickedCost: number; loanCost: number | null; usedCost: number; total: number };
 export type LoanEntry = {
-  loan: LoanRecord; summary: LoanSummary; hubs: LoanHub[]; waybills: LoanWaybill[];
+  loan: LoanRecord; summary: LoanSummary; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };
 export type LoanWaybillOption = {
   id: string; status: string; dispatchedOn: string; receivedOn: string | null; agentId: string; agentName: string; hubName: string; state: string;
-  from: string; fromAgent: boolean; pieces: number; stockCost: number; fee: number; products: Array<{ productName: string; pieces: number }>;
+  from: string; fromAgent: boolean; pieces: number; stockCost: number; fee: number; products: Array<{ productId: string; productName: string; pieces: number; unitCost: number }>;
   tickedTo: { loanId: string; round: number; lender: string } | null;
 };
 export type LoanTermsInput = {
@@ -6819,6 +6820,7 @@ export const loansApi = {
   tick: (id: string, waybillIds: string[], round: number) => post<{ ok: boolean; added: number }>(`/api/loans/${encodeURIComponent(id)}/waybills`, { waybillIds, round }),
   setRound: (id: string, waybillId: string, round: number) => patch<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`, { round }),
   untick: (id: string, waybillId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`),
+  setCosts: (id: string, costs: Record<string, number | null>) => put<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/costs`, { costs }),
   repay: (id: string, body: { paidOn: string; amount: number; note?: string | null }) => post<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments`, body),
   removeRepayment: (id: string, repaymentId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments/${encodeURIComponent(repaymentId)}`)
 };
