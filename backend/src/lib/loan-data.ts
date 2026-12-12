@@ -1,0 +1,223 @@
+// Loan Turnover (Bright, 12 Dec 2026): loads one branch's loans, the waybills
+// ticked to them and what those hubs delivered, then runs loan-model.ts.
+// Every query names the branch itself. Records only: nothing here writes.
+
+import { supabase } from "./supabase.js";
+import { orderInventoryLinesFromRow } from "./order-inventory.js";
+import { lagosTodayKey } from "./salary-spread.js";
+import { REPORT_ROW_CEILING } from "./query-limits.js";
+import { loadUnitCosts } from "./stock-buy-data.js";
+import { tidyState, waybillItems } from "./stock-intel-data.js";
+import {
+  addDays, dailySales, hubRows, matchLots, summarizeLoan,
+  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms
+} from "./loan-model.js";
+
+export const isMissingTable = (error: { code?: string; message?: string } | null | undefined) =>
+  Boolean(error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message ?? "")));
+
+const num = (v: unknown) => Number(v ?? 0) || 0;
+const CHUNK = 200;
+
+async function inChunks<T>(ids: string[], run: (part: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>, what: string) {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { data, error } = await run(ids.slice(i, i + CHUNK));
+    if (error) throw new Error(`Could not load ${what}: ${error.message}`);
+    out.push(...(data ?? []));
+  }
+  return out;
+}
+
+export type LoanRow = {
+  id: string; lender: string; amount: number; receivedOn: string; interestMode: InterestMode; interestValue: number;
+  interestTotal: number; targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
+};
+
+async function hubLabels(agentIds: string[], locationIds: string[]) {
+  const [agents, locations] = await Promise.all([
+    agentIds.length ? inChunks<any>(agentIds, (part) => supabase.from("agents").select("id, name, primary_base_state").in("id", part), "agents") : [],
+    locationIds.length ? inChunks<any>(locationIds, (part) => supabase.from("agent_locations").select("id, name, state, city").in("id", part), "agent hubs") : []
+  ]);
+  return {
+    agent: new Map(agents.map((a) => [String(a.id), { name: String(a.name ?? "Agent"), state: tidyState(a.primary_base_state) }])),
+    location: new Map(locations.map((l) => [String(l.id), { name: String(l.name ?? ""), state: tidyState(l.state), city: String(l.city ?? "") }]))
+  };
+}
+
+/** Every loan of the branch with its full picture. Loans are few, so one call loads them all. */
+export async function loadLoanBook(args: { orgId: string; branchId: string }) {
+  const today = lagosTodayKey();
+  const loansRes = await supabase.from("loans").select("*").eq("org_id", args.orgId).eq("branch_id", args.branchId)
+    .order("received_on", { ascending: false }).limit(500);
+  if (loansRes.error) {
+    if (isMissingTable(loansRes.error)) return { ready: false as const, today, loans: [] };
+    throw new Error(`Could not load loans: ${loansRes.error.message}`);
+  }
+  const loanRows = (loansRes.data ?? []) as any[];
+  const loanIds = loanRows.map((l) => String(l.id));
+  if (loanIds.length === 0) return { ready: true as const, today, loans: [] };
+
+  const [instRows, payRows, tickRows] = await Promise.all([
+    inChunks<any>(loanIds, (part) => supabase.from("loan_installments").select("*").in("loan_id", part).order("position"), "loan payment dates"),
+    inChunks<any>(loanIds, (part) => supabase.from("loan_repayments").select("*").in("loan_id", part).order("paid_on"), "loan repayments"),
+    supabase.from("loan_waybills").select("*").eq("org_id", args.orgId).eq("branch_id", args.branchId).limit(REPORT_ROW_CEILING)
+      .then((r) => { if (r.error) throw new Error(`Could not load ticked waybills: ${r.error.message}`); return (r.data ?? []) as any[]; })
+  ]);
+
+  const waybillIds = [...new Set(tickRows.map((t) => String(t.waybill_id)))];
+  const waybills = await inChunks<any>(waybillIds, (part) => supabase.from("waybill_records")
+    .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, to_agent_id, to_agent_location_id, to_location")
+    .eq("org_id", args.orgId).in("id", part), "waybills");
+  const waybillById = new Map(waybills.map((w) => [String(w.id), w]));
+
+  const agentIds = [...new Set(waybills.map((w) => String(w.to_agent_id ?? "")).filter(Boolean))];
+  const locationIds = [...new Set(waybills.map((w) => String(w.to_agent_location_id ?? "")).filter(Boolean))];
+  const labels = await hubLabels(agentIds, locationIds);
+
+  // Lots: one per ticked waybill line.
+  const lots: LoanLot[] = [];
+  const productIds = new Set<string>();
+  for (const tick of tickRows) {
+    const w = waybillById.get(String(tick.waybill_id));
+    if (!w || !w.to_agent_id || w.status === "Cancelled") continue;
+    const items = waybillItems(w);
+    const totalPieces = items.reduce((s, i) => s + i.quantity, 0);
+    const snap = (tick.unit_costs ?? {}) as Record<string, number>;
+    const agent = labels.agent.get(String(w.to_agent_id));
+    const loc = w.to_agent_location_id ? labels.location.get(String(w.to_agent_location_id)) : undefined;
+    const state = loc?.state || agent?.state || tidyState(w.to_location);
+    for (const item of items) {
+      productIds.add(item.productId);
+      lots.push({
+        loanId: String(tick.loan_id), waybillId: String(w.id), round: num(tick.round) || 1,
+        agentId: String(w.to_agent_id), locationId: w.to_agent_location_id ? String(w.to_agent_location_id) : null,
+        hubLabel: `${agent?.name ?? "Agent"}${loc?.name ? ` · ${loc.name}` : ""}`, state,
+        productId: item.productId, productName: item.productName, pieces: item.quantity,
+        unitCost: num(snap[item.productId]), fee: totalPieces > 0 ? (num(w.waybill_fee) * item.quantity) / totalPieces : 0,
+        dispatchedOn: w.dispatched_date ? String(w.dispatched_date) : null,
+        receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)) : null
+      });
+    }
+  }
+
+  // Deliveries from the hubs that hold loan stock, since the first lot arrived.
+  const firstArrival = lots.reduce<string | null>((min, l) => (l.receivedOn && (!min || l.receivedOn < min) ? l.receivedOn : min), null);
+  const lotAgents = [...new Set(lots.filter((l) => l.receivedOn).map((l) => l.agentId))];
+  const orderRows = firstArrival && lotAgents.length
+    ? await inChunks<any>(lotAgents, (part) => supabase.from("orders")
+      .select("id, agent_id, agent_location_id, delivered_date, created_at, amount, logistics_cost, amount_remitted, remittance_status, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).eq("status", "Delivered").in("agent_id", part)
+      .gte("delivered_date", firstArrival).lte("delivered_date", today).limit(REPORT_ROW_CEILING), "delivered orders")
+    : [];
+  const deliveries: LoanDelivery[] = orderRows.map((row) => {
+    const lines = orderInventoryLinesFromRow(row).map((l) => ({ productId: String(l.productId), pieces: Math.max(0, num(l.quantity)) }));
+    for (const l of lines) productIds.add(l.productId);
+    const amount = num(row.amount);
+    return {
+      orderId: String(row.id), agentId: String(row.agent_id), locationId: row.agent_location_id ? String(row.agent_location_id) : null,
+      deliveredOn: String(row.delivered_date).slice(0, 10), createdAt: String(row.created_at ?? ""), lines,
+      // Agents keep their delivery fee before paying in; only a recorded fee nets off (agent-receivables rule).
+      net: Math.max(0, amount - num(row.logistics_cost)), remitted: num(row.amount_remitted),
+      paid: String(row.remittance_status ?? "") === "Paid"
+    };
+  });
+
+  const costs = await loadUnitCosts([...productIds]);
+  const costOf = (id: string) => costs.get(id) ?? 0;
+  for (const lot of lots) if (!(lot.unitCost > 0)) lot.unitCost = costOf(lot.productId);
+
+  const { lots: matched, takes } = matchLots(lots, deliveries, costOf);
+
+  const loans = loanRows.map((row) => {
+    const id = String(row.id);
+    const terms: LoanTerms = {
+      id, amount: num(row.amount), receivedOn: String(row.received_on), interestMode: row.interest_mode as InterestMode,
+      interestValue: num(row.interest_value), targetTurnovers: num(row.target_turnovers) || 1,
+      installments: instRows.filter((i) => String(i.loan_id) === id).map((i) => ({ position: num(i.position), dueOn: String(i.due_on), amount: num(i.amount) })),
+      repayments: payRows.filter((p) => String(p.loan_id) === id).map((p) => ({ paidOn: String(p.paid_on), amount: num(p.amount) }))
+    };
+    const mine = matched.filter((l) => l.loanId === id);
+    const summary = summarizeLoan({ terms, lots: mine, daily: dailySales(takes, id), today });
+    const loan: LoanRow = {
+      id, lender: String(row.lender ?? ""), amount: terms.amount, receivedOn: terms.receivedOn, interestMode: terms.interestMode,
+      interestValue: terms.interestValue, interestTotal: num(row.interest_total), targetTurnovers: terms.targetTurnovers,
+      note: row.note ? String(row.note) : null, status: row.status === "closed" ? "closed" : "active",
+      createdByName: String(row.created_by_name ?? ""), createdAt: String(row.created_at ?? "")
+    };
+    const ticks = tickRows.filter((t) => String(t.loan_id) === id);
+    return {
+      loan, summary,
+      hubs: hubRows(mine),
+      waybills: ticks.map((t) => {
+        const w = waybillById.get(String(t.waybill_id));
+        const wl = mine.filter((l) => l.waybillId === String(t.waybill_id));
+        return {
+          waybillId: String(t.waybill_id), round: num(t.round) || 1, found: Boolean(w),
+          status: String(w?.status ?? "Missing"), dispatchedOn: w?.dispatched_date ? String(w.dispatched_date) : null,
+          receivedOn: w?.received_date ? String(w.received_date) : null,
+          hubLabel: wl[0]?.hubLabel ?? "—", state: wl[0]?.state ?? "",
+          pieces: wl.reduce((s, l) => s + l.pieces, 0), sold: wl.reduce((s, l) => s + l.sold, 0),
+          stockCost: Math.round(wl.reduce((s, l) => s + l.pieces * l.unitCost, 0)), fee: num(w?.waybill_fee),
+          products: wl.map((l) => ({ productName: l.productName, pieces: l.pieces, sold: l.sold })),
+          addedByName: String(t.added_by_name ?? "")
+        };
+      }).sort((a, b) => a.round - b.round || String(a.dispatchedOn).localeCompare(String(b.dispatchedOn))),
+      repayments: payRows.filter((p) => String(p.loan_id) === id).map((p) => ({
+        id: String(p.id), paidOn: String(p.paid_on), amount: num(p.amount), note: p.note ? String(p.note) : null, byName: String(p.created_by_name ?? "")
+      }))
+    };
+  });
+  return { ready: true as const, today, loans };
+}
+
+/** Waybills to agent hubs that can be ticked to a loan (last `days` days), with any loan already holding them. */
+export async function loadWaybillOptions(args: { orgId: string; branchId: string; days: number }) {
+  const since = addDays(lagosTodayKey(), -Math.max(7, Math.min(365, args.days)));
+  const [wbRes, ticksRes, loansRes] = await Promise.all([
+    supabase.from("waybill_records")
+      .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, to_agent_id, to_agent_location_id, to_location, from_location, from_agent_id")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).not("to_agent_id", "is", null).neq("status", "Cancelled")
+      .gte("created_at", `${since}T00:00:00Z`).order("created_at", { ascending: false }).limit(1000),
+    supabase.from("loan_waybills").select("waybill_id, loan_id, round").eq("org_id", args.orgId).eq("branch_id", args.branchId).limit(REPORT_ROW_CEILING),
+    supabase.from("loans").select("id, lender").eq("org_id", args.orgId).eq("branch_id", args.branchId).limit(500)
+  ]);
+  if (wbRes.error) throw new Error(`Could not load waybills: ${wbRes.error.message}`);
+  if (ticksRes.error) throw new Error(`Could not load ticked waybills: ${ticksRes.error.message}`);
+  if (loansRes.error) throw new Error(`Could not load loans: ${loansRes.error.message}`);
+  const lenders = new Map(((loansRes.data ?? []) as any[]).map((l) => [String(l.id), String(l.lender)]));
+  const tickedBy = new Map(((ticksRes.data ?? []) as any[]).map((t) => [String(t.waybill_id), { loanId: String(t.loan_id), round: num(t.round), lender: lenders.get(String(t.loan_id)) ?? "another loan" }]));
+  const rows = (wbRes.data ?? []) as any[];
+  const labels = await hubLabels(
+    [...new Set(rows.map((w) => String(w.to_agent_id)))],
+    [...new Set(rows.map((w) => String(w.to_agent_location_id ?? "")).filter(Boolean))]
+  );
+  const costs = await loadUnitCosts([...new Set(rows.flatMap((w) => waybillItems(w).map((i) => i.productId)))]);
+  return rows.map((w) => {
+    const items = waybillItems(w);
+    const agent = labels.agent.get(String(w.to_agent_id));
+    const loc = w.to_agent_location_id ? labels.location.get(String(w.to_agent_location_id)) : undefined;
+    return {
+      id: String(w.id), status: String(w.status), dispatchedOn: w.dispatched_date ? String(w.dispatched_date) : String(w.created_at).slice(0, 10),
+      receivedOn: w.received_date ? String(w.received_date) : null,
+      agentId: String(w.to_agent_id), agentName: agent?.name ?? "Agent", hubName: loc?.name ?? "", state: loc?.state || agent?.state || tidyState(w.to_location),
+      from: String(w.from_location ?? ""), fromAgent: Boolean(w.from_agent_id),
+      pieces: items.reduce((s, i) => s + i.quantity, 0),
+      stockCost: Math.round(items.reduce((s, i) => s + i.quantity * (costs.get(i.productId) ?? 0), 0)),
+      fee: num(w.waybill_fee),
+      products: items.map((i) => ({ productName: i.productName, pieces: i.quantity })),
+      tickedTo: tickedBy.get(String(w.id)) ?? null
+    };
+  });
+}
+
+/** Cost of one piece now, per product on these waybills: frozen on the tick. */
+export async function unitCostSnapshot(orgId: string, waybillIds: string[]) {
+  const rows = await inChunks<any>(waybillIds, (part) => supabase.from("waybill_records")
+    .select("id, product_id, product_name, quantity, items, status, to_agent_id, branch_id").eq("org_id", orgId).in("id", part), "waybills");
+  const costs = await loadUnitCosts([...new Set(rows.flatMap((w) => waybillItems(w).map((i) => i.productId)))]);
+  return rows.map((w) => ({
+    id: String(w.id), status: String(w.status), toAgent: Boolean(w.to_agent_id), branchId: String(w.branch_id ?? ""),
+    unitCosts: Object.fromEntries(waybillItems(w).map((i) => [i.productId, costs.get(i.productId) ?? 0]))
+  }));
+}

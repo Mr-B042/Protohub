@@ -48,6 +48,8 @@ const BRANCH_TABLES = new Set([
   "waybill_follow_up_logs", "waybill_follow_up_misses", "logistics_log_charges", "stock_checks", "stock_check_charges",
   // Waybill checks (migration 388): each flag carries its waybill's or movement's branch.
   "waybill_check_flags",
+  // Loan Turnover (migration 389): loans and their ticked waybills, branch_id NOT NULL.
+  "loans", "loan_waybills",
   // Social Leads Inbox (migration 351): every row has a branch.
   "social_leads", "social_lead_messages", "social_lead_settings",
   // "I've informed the agent's group" ticks (migration 332): the waybill's branch.

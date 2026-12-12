@@ -1,0 +1,583 @@
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Truck, X } from "lucide-react";
+import { loansApi, type LoanBook, type LoanEntry } from "../../lib/api";
+import { money } from "../../lib/money-privacy";
+import { card, FitText, Panel, Say, Stat, td, th } from "../finance-intel/kit";
+import {
+  Bar, btnGhost, btnPrimary, dayLabel, HEALTH, HealthBadge, IconAlarm, IconCash, IconHub, IconLoan, IconPayback, IconPot, IconProfit,
+  IconShield, IconSold, IconStock, IconTruck, IconTurn, inDays, INSTALLMENT, JourneyArrow, JourneyStep, pcs, Ring, shortDay, signedMoney, WeekBars
+} from "./loan-ui";
+import { LoanFormModal } from "./LoanFormModal";
+import { TickWaybillsModal } from "./TickWaybillsModal";
+import { RepaymentModal } from "./RepaymentModal";
+
+// Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
+// Where it went (ticked waybills, per agent hub), what that stock sold and
+// what the agents paid in, how many times the money went round, what to keep
+// aside from each sale to meet every payment, and the profit after interest.
+// Owner only. Records only: nothing here moves stock or writes an expense.
+
+const TABS = ["Overview", "Agents & stock", "Turnovers", "Payback", "Profit"] as const;
+type Tab = (typeof TABS)[number];
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+
+export default function LoanTurnoverPage({ onToast }: { onToast: (message: string) => void }) {
+  const [book, setBook] = useState<LoanBook | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [showClosed, setShowClosed] = useState(false);
+  const [modal, setModal] = useState<null | "new" | "edit" | "tick" | "repay">(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    loansApi.book().then(setBook).catch((err: Error) => setError(err.message || "Loans did not load. Check your connection and refresh."));
+  }, []);
+  useEffect(load, [load]);
+
+  const active = useMemo(() => (book?.loans ?? []).filter((l) => l.loan.status === "active"), [book]);
+  const closed = useMemo(() => (book?.loans ?? []).filter((l) => l.loan.status === "closed"), [book]);
+  const selected = (book?.loans ?? []).find((l) => l.loan.id === selectedId) ?? active[0] ?? closed[0] ?? null;
+
+  const saved = (message: string, id?: string) => { setModal(null); onToast(message); if (id) { setSelectedId(id); setTab("Agents & stock"); } load(); };
+
+  const totals = useMemo(() => {
+    const owed = active.reduce((s, l) => s + l.summary.owedLeft, 0);
+    const borrowed = active.reduce((s, l) => s + l.loan.amount, 0);
+    const nexts = active.map((l) => ({ l, n: l.summary.next })).filter((x) => x.n).sort((a, b) => a.n!.dueOn.localeCompare(b.n!.dueOn));
+    const profit = active.reduce((s, l) => s + (l.summary.expectedProfit ?? l.summary.profitSoFar), 0);
+    return { owed, borrowed, next: nexts[0] ?? null, profit, withAgents: active.reduce((s, l) => s + l.summary.withAgent, 0) };
+  }, [active]);
+
+  if (error) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-[13.5px] text-rose-800"><b>Loans did not load.</b> {error} <button type="button" onClick={load} className="!min-h-0 font-bold underline">Try again</button></div>;
+  if (!book) return <p className="m-0 animate-pulse py-16 text-center text-[13.5px] text-gray-500">Loading loans…</p>;
+  if (!book.ready) return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[13.5px] text-amber-800">Loan Turnover is still being set up on the database. Try again in a few minutes.</div>;
+
+  return (
+    <div className="w-full space-y-5">
+      {/* Header */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-700 via-violet-600 to-fuchsia-500 p-5 text-white shadow-lg shadow-violet-200 dark:shadow-none">
+        <svg className="pointer-events-none absolute -right-10 -top-10 h-56 w-56 text-white/10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.2}><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" /><path d="M4 3.5V8h4.5" /><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" /><path d="M20 20.5V16h-4.5" /></svg>
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25"><IconLoan className="h-7 w-7" /></span>
+            <div>
+              <h1 className="m-0 text-[22px] font-black tracking-tight">Loan Turnover</h1>
+              <p className="m-0 mt-0.5 max-w-2xl text-[13px] text-white/85">Money you borrowed to buy stock: which agents got it, what it sold, how many times it went round, and how much to keep aside so every payment is met.</p>
+            </div>
+          </div>
+          <button type="button" onClick={() => setModal("new")} className="!min-h-0 inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-[14px] font-black text-violet-700 shadow-md transition hover:bg-violet-50"><Plus className="h-5 w-5" />New loan</button>
+        </div>
+      </div>
+
+      {book.loans.length === 0 ? <EmptyState onNew={() => setModal("new")} /> : (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Stat icon={IconLoan} tone="#7c3aed" label="Borrowed (open loans)" value={money(totals.borrowed)} sub={`${active.length} open loan${active.length === 1 ? "" : "s"}`} />
+            <Stat icon={IconPayback} tone="#e11d48" label="Still to pay back" value={money(totals.owed)} sub="Amount borrowed + interest, less what you paid" />
+            <Stat icon={IconAlarm} tone="#f59e0b" label="Next payment" value={totals.next ? money(totals.next.n!.left) : "None due"}
+              sub={totals.next ? `${totals.next.l.loan.lender} · ${shortDay(totals.next.n!.dueOn)} (${inDays(totals.next.n!.daysAway)})` : "All payments met"} />
+            <Stat icon={IconProfit} tone="#10b981" label="Loan profit (expected)" value={signedMoney(totals.profit)} sub="After stock cost, waybill fees and interest" />
+          </div>
+
+          {/* Loan cards */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <b className="text-[14px] text-gray-900 dark:text-slate-50">Your loans</b>
+              {closed.length > 0 && <button type="button" onClick={() => setShowClosed(!showClosed)} className="!min-h-0 text-[12.5px] font-bold text-violet-700 hover:underline">{showClosed ? "Hide" : "Show"} closed ({closed.length})</button>}
+            </div>
+            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+              {[...active, ...(showClosed ? closed : [])].map((entry) => (
+                <LoanCard key={entry.loan.id} entry={entry} selected={selected?.loan.id === entry.loan.id} onClick={() => setSelectedId(entry.loan.id)} />
+              ))}
+            </div>
+          </div>
+
+          {selected && (
+            <LoanDetail entry={selected} tab={tab} setTab={setTab} today={book.today}
+              onEdit={() => setModal("edit")} onTick={() => setModal("tick")} onRepay={() => setModal("repay")}
+              onChanged={(m) => { onToast(m); load(); }} onRemoved={(m) => { onToast(m); setSelectedId(null); load(); }} />
+          )}
+        </>
+      )}
+
+      {modal === "new" && <LoanFormModal entry={null} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "edit" && selected && <LoanFormModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "tick" && selected && <TickWaybillsModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal === "repay" && selected && <RepaymentModal entry={selected} onClose={() => setModal(null)} onSaved={saved} />}
+    </div>
+  );
+}
+
+function EmptyState({ onNew }: { onNew: () => void }) {
+  const steps = [
+    { icon: IconLoan, title: "Add the loan", text: "Who lent it, the amount, the interest and each payment date." },
+    { icon: IconTruck, title: "Tick its waybills", text: "Pick the waybills the loan filled, for one agent or many. Old stock stays out." },
+    { icon: IconTurn, title: "Watch it turn", text: "See what each agent sold and paid in, and restock again as round 2, 3…" },
+    { icon: IconShield, title: "Pay back safely", text: "The page tells you what share of every sale to keep aside for each payment." }
+  ];
+  return (
+    <div className={`${card} p-8 text-center`}>
+      <h2 className="m-0 text-[18px] font-black text-gray-900 dark:text-slate-50">No loans yet</h2>
+      <p className="m-0 mx-auto mt-1 max-w-xl text-[13px] text-gray-500">Add a loan to follow the money from the lender, through your agents, and back.</p>
+      <div className="mx-auto mt-6 grid max-w-5xl gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {steps.map((s, i) => (
+          <div key={s.title} className="rounded-2xl border border-gray-100 bg-gradient-to-b from-violet-50/60 to-white p-4 text-left dark:border-slate-800 dark:from-violet-500/10 dark:to-slate-900">
+            <span className="flex items-center gap-2">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-600 text-white shadow-md shadow-violet-200"><s.icon className="h-5 w-5" /></span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-violet-500">Step {i + 1}</span>
+            </span>
+            <b className="mt-2 block text-[14px] text-gray-900 dark:text-slate-50">{s.title}</b>
+            <span className="text-[12.5px] leading-snug text-gray-600 dark:text-slate-400">{s.text}</span>
+          </div>
+        ))}
+      </div>
+      <button type="button" onClick={onNew} className={`${btnPrimary} mt-6`}><Plus className="h-5 w-5" />Add your first loan</button>
+    </div>
+  );
+}
+
+function LoanCard({ entry, selected, onClick }: { entry: LoanEntry; selected: boolean; onClick: () => void }) {
+  const { loan, summary: s } = entry;
+  const h = HEALTH[s.health];
+  return (
+    <button type="button" onClick={onClick}
+      className={`!min-h-0 ${card} group flex w-full items-center gap-4 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md ${selected ? "!border-violet-400 ring-2 ring-violet-100" : ""} ${loan.status === "closed" ? "opacity-70" : ""}`}>
+      <Ring pct={s.paidPct} size={68} color={h.ring}>
+        <b className="text-[14px] font-black text-gray-900 dark:text-slate-50">{Math.round(s.paidPct)}%</b>
+        <span className="text-[9.5px] font-bold uppercase text-gray-500">paid</span>
+      </Ring>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <b className="truncate text-[15px] text-gray-900 dark:text-slate-50">{loan.lender}</b>
+          {loan.status === "closed" ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600">Closed</span> : <HealthBadge health={s.health} />}
+        </span>
+        <FitText max={19} className="mt-0.5 font-black text-gray-900 dark:text-slate-50">{money(loan.amount)}</FitText>
+        <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] font-semibold text-gray-500">
+          <span>{s.turnovers.toFixed(1)}× of {s.targetTurnovers}× turned</span>
+          <span>{s.next ? `Next ${money(s.next.left)} · ${shortDay(s.next.dueOn)}` : "No payment due"}</span>
+        </span>
+      </span>
+      <ChevronRight className={`h-5 w-5 shrink-0 transition ${selected ? "text-violet-600" : "text-gray-300 group-hover:text-violet-400"}`} />
+    </button>
+  );
+}
+
+function LoanDetail({ entry, tab, setTab, today, onEdit, onTick, onRepay, onChanged, onRemoved }: {
+  entry: LoanEntry; tab: Tab; setTab: (t: Tab) => void; today: string;
+  onEdit: () => void; onTick: () => void; onRepay: () => void; onChanged: (m: string) => void; onRemoved: (m: string) => void;
+}) {
+  const { loan, summary: s } = entry;
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>, message: string, removed = false) => {
+    setBusy(true); setMenu(false);
+    try { await fn(); (removed ? onRemoved : onChanged)(message); }
+    catch (err) { onChanged((err as Error).message || "That did not save. Try again."); }
+    finally { setBusy(false); }
+  };
+  const interestText = loan.interestMode === "amount" ? money(s.interest) : loan.interestMode === "percent" ? `${loan.interestValue}% = ${money(s.interest)}` : `${loan.interestValue}% a month = ${money(s.interest)}`;
+
+  return (
+    <section className={`${card} overflow-hidden`}>
+      {/* Loan hero */}
+      <div className="flex flex-wrap items-center gap-5 border-b border-gray-100 bg-gradient-to-r from-violet-50/70 via-white to-white p-5 dark:border-slate-800 dark:from-violet-500/10 dark:via-slate-900 dark:to-slate-900">
+        <Ring pct={s.paidPct} size={96} stroke={9} color={HEALTH[s.health].ring}>
+          <b className="text-[20px] font-black text-gray-900 dark:text-slate-50">{Math.round(s.paidPct)}%</b>
+          <span className="text-[10px] font-bold uppercase text-gray-500">paid back</span>
+        </Ring>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 text-[20px] font-black text-gray-900 dark:text-slate-50">{loan.lender}</h2>
+            {loan.status === "closed" ? <span className="rounded-full bg-gray-100 px-3 py-1 text-[12px] font-bold text-gray-600">Closed</span> : <HealthBadge health={s.health} big />}
+          </div>
+          <p className="m-0 mt-1 text-[12.5px] text-gray-600 dark:text-slate-400">
+            {money(loan.amount)} received {dayLabel(loan.receivedOn)} · interest {interestText} · {s.installments.length} payment{s.installments.length === 1 ? "" : "s"} · aim {loan.targetTurnovers}× round
+            {loan.note ? ` · ${loan.note}` : ""}
+          </p>
+          <div className="mt-2 grid max-w-2xl grid-cols-3 gap-2 text-[12px]">
+            <span><span className="block font-semibold text-gray-500">To pay back</span><b className="text-[15px] text-gray-900 dark:text-slate-50">{money(s.toPay)}</b></span>
+            <span><span className="block font-semibold text-gray-500">Paid so far</span><b className="text-[15px] text-emerald-700">{money(s.repaid)}</b></span>
+            <span><span className="block font-semibold text-gray-500">Still owed</span><b className="text-[15px] text-rose-700">{money(s.owedLeft)}</b></span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={btnGhost} onClick={onTick} disabled={busy}><Truck className="h-4 w-4" />Tick waybills</button>
+          <button type="button" className={btnPrimary} onClick={onRepay} disabled={busy}><IconPayback className="h-4 w-4" />Record payment</button>
+          <span className="relative">
+            <button type="button" className={`${btnGhost} !px-2.5`} onClick={() => setMenu(!menu)} aria-label="More"><MoreHorizontal className="h-5 w-5" /></button>
+            {menu && (
+              <span className="absolute right-0 z-20 mt-1 block w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <button type="button" onClick={() => { setMenu(false); onEdit(); }} className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><Pencil className="h-4 w-4" />Change loan</button>
+                <button type="button" onClick={() => run(() => loansApi.setStatus(loan.id, loan.status === "active" ? "closed" : "active"), loan.status === "active" ? "Loan closed." : "Loan reopened.")}
+                  className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><RefreshCw className="h-4 w-4" />{loan.status === "active" ? "Close loan" : "Reopen loan"}</button>
+                <button type="button" onClick={() => { if (window.confirm(`Remove the loan from ${loan.lender}? Its payments and ticked waybills go with it. Only do this if it was added by mistake.`)) void run(() => loansApi.remove(loan.id), "Loan removed.", true); }}
+                  className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold text-rose-700 hover:bg-rose-50"><Trash2 className="h-4 w-4" />Remove loan</button>
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex gap-1 overflow-x-auto border-b border-gray-100 px-4 pt-2 no-scrollbar dark:border-slate-800">
+        {TABS.map((t) => (
+          <button key={t} type="button" onClick={() => setTab(t)}
+            className={`!min-h-0 relative shrink-0 px-3.5 pb-2.5 pt-1.5 text-[13.5px] font-bold transition ${tab === t ? "text-violet-700" : "text-gray-500 hover:text-gray-800"}`}>
+            {t}{tab === t && <span className="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-violet-600" />}
+          </button>
+        ))}
+      </div>
+
+      <div className="p-4 sm:p-5">
+        {entry.waybills.length === 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-violet-300 bg-violet-50/50 p-4">
+            <IconTruck className="h-8 w-8 text-violet-500" />
+            <span className="min-w-0 flex-1 text-[13px] text-gray-700"><b>No waybills ticked yet.</b> Tick the waybills this loan filled so the page can follow what those agents sell and pay in.</span>
+            <button type="button" className={btnPrimary} onClick={onTick}><Truck className="h-4 w-4" />Tick waybills</button>
+          </div>
+        )}
+        {tab === "Overview" && <OverviewTab entry={entry} />}
+        {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} />}
+        {tab === "Turnovers" && <TurnoversTab entry={entry} onTick={onTick} />}
+        {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}
+        {tab === "Profit" && <ProfitTab entry={entry} />}
+      </div>
+    </section>
+  );
+}
+
+function OverviewTab({ entry }: { entry: LoanEntry }) {
+  const s = entry.summary;
+  const h = HEALTH[s.health];
+  const coverPct = s.owedLeft > 0 ? Math.min(100, (s.stillComing / s.owedLeft) * 100) : 100;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:grid-cols-2">
+        {/* Safe plan */}
+        <section className="relative overflow-hidden rounded-2xl border p-5" style={{ borderColor: `${h.ring}55`, background: `linear-gradient(135deg, ${h.ring}12, transparent 60%)` }}>
+          <div className="flex items-start gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-md" style={{ background: h.ring }}><IconShield className="h-6 w-6" /></span>
+            <div className="min-w-0">
+              <span className="text-[11.5px] font-black uppercase tracking-wider" style={{ color: h.ring }}>Safe payback plan</span>
+              <h3 className="m-0 mt-0.5 text-[20px] font-black leading-tight text-gray-900 dark:text-slate-50">
+                {s.health === "paid_off" ? "All paid back"
+                  : !s.next ? "No payment due"
+                  : s.keepPercent === null ? `Set aside ${money(s.needPerDay)} a day`
+                  : s.keepPercent > 100 ? `Loan sales cover only ${Math.round(10000 / s.keepPercent)}% of the next payment`
+                  : `Keep ${pct(s.keepPercent)} of every loan sale`}
+              </h3>
+              <p className="m-0 mt-1 text-[12.5px] text-gray-600 dark:text-slate-400">{h.say}</p>
+            </div>
+          </div>
+          {s.next && (
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Mini label={`Payment ${s.next.position}`} value={money(s.next.left)} note={`${shortDay(s.next.dueOn)} · ${inDays(s.next.daysAway)}`} />
+              <Mini label="Needed a day" value={money(s.needPerDay)} note={`${money(s.needPerWeek)} a week`} />
+              <Mini label="Loan sales a day" value={money(s.earnedPerDay)} note={s.paceDays ? `average of last ${s.paceDays} day${s.paceDays === 1 ? "" : "s"}` : "not selling yet"} />
+              <Mini label="Pieces a day" value={s.piecesPerDay.toLocaleString("en-NG", { maximumFractionDigits: 1 })} note={s.daysToSellLeft !== null ? `${pcs(s.piecesLeft)} left ≈ ${s.daysToSellLeft} days` : `${pcs(s.piecesLeft)} left`} />
+            </div>
+          )}
+          {s.owedLeft > 0 && (
+            <div className="mt-4">
+              <div className="mb-1 flex items-center justify-between text-[12px] font-semibold text-gray-600">
+                <span>Money still coming vs still owed</span>
+                <span><b className="text-gray-900 dark:text-slate-50">{money(s.stillComing)}</b> / {money(s.owedLeft)}</span>
+              </div>
+              <Bar pct={coverPct} color={coverPct >= 100 ? "#10b981" : coverPct >= 80 ? "#f59e0b" : "#f43f5e"} className="!h-3" />
+              <p className="m-0 mt-1 text-[11.5px] text-gray-500">Still coming = cash with agents + loan stock left at the price it has sold for + cash in the loan pot.{s.wholeKeepPercent !== null && ` To clear the whole loan, keep ${pct(s.wholeKeepPercent)} of the money from the rest of the loan stock.`}</p>
+            </div>
+          )}
+        </section>
+
+        <Panel title="Loan sales by week" sub="Money from loan stock delivered (after agents' delivery fees), Sunday weeks">
+          <WeekBars weeks={s.weeks} />
+        </Panel>
+      </div>
+
+      {/* Money journey */}
+      <Panel title="Where the money is" sub="From the lender, into stock, through your agents, and back">
+        <div className="flex flex-col items-stretch gap-4 md:flex-row md:items-start">
+          <JourneyStep icon={IconLoan} tone="#7c3aed" label="Borrowed" value={money(entry.loan.amount)} note={`+ ${money(s.interest)} interest`} />
+          <JourneyArrow />
+          <JourneyStep icon={IconStock} tone="#2563eb" label="Put into stock" value={money(s.spent)} note={`${pcs(s.pieces)} pcs · ${s.rounds.length} round${s.rounds.length === 1 ? "" : "s"}`} />
+          <JourneyArrow />
+          <JourneyStep icon={IconSold} tone="#0891b2" label="Sold" value={money(s.earned)} note={`${pcs(s.sold)} pcs delivered`} />
+          <JourneyArrow />
+          <JourneyStep icon={IconCash} tone="#059669" label="Paid in by agents" value={money(s.paidIn)} note={s.withAgent > 0 ? `${money(s.withAgent)} still with agents` : "nothing waiting"} />
+          <JourneyArrow />
+          <JourneyStep icon={IconPayback} tone="#e11d48" label="Paid back" value={money(s.repaid)} note={`${money(s.owedLeft)} to go`} />
+        </div>
+        <div className={`mt-4 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 ${s.pot >= 0 ? "bg-emerald-50 dark:bg-emerald-500/10" : "bg-rose-50 dark:bg-rose-500/10"}`}>
+          <IconPot className={`h-7 w-7 ${s.pot >= 0 ? "text-emerald-600" : "text-rose-600"}`} />
+          <span className="min-w-0 flex-1 text-[13px] text-gray-700 dark:text-slate-300">
+            <b>Cash in the loan pot now: {signedMoney(s.pot)}</b>
+            <span className="block text-[12px] text-gray-500">Borrowed − put into stock + paid in by agents − paid back. {s.pot >= 0 ? "This is what you can restock with (next round) or keep for the next payment." : `You have put ${money(s.ownMoneyAdded)} of your own money into this loan's stock.`}</span>
+          </span>
+        </div>
+      </Panel>
+
+      <Panel title="What this means">
+        <ul className="m-0 space-y-2 p-0">
+          {entry.waybills.length === 0 && <Say tone="info">Tick the waybills this loan filled. Until then nothing can be followed.</Say>}
+          {s.piecesOnTheWay > 0 && <Say tone="info">{pcs(s.piecesOnTheWay)} loan pieces are still on the way to agents. They count once the waybill is marked received.</Say>}
+          {s.unusedLoan > 0 && s.rounds.length > 0 && <Say tone="warn">{money(s.unusedLoan)} of the loan is not on any round-1 waybill yet. Tick the rest, or it may be sitting idle.</Say>}
+          {s.withAgent > 0 && <Say tone="warn">Agents still hold {money(s.withAgent)} from loan stock they delivered. Chase it: it is part of the next payment.</Say>}
+          {s.keepPercent !== null && s.keepPercent <= 100 && s.next && <Say tone={s.keepPercent > 60 ? "warn" : "good"}>From every {money(10000)} the loan stock brings in, put {money(Math.round(s.keepPercent * 100))} aside for {entry.loan.lender}. That meets payment {s.next.position} on {shortDay(s.next.dueOn)}.</Say>}
+          {s.keepPercent !== null && s.keepPercent > 100 && s.next && <Say tone="bad">At this pace loan sales bring {money(Math.round(s.earnedPerDay * s.next.daysToNext))} before {shortDay(s.next.dueOn)}, short of {money(s.next.left)}. Plan {money(Math.max(0, s.next.left - Math.round(s.earnedPerDay * s.next.daysToNext) - Math.max(0, s.pot)))} from elsewhere, or push these agents.</Say>}
+          {s.coverage !== null && s.coverage < 1 && <Say tone="bad">Even if all loan stock sells at today's prices, it brings about {money(s.stillComing)}, less than the {money(s.owedLeft)} still owed.</Say>}
+          {s.turnovers >= s.targetTurnovers && <Say tone="good">The money has gone round {s.turnovers.toFixed(1)}×, your aim was {s.targetTurnovers}×.</Say>}
+          {s.expectedProfit !== null && <Say tone={s.expectedProfit > 0 ? "good" : "bad"}>If the rest sells at the same price, this loan makes {signedMoney(s.expectedProfit)} after interest ({pct(s.returnOnLoan)} of what you borrowed).</Say>}
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+
+function Mini({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="min-w-0 rounded-xl bg-white/80 p-2.5 ring-1 ring-gray-100 dark:bg-slate-900/70 dark:ring-slate-800">
+      <span className="block text-[11px] font-bold text-gray-500">{label}</span>
+      <FitText max={16} className="font-black text-gray-900 dark:text-slate-50">{value}</FitText>
+      {note && <span className="block truncate text-[11px] text-gray-500">{note}</span>}
+    </div>
+  );
+}
+
+function AgentsTab({ entry, onChanged }: { entry: LoanEntry; onChanged: (m: string) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const maxRound = entry.waybills.reduce((m, w) => Math.max(m, w.round), 1);
+  const act = async (id: string, fn: () => Promise<unknown>, message: string) => {
+    setBusy(id);
+    try { await fn(); onChanged(message); } catch (err) { onChanged((err as Error).message || "That did not save. Try again."); } finally { setBusy(null); }
+  };
+  return (
+    <div className="space-y-4">
+      <Panel title="Agents holding loan stock" sub="Loan stock counts as sold first once a ticked waybill is received at the hub">
+        {entry.hubs.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">No agents yet: tick the waybills this loan filled.</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full !min-w-[900px]">
+              <thead><tr>
+                <th className={th}>Agent hub</th><th className={th}>State</th><th className={`${th} text-right`}>Sent</th><th className={th}>Sold</th>
+                <th className={`${th} text-right`}>Left</th><th className={`${th} text-right`}>Money from sales</th><th className={`${th} text-right`}>Paid in</th>
+                <th className={`${th} text-right`}>With agent</th><th className={th}>Last sale</th>
+              </tr></thead>
+              <tbody>
+                {entry.hubs.map((h) => (
+                  <Fragment key={h.key}>
+                    <tr className="cursor-pointer hover:bg-violet-50/40" onClick={() => setOpen(open === h.key ? null : h.key)}>
+                      <td className={td}><span className="flex items-center gap-2">{open === h.key ? <ChevronDown className="h-4 w-4 text-violet-600" /> : <ChevronRight className="h-4 w-4 text-gray-400" />}<IconHub className="h-4 w-4 text-violet-500" /><b>{h.hubLabel}</b></span></td>
+                      <td className={td}>{h.state || "—"}</td>
+                      <td className={`${td} text-right`}>{pcs(h.pieces)}{h.onTheWay > 0 && <span className="block text-[11px] text-blue-600">{pcs(h.onTheWay)} on the way</span>}</td>
+                      <td className={td}><span className="flex min-w-[9rem] items-center gap-2"><Bar pct={h.soldPct} color="#7c3aed" className="flex-1" /><b className="text-[12px]">{pcs(h.sold)}</b></span></td>
+                      <td className={`${td} text-right`}>{pcs(h.left)}</td>
+                      <td className={`${td} text-right font-bold`}>{money(h.earned)}</td>
+                      <td className={`${td} text-right text-emerald-700`}>{money(h.paidIn)}</td>
+                      <td className={`${td} text-right ${h.withAgent > 0 ? "font-bold text-amber-700" : "text-gray-400"}`}>{money(h.withAgent)}</td>
+                      <td className={td}>{shortDay(h.lastSale)}</td>
+                    </tr>
+                    {open === h.key && h.products.map((p) => (
+                      <tr key={`${h.key}-${p.productId}`} className="bg-gray-50/70 dark:bg-slate-800/40">
+                        <td className={`${td} pl-12 text-gray-600`} colSpan={2}>{p.productName}</td>
+                        <td className={`${td} text-right`}>{pcs(p.pieces)}</td>
+                        <td className={td}><span className="flex min-w-[9rem] items-center gap-2"><Bar pct={p.pieces ? (p.sold / p.pieces) * 100 : 0} color="#a78bfa" className="flex-1" /><span className="text-[12px]">{pcs(p.sold)}</span></span></td>
+                        <td className={`${td} text-right`}>{pcs(p.pieces - p.sold)}</td>
+                        <td className={td} colSpan={4} />
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Ticked waybills" sub="Change a round or untick one ticked by mistake">
+        {entry.waybills.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">None yet.</p> : (
+          <div className="grid gap-2 lg:grid-cols-2">
+            {entry.waybills.map((w) => (
+              <div key={w.waybillId} className="flex items-center gap-3 rounded-2xl border border-gray-100 p-3 dark:border-slate-800">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><IconTruck className="h-5 w-5" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <b className="text-[13px] text-gray-900 dark:text-slate-50">{w.waybillId}</b>
+                    <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${w.status === "Received" ? "bg-emerald-50 text-emerald-700" : w.found ? "bg-blue-50 text-blue-700" : "bg-rose-50 text-rose-700"}`}>{!w.found ? "Waybill missing" : w.status === "Received" ? `Received ${shortDay(w.receivedOn)}` : w.status}</span>
+                  </span>
+                  <span className="block truncate text-[12px] text-gray-500">{w.hubLabel} · {w.products.map((p) => `${pcs(p.pieces)} ${p.productName}`).join(", ")}</span>
+                  <span className="mt-1 flex items-center gap-2"><Bar pct={w.pieces ? (w.sold / w.pieces) * 100 : 0} className="max-w-[10rem] flex-1" /><span className="text-[11.5px] font-semibold text-gray-600">{pcs(w.sold)}/{pcs(w.pieces)} sold · {money(w.stockCost)}</span></span>
+                </span>
+                <select value={w.round} disabled={busy === w.waybillId} onChange={(e) => act(w.waybillId, () => loansApi.setRound(entry.loan.id, w.waybillId, Number(e.target.value)), `${w.waybillId} moved to round ${e.target.value}.`)}
+                  className="h-9 rounded-lg border border-gray-200 bg-white px-2 text-[12.5px] font-bold dark:border-slate-700 dark:bg-slate-900">
+                  {Array.from({ length: Math.min(12, maxRound + 1) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Round {n}</option>)}
+                </select>
+                <button type="button" disabled={busy === w.waybillId} aria-label={`Untick ${w.waybillId}`}
+                  onClick={() => { if (window.confirm(`Untick ${w.waybillId}? Its stock stops counting for this loan.`)) void act(w.waybillId, () => loansApi.untick(entry.loan.id, w.waybillId), `${w.waybillId} unticked.`); }}
+                  className="!min-h-0 rounded-lg p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-600"><X className="h-4 w-4" /></button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function TurnoversTab({ entry, onTick }: { entry: LoanEntry; onTick: () => void }) {
+  const s = entry.summary;
+  const target = Math.max(1, s.targetTurnovers);
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+        <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-violet-100 bg-gradient-to-b from-violet-50 to-white p-5 text-center dark:border-violet-500/20 dark:from-violet-500/10 dark:to-slate-900">
+          <Ring pct={(s.turnovers / target) * 100} size={150} stroke={13}>
+            <IconTurn className="h-6 w-6 text-violet-500" />
+            <b className="mt-1 text-[30px] font-black text-gray-900 dark:text-slate-50">{s.turnovers.toFixed(1)}×</b>
+            <span className="text-[11px] font-bold uppercase text-gray-500">of {target}× aim</span>
+          </Ring>
+          <p className="m-0 max-w-xs text-[12.5px] text-gray-600 dark:text-slate-400">
+            How many times the loan money has gone round: the cost of loan stock sold ({money(s.costOfSold)}) ÷ the amount borrowed ({money(entry.loan.amount)}).
+          </p>
+          <span className="text-[12px] font-bold text-gray-700">{s.roundsDone} of {s.rounds.length} round{s.rounds.length === 1 ? "" : "s"} sold out</span>
+        </section>
+
+        <div className="grid content-start gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+          {s.rounds.map((r) => {
+            const tone = r.status === "sold_out" ? "#10b981" : r.status === "selling" ? "#7c3aed" : "#3b82f6";
+            return (
+              <div key={r.round} className={`${card} relative overflow-hidden p-4`}>
+                <span className="absolute inset-x-0 top-0 h-1" style={{ background: tone }} />
+                <div className="flex items-center gap-3">
+                  <Ring pct={r.soldPct} size={58} stroke={6} color={tone}><b className="text-[13px] font-black">{Math.round(r.soldPct)}%</b></Ring>
+                  <div className="min-w-0">
+                    <b className="block text-[15px] text-gray-900 dark:text-slate-50">Round {r.round}</b>
+                    <span className="text-[11.5px] font-bold" style={{ color: tone }}>{r.status === "sold_out" ? `Sold out${r.daysToSell ? ` in ${r.daysToSell} days` : ""}` : r.status === "selling" ? "Selling" : "On the way"}</span>
+                  </div>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
+                  <dt className="text-gray-500">Stock cost</dt><dd className="m-0 text-right font-bold">{money(r.stockCost)}</dd>
+                  <dt className="text-gray-500">Pieces</dt><dd className="m-0 text-right font-bold">{pcs(r.sold)} / {pcs(r.pieces)}</dd>
+                  <dt className="text-gray-500">Money from sales</dt><dd className="m-0 text-right font-bold">{money(r.earned)}</dd>
+                  <dt className="text-gray-500">Paid in</dt><dd className="m-0 text-right font-bold text-emerald-700">{money(r.paidIn)}</dd>
+                  <dt className="text-gray-500">Waybills</dt><dd className="m-0 text-right font-bold">{r.waybills}{r.fees > 0 ? ` · fees ${money(r.fees)}` : ""}</dd>
+                  <dt className="text-gray-500">Arrived</dt><dd className="m-0 text-right font-bold">{shortDay(r.firstArrived)}</dd>
+                </dl>
+              </div>
+            );
+          })}
+          <button type="button" onClick={onTick} className="!min-h-0 flex min-h-[12rem] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-violet-200 p-4 text-violet-700 transition hover:border-violet-400 hover:bg-violet-50/50">
+            <Plus className="h-7 w-7" /><b className="text-[13.5px]">Restock: start round {Math.max(1, ...s.rounds.map((r) => r.round)) + (s.rounds.length ? 1 : 0)}</b>
+            <span className="max-w-[14rem] text-center text-[11.5px] text-gray-500">Tick the waybills you sent with money this loan already made.</span>
+          </button>
+        </div>
+      </div>
+      <Panel title="Ready to restock?" sub="Use the loan pot, not your other money">
+        <ul className="m-0 space-y-2 p-0">
+          <Say tone={s.pot > 0 ? "good" : "warn"}>Cash in the loan pot now: <b>{signedMoney(s.pot)}</b>.</Say>
+          {s.next && <Say tone="info">Payment {s.next.position} needs {money(s.next.left)} by {shortDay(s.next.dueOn)}. Keep that out of the pot before restocking: {money(Math.max(0, s.pot - s.next.left))} is free to restock now.</Say>}
+          {s.netPerPiece !== null && <Say tone="info">Each loan piece has brought {money(s.netPerPiece)} on average, after the agent's delivery fee.</Say>}
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+
+function PaybackTab({ entry, today, onRepay, onChanged }: { entry: LoanEntry; today: string; onRepay: () => void; onChanged: (m: string) => void }) {
+  const s = entry.summary;
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="Payment dates" sub={`${money(s.toPay)} in ${s.installments.length} payment${s.installments.length === 1 ? "" : "s"} · today ${shortDay(today)}`}>
+        <ol className="relative m-0 list-none space-y-3 p-0 pl-2">
+          <span className="absolute bottom-3 left-[1.35rem] top-3 w-0.5 bg-gray-100 dark:bg-slate-800" />
+          {s.installments.map((i) => {
+            const st = INSTALLMENT[i.state];
+            const done = i.state === "paid";
+            return (
+              <li key={i.position} className="relative flex items-center gap-3">
+                <span className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12.5px] font-black ring-4 ring-white dark:ring-slate-900 ${done ? "bg-emerald-500 text-white" : i.state === "overdue" ? "bg-rose-500 text-white" : "bg-violet-100 text-violet-700"}`}>{i.position}</span>
+                <span className="min-w-0 flex-1 rounded-2xl border border-gray-100 p-3 dark:border-slate-800">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
+                    <b className="text-[13.5px] text-gray-900 dark:text-slate-50">{dayLabel(i.dueOn)}</b>
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${st.chip}`}>{st.label}{!done ? ` · ${inDays(i.daysAway)}` : ""}</span>
+                  </span>
+                  <span className="mt-1.5 flex items-center gap-2"><Bar pct={i.amount ? (i.paid / i.amount) * 100 : 0} color={done ? "#10b981" : "#7c3aed"} className="flex-1" />
+                    <span className="whitespace-nowrap text-[12px] font-semibold text-gray-600">{money(i.paid)} / {money(i.amount)}</span></span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </Panel>
+      <Panel title="Payments made" sub="Recorded on this page only, not in Expenses" action={<button type="button" className={btnPrimary} onClick={onRepay}><Plus className="h-4 w-4" />Record payment</button>}>
+        {entry.repayments.length === 0 ? <p className="m-0 py-8 text-center text-[12.5px] text-gray-500">No payments recorded yet.</p> : (
+          <ul className="m-0 list-none space-y-2 p-0">
+            {[...entry.repayments].reverse().map((p) => (
+              <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-gray-100 p-3 dark:border-slate-800">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><IconPayback className="h-5 w-5" /></span>
+                <span className="min-w-0 flex-1">
+                  <b className="block text-[14px] text-gray-900 dark:text-slate-50">{money(p.amount)}</b>
+                  <span className="block truncate text-[12px] text-gray-500">{dayLabel(p.paidOn)}{p.byName ? ` · by ${p.byName}` : ""}{p.note ? ` · ${p.note}` : ""}</span>
+                </span>
+                <button type="button" disabled={busy === p.id} aria-label="Remove payment"
+                  onClick={async () => {
+                    if (!window.confirm(`Remove the ${money(p.amount)} payment of ${dayLabel(p.paidOn)}? Only if it was typed by mistake.`)) return;
+                    setBusy(p.id);
+                    try { await loansApi.removeRepayment(entry.loan.id, p.id); onChanged("Payment removed."); } catch (err) { onChanged((err as Error).message || "The payment was not removed. Try again."); } finally { setBusy(null); }
+                  }}
+                  className="!min-h-0 rounded-lg p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-gray-50 p-3 text-center dark:bg-slate-800/50">
+          <span><span className="block text-[11px] font-bold text-gray-500">To pay back</span><b className="text-[14px]">{money(s.toPay)}</b></span>
+          <span><span className="block text-[11px] font-bold text-gray-500">Paid</span><b className="text-[14px] text-emerald-700">{money(s.repaid)}</b></span>
+          <span><span className="block text-[11px] font-bold text-gray-500">Owed</span><b className="text-[14px] text-rose-700">{money(s.owedLeft)}</b></span>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function ProfitTab({ entry }: { entry: LoanEntry }) {
+  const s = entry.summary;
+  const steps = [
+    { label: "Money from loan stock sold", value: s.earned, tone: "#0891b2", note: `${pcs(s.sold)} pcs, after agents' delivery fees` },
+    { label: "Cost of the stock sold", value: -s.costOfSold, tone: "#64748b", note: "cost per piece when the waybill was ticked" },
+    { label: "Waybill fees", value: -s.fees, tone: "#64748b", note: "every ticked waybill, all rounds" },
+    { label: "Interest", value: -s.interest, tone: "#e11d48", note: "counted in full from day one" }
+  ];
+  const max = Math.max(1, s.earned, s.costOfSold + s.fees + s.interest);
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Stat icon={IconProfit} tone={s.profitSoFar >= 0 ? "#10b981" : "#e11d48"} label="Profit so far" value={signedMoney(s.profitSoFar)} sub="after interest" />
+        <Stat icon={IconProfit} tone="#7c3aed" label="Profit when all sold" value={s.expectedProfit === null ? "Not selling yet" : signedMoney(s.expectedProfit)} sub={s.netPerPiece !== null ? `if the rest sells at ${money(s.netPerPiece)} a piece` : "needs some sales first"} />
+        <Stat icon={IconLoan} tone="#2563eb" label="Return on the loan" value={pct(s.returnOnLoan)} sub="expected profit ÷ amount borrowed" />
+        <Stat icon={IconSold} tone="#0891b2" label="Margin before interest" value={pct(s.marginBeforeInterest)} sub="(sales − stock cost) ÷ sales" />
+      </div>
+      <Panel title="How the profit is worked out" sub="Only loan stock: pieces on ticked waybills">
+        <div className="space-y-3">
+          {steps.map((st) => (
+            <div key={st.label} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-3">
+              <span className="min-w-0"><b className="block text-[13px] text-gray-800 dark:text-slate-200">{st.label}</b><span className="block text-[11px] text-gray-500">{st.note}</span></span>
+              <span className="block h-3.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800"><span className="block h-full rounded-full" style={{ width: `${(Math.abs(st.value) / max) * 100}%`, background: st.tone }} /></span>
+              <b className={`text-right text-[14px] ${st.value < 0 ? "text-gray-700" : "text-gray-900"}`}>{signedMoney(st.value)}</b>
+            </div>
+          ))}
+          <div className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-3 border-t border-dashed border-gray-200 pt-3">
+            <b className="text-[14px] text-gray-900 dark:text-slate-50">Profit so far</b>
+            <span />
+            <b className={`text-right text-[18px] font-black ${s.profitSoFar >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{signedMoney(s.profitSoFar)}</b>
+          </div>
+        </div>
+        <ul className="m-0 mt-4 space-y-2 p-0">
+          {s.profitSoFar < 0 && s.piecesLeft > 0 && <Say tone="info">Profit is below zero because interest counts in full now while {pcs(s.piecesLeft)} loan pieces are still to sell.</Say>}
+          {s.expectedProfit !== null && s.expectedProfit <= 0 && <Say tone="bad">This loan is not worth it at today's prices: even selling everything, interest and costs eat the profit.</Say>}
+          {s.expectedProfit !== null && s.expectedProfit > 0 && <Say tone="good">Worth it: about {money(s.expectedProfit)} profit for {money(s.interest)} interest paid.</Say>}
+        </ul>
+      </Panel>
+    </div>
+  );
+}

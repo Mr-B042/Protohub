@@ -320,6 +320,7 @@ import type { StaffRow, StaffMonthRow, StaffChartWeek, StaffPerson, StaffTab, St
 import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
+const LoanTurnoverPage = lazyPage(() => import("./pages/loans/LoanTurnoverPage"));
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -379,7 +380,7 @@ type CurrencyCode = "NGN" | "GHS" | "KES" | "ZMW" | "XOF" | "XAF" | "TZS" | "MWK
 // currency no product can be priced in.
 type ProductCurrencyCode = CurrencyCode;
 type ModalType = "createTeam" | "editTeam" | "notifications" | "help" | "signout" | "carts" | "addProduct" | "updateStock" | "addSalesRep" | "addAgent" | "setRate" | "addExpense" | "addUser" | "editUser" | "addBranch" | "cartAssignmentRules" | "resetUserPassword" | "deleteUser" | "productDetails" | "deleteProduct" | "addPricing" | "editPricing" | "addPackage" | "editPackage" | "deletePackage" | "createOrder" | "orderDetails" | "orderWorkflow" | "changeOrderStatus" | "salesExpansionLog" | "editOrderCustomer" | "editOrderItems" | "deleteOrder" | "reassignOrder" | "sendToAgent" | "scheduleOrder" | "logFollowUpAttempt" | "cartDetails" | "convertCart" | "assignCart" | "agentDetails" | "assignAgentStock" | "reconcileAgentStock" | "editAgent" | "deleteAgent" | "salesRepDetails" | "editSalesRep" | "recordRemittance" | "recordBatchRemittance" | "remittanceReceipts" | "bonusBreakdown" | "bonusSettings" | "stateAvailability" | "addCrossSell" | "addExtraItems" | "addFreeGift" | "salesBonusFullReport" | "manualBonus" | "addPenalty" | "editProduct" | "createWaybill" | "editWaybill" | "receiveWaybill" | "waybillDetails" | "expenseDetails" | "flagCustomer" | "newStockCount" | "stockCountEntry" | "adjustStockCount" | "cartFollowUp" | "addPersonalDeliveryAgent" | "pdaGuarantor" | "pdaContact" | "pdaDelivered" | "pdaFailed" | "pdaReschedule" | "pdaSendStock" | "pdaRemittance" | "pdaAssignOrder" | "pdaFeeRule" | "pdaIncident" | "pdaCodDiscrepancy" | "pdaReport" | "pdaReject" | "pdaStatusLink" | "pdaMediaViewer" | "pdaPortalCredentials" | null;
-type ActivePage = "Our Store" | "Dashboard" | "Products & Stock" | "Manager Dashboard" | "Orders" | "Follow-up Queue" | "Closed Orders" | "Abandoned Carts" | "Social Leads Inbox" | "Scheduled Deliveries" | "Deliveries" | "Inventory & Logistics Operations" | "Inventory" | "Sales Reps" | "Sales Teams" | "Sales Rep Bonuses" | "Sales Rep Workspace" | "My Targets & Incentives" | "Team Challenges" | "Recovery Rep Dashboard" | "Head of Sales Rep" | "Upsell & Cross-sell Log" | "Bonuses" | "My Bonuses" | "Staff Bonuses" | "Call Rep Console" | "Weekend Stock Summary" | "Agents" | "Personal Delivery Agents" | "My Deliveries" | "Waybill" | "Payroll" | "Customers" | "Expenses" | "Finance & Accounting" | "Stock Buying" | "Call Recording" | "Call Listening" | "Product Trend" | "Product Launch" | "Ad Tracking" | "Tracking Hub" | "Marketing" | "Marketing Performance" | "Email Marketing" | "User Management" | "Round-Robin" | "Embed Form" | "Notifications" | "Settings" | "WhatsApp" | "Telegram Bot" | "Sales Closer Workspace" | "Sales Closers" | "Weekly Reports" | "Report a Bug" | "My Reports" | "Issue Management";
+type ActivePage = "Our Store" | "Dashboard" | "Products & Stock" | "Manager Dashboard" | "Orders" | "Follow-up Queue" | "Closed Orders" | "Abandoned Carts" | "Social Leads Inbox" | "Scheduled Deliveries" | "Deliveries" | "Inventory & Logistics Operations" | "Inventory" | "Sales Reps" | "Sales Teams" | "Sales Rep Bonuses" | "Sales Rep Workspace" | "My Targets & Incentives" | "Team Challenges" | "Recovery Rep Dashboard" | "Head of Sales Rep" | "Upsell & Cross-sell Log" | "Bonuses" | "My Bonuses" | "Staff Bonuses" | "Call Rep Console" | "Weekend Stock Summary" | "Agents" | "Personal Delivery Agents" | "My Deliveries" | "Waybill" | "Payroll" | "Customers" | "Expenses" | "Finance & Accounting" | "Stock Buying" | "Loan Turnover" | "Call Recording" | "Call Listening" | "Product Trend" | "Product Launch" | "Ad Tracking" | "Tracking Hub" | "Marketing" | "Marketing Performance" | "Email Marketing" | "User Management" | "Round-Robin" | "Embed Form" | "Notifications" | "Settings" | "WhatsApp" | "Telegram Bot" | "Sales Closer Workspace" | "Sales Closers" | "Weekly Reports" | "Report a Bug" | "My Reports" | "Issue Management";
 type OrderStatus = "All Orders" | "New" | "Confirmed" | "In Process" | "Dispatched" | "Delivered" | "Cancelled" | "Postponed" | "Failed";
 type OrderStatusAction = Exclude<OrderStatus, "All Orders"> | "Reschedule";
 type PendingSalesExpansionAction =
@@ -3088,7 +3089,7 @@ const roleAllowedPages: Record<EditableUserRole, AccessiblePage[]> = {
   "Owner": [
     "Dashboard", "Products & Stock", "Manager Dashboard", "Orders", "Follow-up Queue", "Closed Orders", "Abandoned Carts", "Social Leads Inbox", "Scheduled Deliveries", "Deliveries",
     "Inventory & Logistics Operations", "Inventory", "Sales Reps", "Sales Teams", "Sales Rep Workspace", "Sales Closer Workspace", "Recovery Rep Dashboard", "Head of Sales Rep", "Sales Closers", "Upsell & Cross-sell Log", "Call Rep Console", "Weekend Stock Summary",
-    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Stock Buying", "Call Recording", "Call Listening", "Product Trend", "Product Launch", "Staff Bonuses",
+    "Agents", "Personal Delivery Agents", "Waybill", "Payroll", "Customers", "Expenses", "Finance & Accounting", "Stock Buying", "Loan Turnover", "Call Recording", "Call Listening", "Product Trend", "Product Launch", "Staff Bonuses",
     "Tracking Hub", "Ad Tracking", "Marketing", "Marketing Performance", "Email Marketing", "User Management", "Round-Robin", "Embed Form", "Notifications", "Settings", "WhatsApp", "Telegram Bot", "Weekly Reports"
   ],
   "Admin": [
@@ -3214,6 +3215,7 @@ const dashboardHashByPage: Record<ActivePage, string> = {
   Expenses: "#/dashboard/admin/expenses",
   "Finance & Accounting": "#/dashboard/admin/reports",
   "Stock Buying": "#/dashboard/admin/stock-buying",
+  "Loan Turnover": "#/dashboard/admin/loan-turnover",
   "Call Recording": "#/dashboard/admin/call-recording",
   "My Bonuses": "#/dashboard/admin/my-bonuses",
   "Staff Bonuses": "#/dashboard/admin/staff-bonuses",
@@ -29549,6 +29551,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       reports: "Finance & Accounting",
       "finance-accounting": "Finance & Accounting",
       "stock-buying": "Stock Buying",
+      "loan-turnover": "Loan Turnover",
       "call-recording": "Call Recording",
       "my-bonuses": "My Bonuses",
       "staff-bonuses": "Staff Bonuses",
@@ -39607,6 +39610,7 @@ ${waybillLineItems(w).length > 1
       Expenses: "#/dashboard/admin/expenses",
       "Finance & Accounting": "#/dashboard/admin/reports",
       "Stock Buying": "#/dashboard/admin/stock-buying",
+      "Loan Turnover": "#/dashboard/admin/loan-turnover",
   "Call Recording": "#/dashboard/admin/call-recording",
   "My Bonuses": "#/dashboard/admin/my-bonuses",
   "Staff Bonuses": "#/dashboard/admin/staff-bonuses",
@@ -39721,7 +39725,7 @@ ${waybillLineItems(w).length > 1
       return;
     }
 
-    if (label === "Manager Dashboard" || label === "Scheduled Deliveries" || label === "Deliveries" || label === "Inventory & Logistics Operations" || label === "Inventory" || label === "Sales Reps" || label === "Sales Teams" || label === "Sales Rep Bonuses" || label === "Sales Rep Workspace" || label === "Recovery Rep Dashboard" || label === "Head of Sales Rep" || label === "Sales Closers" || label === "Call Rep Console" || label === "Weekend Stock Summary" || label === "Agents" || label === "Personal Delivery Agents" || label === "My Deliveries" || label === "Waybill" || label === "Payroll" || label === "Customers" || label === "Expenses" || label === "Finance & Accounting" || label === "Stock Buying" || label === "Call Recording" || label === "My Bonuses" || label === "Staff Bonuses" || label === "Call Listening" || label === "Ad Tracking" || label === "Tracking Hub" || label === "Marketing" || label === "Marketing Performance" || label === "Email Marketing" || label === "Product Trend" || label === "Our Store" || label === "Product Launch" || label === "Weekly Reports" || label === "User Management" || label === "Round-Robin" || label === "Embed Form" || label === "AI Agent" || label === "AI Sandbox" || label === "AI/SMS Tokens" || label === "Notifications" || label === "Settings" || label === "WhatsApp" || label === "Telegram Bot" || label === "Social Leads Inbox" || label === "Report a Bug" || label === "My Reports" || label === "Issue Management") {
+    if (label === "Manager Dashboard" || label === "Scheduled Deliveries" || label === "Deliveries" || label === "Inventory & Logistics Operations" || label === "Inventory" || label === "Sales Reps" || label === "Sales Teams" || label === "Sales Rep Bonuses" || label === "Sales Rep Workspace" || label === "Recovery Rep Dashboard" || label === "Head of Sales Rep" || label === "Sales Closers" || label === "Call Rep Console" || label === "Weekend Stock Summary" || label === "Agents" || label === "Personal Delivery Agents" || label === "My Deliveries" || label === "Waybill" || label === "Payroll" || label === "Customers" || label === "Expenses" || label === "Finance & Accounting" || label === "Stock Buying" || label === "Loan Turnover" || label === "Call Recording" || label === "My Bonuses" || label === "Staff Bonuses" || label === "Call Listening" || label === "Ad Tracking" || label === "Tracking Hub" || label === "Marketing" || label === "Marketing Performance" || label === "Email Marketing" || label === "Product Trend" || label === "Our Store" || label === "Product Launch" || label === "Weekly Reports" || label === "User Management" || label === "Round-Robin" || label === "Embed Form" || label === "AI Agent" || label === "AI Sandbox" || label === "AI/SMS Tokens" || label === "Notifications" || label === "Settings" || label === "WhatsApp" || label === "Telegram Bot" || label === "Social Leads Inbox" || label === "Report a Bug" || label === "My Reports" || label === "Issue Management") {
       if (label === "Inventory & Logistics Operations") {
         setInventoryOperationsSection("dashboard");
       }
@@ -93495,6 +93499,12 @@ ${waybillLineItems(w).length > 1
             currentRole === "Owner"
               ? <StockBuyingPage onToast={showToast} />
               : <section className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-500">Stock Buying is for the Owner.</section>
+          ) : activePage === "Loan Turnover" ? (
+            // Loan Turnover (Bright, 12 Dec 2026): Owner only - borrowed money,
+            // interest and payback. currentRole, so "view as" lands on a note.
+            currentRole === "Owner"
+              ? <LoanTurnoverPage onToast={showToast} />
+              : <section className="rounded-xl border border-gray-200 bg-white px-5 py-12 text-center text-sm text-gray-500">Loan Turnover is for the Owner.</section>
           ) : activePage === "Telegram Bot" ? (
             // Telegram Automation Center (Bright, 6 Nov 2026): Owner only - it
             // holds the bot token. currentRole, so "view as" lands on a note.

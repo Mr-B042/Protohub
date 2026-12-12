@@ -1,0 +1,126 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dailySales, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+
+const lot = (over: Partial<LoanLot>): LoanLot => ({
+  loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
+  productId: "P", productName: "Shelf", pieces: 10, unitCost: 1000, fee: 0, dispatchedOn: "2026-12-01", receivedOn: "2026-12-02", ...over
+});
+const order = (over: Partial<LoanDelivery>): LoanDelivery => ({
+  orderId: "O1", agentId: "A", locationId: "H1", deliveredOn: "2026-12-03", createdAt: "2026-12-03T09:00:00Z",
+  lines: [{ productId: "P", pieces: 1 }], net: 5000, remitted: 5000, paid: true, ...over
+});
+const cost = (id: string) => (id === "P" ? 1000 : id === "G" ? 250 : 0);
+
+test("interest: fixed sum, % of the loan, % a month up to the last payment", () => {
+  const base = { amount: 1_000_000, receivedOn: "2026-12-01", installments: [{ position: 1, dueOn: "2027-01-30", amount: 1 }] };
+  assert.equal(interestTotal({ ...base, interestMode: "amount", interestValue: 80_000 }), 80_000);
+  assert.equal(interestTotal({ ...base, interestMode: "percent", interestValue: 10 }), 100_000);
+  // 60 days = 2 months at 5% a month
+  assert.equal(interestTotal({ ...base, interestMode: "percent_month", interestValue: 5 }), 100_000);
+});
+
+test("even payments add up exactly and the plan check catches a mismatch", () => {
+  const plan = evenInstallments(1_000_000, 3, "2027-01-01", 14);
+  assert.deepEqual(plan.map((p) => p.dueOn), ["2027-01-01", "2027-01-15", "2027-01-29"]);
+  assert.equal(plan.reduce((s, p) => s + p.amount, 0), 1_000_000);
+  assert.equal(planProblem({ amount: 900_000, receivedOn: "2026-12-01", interest: 100_000, installments: plan }), null);
+  assert.match(planProblem({ amount: 900_000, receivedOn: "2026-12-01", interest: 50_000, installments: plan }) ?? "", /Make them match/);
+  assert.match(planProblem({ amount: 900_000, receivedOn: "2027-02-01", interest: 100_000, installments: plan }) ?? "", /before the day/);
+});
+
+test("loan stock sells first, oldest arrival first, across loans; sales before arrival never count", () => {
+  const lots = [
+    lot({ loanId: "L2", waybillId: "WB-2", pieces: 3, receivedOn: "2026-12-05" }),
+    lot({ loanId: "L1", waybillId: "WB-1", pieces: 2, receivedOn: "2026-12-02" })
+  ];
+  const deliveries = [
+    order({ orderId: "before", deliveredOn: "2026-12-01", lines: [{ productId: "P", pieces: 4 }] }),
+    order({ orderId: "a", deliveredOn: "2026-12-03", lines: [{ productId: "P", pieces: 1 }] }),
+    order({ orderId: "b", deliveredOn: "2026-12-06", lines: [{ productId: "P", pieces: 3 }] })
+  ];
+  const { lots: out, takes } = matchLots(lots, deliveries, cost);
+  const l1 = out.find((l) => l.loanId === "L1")!;
+  const l2 = out.find((l) => l.loanId === "L2")!;
+  assert.equal(l1.sold, 2); // 1 from "a", 1 from "b"
+  assert.equal(l2.sold, 2); // the other 2 from "b"
+  assert.equal(l2.left, 1);
+  assert.ok(!takes.some((t) => t.orderId === "before"));
+});
+
+test("a delivery waits for the lot that has arrived by then", () => {
+  const lots = [lot({ pieces: 5, receivedOn: "2026-12-10" })];
+  const { lots: out } = matchLots(lots, [order({ deliveredOn: "2026-12-09" })], cost);
+  assert.equal(out[0].sold, 0);
+});
+
+test("other hubs of the same agent, other agents and other products never count", () => {
+  const lots = [lot({ pieces: 5 })];
+  const { lots: out } = matchLots(lots, [
+    order({ orderId: "x", locationId: "H2" }),
+    order({ orderId: "y", agentId: "B" }),
+    order({ orderId: "z", lines: [{ productId: "Q", pieces: 1 }] }),
+    order({ orderId: "ok", locationId: null })
+  ], cost);
+  assert.equal(out[0].sold, 1); // only "ok": no hub on the order, same agent
+});
+
+test("money is shared by cost across the order; unpaid part stays with the agent", () => {
+  // 1 Shelf (cost 1000) + 4 gifts (cost 250 each) = 2000 cost; Shelf share = 50%.
+  const { lots: out } = matchLots([lot({ pieces: 5 })], [order({ net: 10_000, remitted: 6_000, paid: false, lines: [{ productId: "P", pieces: 1 }, { productId: "G", pieces: 4 }] })], cost);
+  assert.equal(out[0].earned, 5_000);
+  assert.equal(out[0].paidIn, 3_000);
+  assert.equal(out[0].withAgent, 2_000);
+  assert.equal(out[0].costOfSold, 1_000);
+});
+
+const terms = (over: Partial<LoanTerms> = {}): LoanTerms => ({
+  id: "L1", amount: 100_000, receivedOn: "2026-12-01", interestMode: "amount", interestValue: 10_000, targetTurnovers: 2,
+  installments: [{ position: 1, dueOn: "2026-12-20", amount: 55_000 }, { position: 2, dueOn: "2027-01-10", amount: 55_000 }],
+  repayments: [], ...over
+});
+
+test("summary: pot, turnovers, keep-aside % and profit after interest", () => {
+  // 80 pieces at 1,000 = 80,000 of the 100,000 loan; 1,000 waybill fee.
+  const lots = [lot({ pieces: 80, fee: 1000, receivedOn: "2026-12-02" })];
+  const deliveries = Array.from({ length: 10 }, (_, i) => order({ orderId: `o${i}`, deliveredOn: `2026-12-${String(3 + i).padStart(2, "0")}`, lines: [{ productId: "P", pieces: 2 }], net: 4_000, remitted: 4_000, paid: true }));
+  const { lots: out, takes } = matchLots(lots, deliveries, cost);
+  const s = summarizeLoan({ terms: terms({ repayments: [{ paidOn: "2026-12-10", amount: 20_000 }] }), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" });
+  assert.equal(s.sold, 20);
+  assert.equal(s.earned, 40_000);
+  assert.equal(s.toPay, 110_000);
+  assert.equal(s.owedLeft, 90_000);
+  // pot = 100,000 − 81,000 spent + 40,000 paid in − 20,000 paid back
+  assert.equal(s.pot, 39_000);
+  assert.equal(s.turnovers, 0.2); // 20,000 cost sold / 100,000
+  // next payment: 55,000 − 20,000 = 35,000 in 8 days → 4,375 a day
+  assert.equal(s.next?.left, 35_000);
+  assert.equal(s.needPerDay, 4_375);
+  // pace: 40,000 over 11 days since arrival (2 → 12 Dec)
+  assert.equal(s.earnedPerDay, Math.round((40_000 / 11) * 100) / 100);
+  assert.ok(s.keepPercent! > 100);
+  assert.equal(s.profitSoFar, 40_000 - 20_000 - 1_000 - 10_000);
+  // 60 left × 2,000 a piece − 60,000 cost left
+  assert.equal(s.expectedProfit, 9_000 + 60 * 2_000 - 60_000);
+  assert.equal(s.installments[0].state, "part_paid");
+});
+
+test("health: paid off, overdue, and rounds sold out", () => {
+  const { lots: out, takes } = matchLots([lot({ pieces: 2 })], [order({ lines: [{ productId: "P", pieces: 2 }] })], cost);
+  const paid = summarizeLoan({ terms: terms({ repayments: [{ paidOn: "2026-12-10", amount: 110_000 }] }), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" });
+  assert.equal(paid.health, "paid_off");
+  assert.equal(paid.rounds[0].status, "sold_out");
+  assert.equal(paid.roundsDone, 1);
+  const late = summarizeLoan({ terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-25" });
+  assert.equal(late.health, "overdue");
+  assert.equal(late.installments[0].state, "overdue");
+});
+
+test("hub rows group lots per agent hub", () => {
+  const { lots: out } = matchLots([lot({ pieces: 4 }), lot({ waybillId: "WB-9", productId: "G", productName: "Gift", pieces: 6, unitCost: 250 })], [order({})], cost);
+  const rows = hubRows(out);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].pieces, 10);
+  assert.equal(rows[0].sold, 1);
+  assert.equal(rows[0].waybills, 2);
+});

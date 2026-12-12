@@ -1,5 +1,6 @@
 import {
   Store,
+  Landmark,
   Archive,
   ArrowLeftRight,
   BadgeDollarSign,
@@ -89,6 +90,8 @@ export const navItems = [
   { label: "Expenses", icon: CreditCard },
   { label: "Finance & Accounting", icon: WalletCards },
   { label: "Stock Buying", icon: PackagePlus },
+  // Loan Turnover (12 Dec 2026): Owner - money borrowed for stock, followed to the agents and back.
+  { label: "Loan Turnover", icon: Landmark },
   // Call Recording (6 Dec 2026): Android call recording test, Owner + granted reps.
   { label: "Call Recording", icon: Mic },
   // Call Listening (7 Dec 2026): leaders play and score recorded customer calls.
