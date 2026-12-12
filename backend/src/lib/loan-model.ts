@@ -306,6 +306,14 @@ export function summarizeLoan(args: {
   const marginBeforeInterest = earned > 0 ? Math.round(((earned - costOfSold) / earned) * 1000) / 10 : null;
   const returnOnLoan = expectedProfit !== null && terms.amount > 0 ? Math.round((expectedProfit / terms.amount) * 1000) / 10 : null;
 
+  // Repay or restock: how much of the pot can go back into stock without missing a payment.
+  const transitDays = lots.filter((l) => l.receivedOn && l.dispatchedOn).map((l) => Math.max(0, daysBetween(l.dispatchedOn!, l.receivedOn!)));
+  const advice = restockAdvice({
+    pot, withAgent, earnedPerDay, earned, costOfSold, stockLeftValue,
+    installments: installments.filter((i) => i.left > 0).map((i) => ({ position: i.position, dueOn: i.dueOn, left: i.left, daysAway: i.daysAway })),
+    leadDays: transitDays.length ? Math.max(1, median(transitDays)) : DEFAULT_LEAD_DAYS
+  });
+
   // Weekly series (Sunday weeks) since the loan came in.
   const weeks = new Map<string, { week: string; pieces: number; earned: number }>();
   for (let w = sundayOf(terms.receivedOn); w <= today; w = addDays(w, 7)) weeks.set(w, { week: w, pieces: 0, earned: 0 });
@@ -322,7 +330,7 @@ export function summarizeLoan(args: {
     pot, unusedLoan, loanLeft, ownMoneyAdded, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
-    health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan,
+    health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice,
     weeks: [...weeks.values()]
   };
 }
@@ -359,3 +367,118 @@ export function hubRows(lots: LotResult[]) {
     lastSale: r.lastSale, waybills: r.waybills.size, products: [...r.products.values()].sort((a, b) => b.pieces - a.pieces)
   })).sort((a, b) => b.stockCost - a.stockCost);
 }
+
+// ── Repay or restock ────────────────────────────────────────────────────────
+// Bright, 12 Dec 2026: "suggest how much we can repay and how much to use in
+// restocking by looking at the time frame ... so it can't choke us".
+//
+// Cash is projected day by day. Sales keep coming at today's pace, reach you
+// CASH_LAG_DAYS later, and money with agents comes in over AGENT_PAY_DAYS. A
+// restock only sells once the loan stock already at the hubs is gone (loan
+// stock first) and after it reaches the hub (leadDays). The largest restock
+// that still leaves every payment covered, plus SAFETY of that payment, is
+// suggested; the rest is kept for the lender.
+
+export const DEFAULT_LEAD_DAYS = 4;
+export const CASH_LAG_DAYS = 3;
+export const AGENT_PAY_DAYS = 7;
+export const SAFETY = 0.1;
+/** Restock only when the loan stock already out runs this many days past the time on the road. */
+export const RESTOCK_WHEN_DAYS = 10;
+/** Never buy more than this many days of sales in one restock (no overstocking). */
+export const COVER_DAYS = 30;
+const STEPS = 100;
+
+export function median(values: number[]) {
+  const v = [...values].sort((a, b) => a - b);
+  if (!v.length) return 0;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+export type AdviceVerdict = "restock" | "not_yet" | "hold" | "short" | "no_sales" | "paid_off" | "empty_pot";
+
+export function restockAdvice(a: {
+  pot: number; withAgent: number; earnedPerDay: number; earned: number; costOfSold: number; stockLeftValue: number | null;
+  installments: Array<{ position: number; dueOn: string; left: number; daysAway: number }>;
+  leadDays: number;
+}) {
+  const pot = Math.max(0, a.pot);
+  const backPerNaira = a.costOfSold > 0 ? a.earned / a.costOfSold : null; // money back for each ₦1 of stock sold
+  const rate = Math.max(0, a.earnedPerDay);
+  const daysCurrent = rate > 0 && a.stockLeftValue !== null ? a.stockLeftValue / rate : 0; // days to sell loan stock already out
+  const restockStart = Math.max(a.leadDays, daysCurrent);
+  const dues = [...a.installments].sort((x, y) => x.daysAway - y.daysAway);
+  const lastDay = dues.length ? Math.max(0, dues[dues.length - 1].daysAway) : 0;
+
+  /** Cash you hold on day t (from today) if R goes into stock today. */
+  const cashOn = (t: number, R: number) => {
+    const eff = Math.max(0, t - CASH_LAG_DAYS);
+    const fromStock = rate * Math.min(eff, daysCurrent);
+    const restockMoney = backPerNaira ? R * backPerNaira : 0;
+    const fromRestock = Math.min(restockMoney, rate * Math.max(0, eff - restockStart));
+    const fromAgents = a.withAgent * Math.min(1, t / AGENT_PAY_DAYS);
+    return pot - R + fromStock + fromRestock + fromAgents;
+  };
+  /** Payments due by day t (late ones count from today). */
+  const dueBy = (t: number) => dues.filter((d) => Math.max(0, d.daysAway) <= t).reduce((s, d) => s + d.left, 0);
+  const worstGap = (R: number) => {
+    let worst = Infinity;
+    let at: (typeof dues)[number] | null = null;
+    for (const d of dues) {
+      const t = Math.max(0, d.daysAway);
+      const gap = cashOn(t, R) - dueBy(t) - SAFETY * d.left;
+      if (gap < worst) { worst = gap; at = d; }
+    }
+    return { gap: worst, at };
+  };
+
+  // One restock = at most COVER_DAYS of sales, at cost.
+  const coverCost = backPerNaira && rate > 0 ? (rate * COVER_DAYS) / backPerNaira : 0;
+  const tooEarly = daysCurrent > a.leadDays + RESTOCK_WHEN_DAYS;
+  const restockFromDay = tooEarly ? Math.ceil(daysCurrent - a.leadDays - RESTOCK_WHEN_DAYS) : 0;
+
+  let verdict: AdviceVerdict;
+  let restock = 0;
+  let later = 0;
+  if (!backPerNaira || rate <= 0) { verdict = dues.length === 0 ? "paid_off" : "no_sales"; if (dues.length === 0) restock = pot; }
+  else if (dues.length === 0) { verdict = "paid_off"; restock = Math.min(pot, coverCost); }
+  else if (pot <= 0) verdict = "empty_pot";
+  else {
+    let safe = 0;
+    for (let i = STEPS; i >= 0; i -= 1) {
+      const R = (pot * i) / STEPS;
+      if (worstGap(R).gap >= 0) { safe = R; break; }
+    }
+    const capped = Math.min(safe, coverCost);
+    if (worstGap(0).gap < 0) verdict = "short";
+    else if (tooEarly) { verdict = "not_yet"; later = capped; }
+    else { restock = capped; verdict = restock >= pot * 0.05 ? "restock" : "hold"; }
+  }
+  restock = Math.floor(restock / 1000) * 1000; // round down to the thousand
+  later = Math.floor(later / 1000) * 1000;
+  const keep = Math.round(pot - restock);
+  const zero = dues.length ? worstGap(0) : { gap: 0, at: null };
+  const shortBy = verdict === "short" ? Math.round(-zero.gap) : 0;
+  const back = backPerNaira ? Math.round(restock * backPerNaira) : 0;
+  const sellDays = rate > 0 ? Math.ceil(back / rate) : null;
+
+  // Day-by-day picture for the chart: cash with the suggested restock, cash if nothing is restocked, payments due.
+  const horizon = Math.min(180, Math.max(14, lastDay + 7));
+  const series = [] as Array<{ day: number; withRestock: number; keepAll: number; due: number }>;
+  for (let t = 0; t <= horizon; t += 1) {
+    series.push({ day: t, withRestock: Math.round(cashOn(t, restock) - dueBy(t)), keepAll: Math.round(cashOn(t, 0) - dueBy(t)), due: Math.round(dueBy(t)) });
+  }
+
+  return {
+    verdict, pot: Math.round(pot), restock, keep, restockFromDay, laterRestock: later, coverDays: COVER_DAYS, keepPct: pot > 0 ? Math.round((keep / pot) * 1000) / 10 : 100,
+    backPerNaira: backPerNaira === null ? null : Math.round(backPerNaira * 100) / 100,
+    restockBack: back, restockProfit: Math.max(0, back - restock), restockSellDays: sellDays,
+    restockStartsSelling: Math.ceil(restockStart), leadDays: Math.round(a.leadDays), daysCurrentStock: Math.ceil(daysCurrent),
+    shortBy, shortAt: zero.at ? { position: zero.at.position, dueOn: zero.at.dueOn } : null,
+    tightest: restock > 0 ? (() => { const w = worstGap(restock); return w.at ? { position: w.at.position, dueOn: w.at.dueOn, spare: Math.round(w.gap) } : null; })() : null,
+    series
+  };
+}
+
+export type RestockAdvice = ReturnType<typeof restockAdvice>;

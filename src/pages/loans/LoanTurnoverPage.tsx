@@ -11,6 +11,7 @@ import { LoanFormModal } from "./LoanFormModal";
 import { TickWaybillsModal } from "./TickWaybillsModal";
 import { RepaymentModal } from "./RepaymentModal";
 import { ProductCostsModal } from "./ProductCostsModal";
+import { RestockAdvice } from "./RestockAdvice";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -239,9 +240,9 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
             <button type="button" className={btnPrimary} onClick={onTick}><Truck className="h-4 w-4" />Tick waybills</button>
           </div>
         )}
-        {tab === "Overview" && <OverviewTab entry={entry} onCosts={onCosts} onTick={onTick} />}
+        {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} />}
         {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
-        {tab === "Turnovers" && <TurnoversTab entry={entry} onTick={onTick} />}
+        {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} />}
         {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}
         {tab === "Profit" && <ProfitTab entry={entry} />}
       </div>
@@ -249,7 +250,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
   );
 }
 
-function OverviewTab({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: () => void; onTick: () => void }) {
+function OverviewTab({ entry, today, onCosts, onTick }: { entry: LoanEntry; today: string; onCosts: () => void; onTick: () => void }) {
   const s = entry.summary;
   const h = HEALTH[s.health];
   const coverPct = s.owedLeft > 0 ? Math.min(100, (s.stillComing / s.owedLeft) * 100) : 100;
@@ -296,6 +297,8 @@ function OverviewTab({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: ()
           <WeekBars weeks={s.weeks} />
         </Panel>
       </div>
+
+      {entry.waybills.length > 0 && <RestockAdvice entry={entry} today={today} onTick={onTick} />}
 
       <LoanUsedPanel entry={entry} onCosts={onCosts} onTick={onTick} />
 
@@ -476,7 +479,7 @@ function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged:
   );
 }
 
-function TurnoversTab({ entry, onTick }: { entry: LoanEntry; onTick: () => void }) {
+function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: string; onTick: () => void }) {
   const s = entry.summary;
   const target = Math.max(1, s.targetTurnovers);
   return (
@@ -524,13 +527,7 @@ function TurnoversTab({ entry, onTick }: { entry: LoanEntry; onTick: () => void 
           </button>
         </div>
       </div>
-      <Panel title="Ready to restock?" sub="Use the loan pot, not your other money">
-        <ul className="m-0 space-y-2 p-0">
-          <Say tone={s.pot > 0 ? "good" : "warn"}>Cash in the loan pot now: <b>{signedMoney(s.pot)}</b>.</Say>
-          {s.next && <Say tone="info">Payment {s.next.position} needs {money(s.next.left)} by {shortDay(s.next.dueOn)}. Keep that out of the pot before restocking: {money(Math.max(0, s.pot - s.next.left))} is free to restock now.</Say>}
-          {s.netPerPiece !== null && <Say tone="info">Each loan piece has brought {money(s.netPerPiece)} on average, after the agent's delivery fee.</Say>}
-        </ul>
-      </Panel>
+      <RestockAdvice entry={entry} today={today} onTick={onTick} />
     </div>
   );
 }

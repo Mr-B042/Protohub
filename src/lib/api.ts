@@ -6768,6 +6768,13 @@ export type LoanRound = {
   withAgent: number; costOfSold: number; waybills: number; firstArrived: string | null; lastSale: string | null; soldPct: number;
   status: "on_the_way" | "selling" | "sold_out"; daysToSell: number | null;
 };
+export type LoanAdviceVerdict = "restock" | "not_yet" | "hold" | "short" | "no_sales" | "paid_off" | "empty_pot";
+export type LoanAdvice = {
+  verdict: LoanAdviceVerdict; pot: number; restock: number; keep: number; restockFromDay: number; laterRestock: number; coverDays: number; keepPct: number; backPerNaira: number | null;
+  restockBack: number; restockProfit: number; restockSellDays: number | null; restockStartsSelling: number; leadDays: number; daysCurrentStock: number;
+  shortBy: number; shortAt: { position: number; dueOn: string } | null; tightest: { position: number; dueOn: string; spare: number } | null;
+  series: Array<{ day: number; withRestock: number; keepAll: number; due: number }>;
+};
 export type LoanSummary = {
   interest: number; toPay: number; repaid: number; owedLeft: number; paidPct: number;
   installments: LoanInstallment[]; next: (LoanInstallment & { daysToNext: number }) | null;
@@ -6778,7 +6785,7 @@ export type LoanSummary = {
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
-  health: LoanHealth; profitSoFar: number; expectedProfit: number | null; marginBeforeInterest: number | null; returnOnLoan: number | null;
+  health: LoanHealth; advice: LoanAdvice; profitSoFar: number; expectedProfit: number | null; marginBeforeInterest: number | null; returnOnLoan: number | null;
   weeks: Array<{ week: string; pieces: number; earned: number }>;
 };
 export type LoanHub = {
