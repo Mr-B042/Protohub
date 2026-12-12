@@ -6794,7 +6794,7 @@ export type LoanRecord = {
   id: string; lender: string; amount: number; receivedOn: string; interestMode: LoanInterestMode; interestValue: number; interestTotal: number;
   targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
 };
-export type LoanProductCost = { productId: string; productName: string; pieces: number; systemCost: number; tickedCost: number; loanCost: number | null; usedCost: number; total: number };
+export type LoanProductCost = { round: number; productId: string; productName: string; pieces: number; systemCost: number; tickedCost: number; loanCost: number | null; usedCost: number; total: number };
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;

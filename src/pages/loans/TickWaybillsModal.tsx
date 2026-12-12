@@ -34,8 +34,9 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
   const onOtherLoans = (options ?? []).filter((o) => o.tickedTo && o.tickedTo.loanId !== entry.loan.id).length;
   const chosen = (options ?? []).filter((o) => picked.has(o.id));
   // Priced at this loan's own product costs where set, else the system cost.
-  const loanCost = new Map(entry.products.filter((p) => p.loanCost !== null).map((p) => [p.productId, p.loanCost!]));
-  const priced = (o: LoanWaybillOption) => Math.round(o.products.reduce((s, p) => s + p.pieces * (loanCost.get(p.productId) ?? p.unitCost), 0));
+  // Priced at this loan's own cost for the chosen round where set, else the system cost.
+  const loanCost = new Map(entry.products.filter((p) => p.loanCost !== null).map((p) => [`${p.round}:${p.productId}`, p.loanCost!]));
+  const priced = (o: LoanWaybillOption) => Math.round(o.products.reduce((s, p) => s + p.pieces * (loanCost.get(`${round}:${p.productId}`) ?? p.unitCost), 0));
   const chosenCost = chosen.reduce((s, o) => s + priced(o) + o.fee, 0);
   const leftAfter = entry.summary.loanLeft - chosenCost;
 

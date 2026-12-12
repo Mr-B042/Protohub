@@ -58,6 +58,15 @@ export type LoanTerms = {
   repayments: Array<{ paidOn: string; amount: number }>;
 };
 
+/**
+ * A loan's own cost for one piece: "<round>:<product id>" (that round only),
+ * else "<product id>" (every round), else null = the cost frozen at tick.
+ */
+export function loanCostFor(costs: Record<string, number> | undefined, round: number, productId: string): number | null {
+  if (!costs) return null;
+  return costs[`${round}:${productId}`] ?? costs[productId] ?? null;
+}
+
 export type LotResult = LoanLot & { sold: number; left: number; earned: number; paidIn: number; withAgent: number; costOfSold: number; lastSale: string | null };
 
 /** Days used to measure the selling pace. */

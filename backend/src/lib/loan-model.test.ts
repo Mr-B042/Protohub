@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailySales, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+import { dailySales, loanCostFor, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
 
 const lot = (over: Partial<LoanLot>): LoanLot => ({
   loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
@@ -134,4 +134,12 @@ test("loan money left: only round 1 uses the loan; going over shows as below zer
   assert.equal(s.firstRoundCost, 120_000);
   assert.equal(s.loanLeft, -20_500);
   assert.equal(s.unusedLoan, 0);
+});
+
+test("loan cost: that round's own cost, else the whole-loan cost, else none", () => {
+  const costs = { "2:P": 9_000, P: 9_800 };
+  assert.equal(loanCostFor(costs, 2, "P"), 9_000);
+  assert.equal(loanCostFor(costs, 1, "P"), 9_800);
+  assert.equal(loanCostFor(costs, 1, "Q"), null);
+  assert.equal(loanCostFor(undefined, 1, "P"), null);
 });

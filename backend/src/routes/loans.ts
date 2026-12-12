@@ -16,7 +16,7 @@ import { interestTotal, planProblem } from "../lib/loan-model.js";
 // POST   /api/loans/:id/waybills                 tick waybills to the loan, for one round
 // PATCH  /api/loans/:id/waybills/:waybillId      move a ticked waybill to another round
 // DELETE /api/loans/:id/waybills/:waybillId      untick
-// PUT    /api/loans/:id/costs                    cost of one piece per product for this loan (null = back to the system cost)
+// PUT    /api/loans/:id/costs                    cost of one piece per "<round>:<product>" for this loan (null = back to the system cost)
 // POST   /api/loans/:id/repayments               record money paid back
 // DELETE /api/loans/:id/repayments/:repaymentId  remove a payment typed by mistake
 //
@@ -216,7 +216,7 @@ router.delete("/:id/waybills/:waybillId", async (req, res) => {
 router.put("/:id/costs", async (req, res) => {
   const branchId = branchOf(req, res);
   if (!branchId) return;
-  const parsed = z.object({ costs: z.record(z.string().min(1), z.number().min(0, "A cost can't be below zero.").max(100_000_000).nullable()) }).safeParse(req.body);
+  const parsed = z.object({ costs: z.record(z.string().regex(/^(\d{1,2}:)?[\w-]+$/, "Unknown product."), z.number().min(0, "A cost can't be below zero.").max(100_000_000).nullable()) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
   try {
     if (!(await ownLoan(req, branchId, req.params.id))) return res.status(404).json({ error: "That loan isn't in this branch." });

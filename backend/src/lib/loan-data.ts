@@ -9,7 +9,7 @@ import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { loadUnitCosts } from "./stock-buy-data.js";
 import { tidyState, waybillItems } from "./stock-intel-data.js";
 import {
-  addDays, dailySales, hubRows, matchLots, summarizeLoan,
+  addDays, dailySales, hubRows, loanCostFor, matchLots, summarizeLoan,
   type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms
 } from "./loan-model.js";
 
@@ -138,8 +138,8 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   const costOf = (id: string) => costs.get(id) ?? 0;
   for (const lot of lots) {
     if (!(lot.unitCost > 0)) { lot.unitCost = costOf(lot.productId); tickedCost.set(lot, lot.unitCost); }
-    const own = loanCosts.get(lot.loanId)?.[lot.productId];
-    if (own !== undefined) lot.unitCost = own;
+    const own = loanCostFor(loanCosts.get(lot.loanId), lot.round, lot.productId);
+    if (own !== null) lot.unitCost = own;
   }
 
   const { lots: matched, takes } = matchLots(lots, deliveries, costOf);
@@ -162,19 +162,21 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     };
     const ticks = tickRows.filter((t) => String(t.loan_id) === id);
     const own = loanCosts.get(id) ?? {};
-    const productMap = new Map<string, { productId: string; productName: string; pieces: number; tickedValue: number }>();
+    // One row per round x product: each restock can be bought at its own price.
+    const productMap = new Map<string, { round: number; productId: string; productName: string; pieces: number; tickedValue: number }>();
     for (const lot of lots.filter((l) => l.loanId === id)) {
-      const p = productMap.get(lot.productId) ?? { productId: lot.productId, productName: lot.productName, pieces: 0, tickedValue: 0 };
+      const key = `${lot.round}:${lot.productId}`;
+      const p = productMap.get(key) ?? { round: lot.round, productId: lot.productId, productName: lot.productName, pieces: 0, tickedValue: 0 };
       p.pieces += lot.pieces;
       p.tickedValue += lot.pieces * (tickedCost.get(lot) ?? 0);
-      productMap.set(lot.productId, p);
+      productMap.set(key, p);
     }
     const products = [...productMap.values()].map((p) => {
       const tickedCostEach = p.pieces > 0 ? Math.round((p.tickedValue / p.pieces) * 100) / 100 : 0;
-      const loanCost = own[p.productId] ?? null;
+      const loanCost = loanCostFor(own, p.round, p.productId);
       const used = loanCost ?? tickedCostEach;
-      return { productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
-    }).sort((a, b) => b.total - a.total);
+      return { round: p.round, productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
+    }).sort((a, b) => a.round - b.round || b.total - a.total);
     return {
       loan, summary, products,
       hubs: hubRows(mine),
