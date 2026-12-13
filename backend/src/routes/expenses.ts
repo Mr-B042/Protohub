@@ -1,4 +1,5 @@
 import { WAYBILL_ONCE_FROM, ownCostExpenseIds, recomputeWaybillWeek, walletBaseId, waybillWeekPosition } from "../lib/waybill-costs.js";
+import { WAYBILL_COSTS_FROM } from "../lib/waybill-cost-rules.js";
 import { Router } from "express";
 import { fetchAllRowsOrThrow, selectByIdBatches } from "../lib/query-limits.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
@@ -95,6 +96,14 @@ router.post("/", requireRole("Owner", "Admin", "Manager", "Sales Rep"), async (r
     return;
   }
   const d = parsed.data;
+
+  // From the week of 13 Dec 2026 waybill costs are logged on each waybill and
+  // booked from there; a hand-typed weekly Waybill total would count them twice.
+  if (d.category === "Waybill" && String(d.date).slice(0, 10) >= WAYBILL_COSTS_FROM
+    && !d.id.startsWith("MGRF-") && !d.id.startsWith("EXP-WB") && !(d as any).waybillId && !(d as any).waybill_id) {
+    res.status(400).json({ error: "Waybill costs are now logged on each waybill (Waybill page → the waybill → Costs). A weekly Waybill total can't be typed here any more, so nothing is counted twice." });
+    return;
+  }
 
   // Guard against cross-org id collision: if this id already exists for a
   // different org, reject it so we don't silently overwrite their data.

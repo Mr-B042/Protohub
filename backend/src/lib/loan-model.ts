@@ -53,7 +53,7 @@ export type LoanTransfer = {
   dispatchedOn: string;
   receivedOn: string | null;
   createdAt: string;
-  lines: Array<{ productId: string; pieces: number }>;
+  lines: Array<{ productId: string; pieces: number; /** This line's share of the fee (main products only); else by pieces. */ fee?: number }>;
   fee: number;
 };
 
@@ -194,6 +194,7 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
       const feePerPiece = totalPieces > 0 ? t.fee / totalPieces : 0;
       for (const line of t.lines) {
         let need = line.pieces;
+        const lineFeeEach = line.fee !== undefined && line.pieces > 0 ? line.fee / line.pieces : feePerPiece;
         for (const lot of available(t.fromAgentId, t.fromLocationId, line.productId, t.dispatchedOn)) {
           if (need <= 0) break;
           const take = Math.min(need, lot.left);
@@ -208,11 +209,11 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
           const child = blank({
             loanId: lot.loanId, waybillId: t.waybillId, round: lot.round, agentId: t.toAgentId, locationId: t.toLocationId,
             hubLabel: t.toLabel, state: t.toState, productId: lot.productId, productName: lot.productName, pieces: take,
-            unitCost: lot.unitCost, fee: carried + feePerPiece * take, dispatchedOn: t.dispatchedOn, receivedOn: t.receivedOn,
+            unitCost: lot.unitCost, fee: carried + lineFeeEach * take, dispatchedOn: t.dispatchedOn, receivedOn: t.receivedOn,
             forwardedFrom: { waybillId: lot.waybillId, agentId: lot.agentId, locationId: lot.locationId, hubLabel: lot.hubLabel, state: lot.state },
             via: [...(lot.via ?? []), lot.hubLabel], firstSentOn: lot.firstSentOn
           });
-          child.ownFee = feePerPiece * take;
+          child.ownFee = lineFeeEach * take;
           results.push(child);
           addToPool(child);
         }

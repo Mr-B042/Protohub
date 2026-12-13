@@ -1,3 +1,5 @@
+import { WAYBILL_COSTS_FROM, costProblem, usesWaybillCosts, type CostEntry } from "../lib/waybill-cost-rules.js";
+import { bookWaybillCosts, saveWaybillCosts, WaybillCostError } from "../lib/waybill-cost-book.js";
 import { Router } from "express";
 import { fetchAllRowsOrThrow, REPORT_ROW_CEILING } from "../lib/query-limits.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
@@ -178,8 +180,26 @@ const WaybillSchema = z.object({
   fromAgentLocationId: z.string().uuid().optional(),
   toAgentLocationId: z.string().uuid().optional(),
   notes:          z.string().optional(),
-  dispatchedDate: z.string().optional()
+  dispatchedDate: z.string().optional(),
+  // Per-waybill costs (Bright, 13 Dec 2026): delivery fee required for stock
+  // waybills from WAYBILL_COSTS_FROM; storekeeper / pickup / other can follow later.
+  costs:          z.object({
+    delivery:     z.number().min(0).max(10_000_000),
+    deliveryNote: z.string().trim().max(300).optional().nullable(),
+    storekeeper:  z.number().min(0).max(10_000_000).optional().nullable(),
+    pickup:       z.number().min(0).max(10_000_000).optional().nullable(),
+    other:        z.number().min(0).max(10_000_000).optional().nullable(),
+    otherNote:    z.string().trim().max(300).optional().nullable()
+  }).optional()
 });
+
+type CostsInput = NonNullable<z.infer<typeof WaybillSchema>["costs"]>;
+const costEntries = (c: CostsInput): CostEntry[] => [
+  { kind: "delivery", amount: c.delivery, note: c.deliveryNote ?? null },
+  ...(c.storekeeper ? [{ kind: "storekeeper" as const, amount: c.storekeeper }] : []),
+  ...(c.pickup ? [{ kind: "pickup" as const, amount: c.pickup }] : []),
+  ...(c.other ? [{ kind: "other" as const, amount: c.other, note: c.otherNote ?? null }] : [])
+];
 
 router.post("/",
   requireRole("Owner", "Admin", "Inventory Manager"),
@@ -273,6 +293,15 @@ router.post("/",
     const totalQty = items.reduce((sum, i) => sum + i.quantity, 0);
     const label = waybillItemsLabel(items);
 
+    // From WAYBILL_COSTS_FROM every stock waybill carries its own costs, and the
+    // delivery fee is required when it is made (₦0 only with a reason).
+    const newCosts = usesWaybillCosts({ dispatched_date: d.dispatchedDate ?? null, created_at: new Date().toISOString(), to_location: d.toLocation ?? null });
+    if (newCosts) {
+      if (!d.costs) { res.status(400).json({ error: "Type the delivery fee for this waybill. If there was none, type 0 and say why." }); return; }
+      const problem = costProblem(costEntries(d.costs), { requireDelivery: true });
+      if (problem) { res.status(400).json({ error: problem }); return; }
+    }
+
     const { data, error } = await supabase
       .from("waybill_records")
       .insert({
@@ -283,7 +312,7 @@ router.post("/",
         product_name: items.length > 1 ? `${firstItem.product_name} +${items.length - 1} more` : firstItem.product_name,
         quantity: items.length > 1 ? totalQty : firstItem.quantity,
         items,
-        waybill_fee: d.waybillFee,
+        waybill_fee: newCosts && d.costs ? 0 : d.waybillFee,
         from_location: d.fromLocation, to_location: d.toLocation, carrier: d.carrier,
         tracking_number: d.trackingNumber, agent_id: toAgentId, from_agent_id: fromAgentId,
         to_agent_id: toAgentId, from_agent_location_id: d.fromAgentLocationId ?? null,
@@ -293,8 +322,22 @@ router.post("/",
       .select().single();
     if (error) { res.status(500).json({ error: error.message }); return; }
 
-    // Auto-create linked expense for waybill fee
-    if (d.waybillFee > 0) {
+    // Per-waybill costs: saved and booked as expenses shared across main products.
+    let costWarning: string | null = null;
+    if (newCosts && d.costs) {
+      try {
+        await saveWaybillCosts({
+          orgId: req.user!.orgId, user: { id: req.user!.id, name: req.user!.name ?? "", role: req.user!.role }, waybillId: data.id,
+          entries: costEntries(d.costs), requireDelivery: true, waybill: data
+        });
+      } catch (err: any) {
+        costWarning = `The waybill was saved but its costs were not: ${err?.message ?? "unknown problem"}. Open the waybill and add them.`;
+        console.error("[waybills create costs]", data.id, err?.message ?? err);
+      }
+    }
+
+    // Auto-create linked expense for waybill fee (waybills before per-waybill costs)
+    if (!newCosts && d.waybillFee > 0) {
       await syncWaybillExpense(req.user!.orgId, {
         id: d.id, waybill_fee: d.waybillFee, itemsLabel: label,
         product_id: firstItem.product_id,
@@ -348,7 +391,7 @@ router.post("/",
       carrier: data.carrier
     }, "dispatched");
 
-    res.status(201).json(data);
+    res.status(201).json(costWarning ? { ...data, costWarning } : data);
   }
 );
 
@@ -359,6 +402,8 @@ const WaybillPatchSchema = z.object({
   // movement for each difference.
   items:           z.array(WaybillItemInput).min(1).optional(),
   waybill_fee:     z.number().min(0).optional(),
+  // Reason for a ₦0 delivery fee (per-waybill costs).
+  waybill_fee_note: z.string().trim().max(300).optional().nullable(),
   carrier:         z.string().max(120).optional(),
   to_location:     z.string().max(120).optional(),
   from_location:   z.string().max(120).optional(),
@@ -382,7 +427,7 @@ router.patch("/:id",
     }
     const updates: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(parsed.data)) {
-      if (val !== undefined) updates[key] = val;
+      if (val !== undefined && key !== "waybill_fee_note") updates[key] = val;
     }
     if (Object.keys(updates).length === 0) {
       res.status(400).json({ error: "No fields to update." });
@@ -394,6 +439,13 @@ router.patch("/:id",
       .eq("id", req.params.id).eq("org_id", req.user!.orgId)
       .single();
     if (currentError || !current) { res.status(404).json({ error: "Waybill not found." }); return; }
+    // Per-waybill costs: check a changed delivery fee before anything is saved.
+    if (usesWaybillCosts(current) && parsed.data.waybill_fee !== undefined) {
+      const problem = costProblem([{ kind: "delivery", amount: parsed.data.waybill_fee, note: parsed.data.waybill_fee_note ?? null }], { requireDelivery: true });
+      if (problem) { res.status(400).json({ error: problem }); return; }
+      // The waybill's fee becomes the total of all its costs once they are booked.
+      delete updates.waybill_fee;
+    }
 
     const nextItems = parsed.data.items?.map((item) => ({
       product_id: item.productId,
@@ -516,18 +568,37 @@ router.patch("/:id",
       res.status(400).json({ error: "Choose a different receiving hub/state. A waybill cannot move stock to the same exact hub it was sent from." });
       return;
     }
-    const { data, error } = await supabase
-      .from("waybill_records")
-      .update(updates)
-      .eq("id", req.params.id).eq("org_id", req.user!.orgId)
-      .select().single();
+    // Only the fee changed on a per-waybill-costs waybill: nothing to write here.
+    const { data, error } = Object.keys(updates).length === 0
+      ? { data: current, error: null }
+      : await supabase
+        .from("waybill_records")
+        .update(updates)
+        .eq("id", req.params.id).eq("org_id", req.user!.orgId)
+        .select().single();
     if (error) { res.status(500).json({ error: error.message }); return; }
     if (!data) { res.status(404).json({ error: "Waybill not found." }); return; }
 
     const patchLabel = waybillItemsLabel(waybillItemsOf(data));
 
-    // Sync linked expense if fee was touched
-    if (req.body.waybill_fee !== undefined || nextItems || req.body.from_location !== undefined || req.body.to_location !== undefined || req.body.dispatched_date !== undefined) {
+    // Per-waybill costs: a fee typed on the edit form is the delivery fee; any
+    // change to items, route or date re-books the shares.
+    if (usesWaybillCosts(data)) {
+      try {
+        if (req.body.waybill_fee !== undefined) {
+          await saveWaybillCosts({
+            orgId: req.user!.orgId, user: { id: req.user!.id, name: req.user!.name ?? "", role: req.user!.role }, waybillId: data.id,
+            entries: [{ kind: "delivery", amount: req.body.waybill_fee, note: req.body.waybill_fee_note ?? null }], requireDelivery: false, waybill: data
+          });
+        } else if (nextItems || req.body.from_location !== undefined || req.body.to_location !== undefined || req.body.dispatched_date !== undefined) {
+          await bookWaybillCosts(req.user!.orgId, data.id, data);
+        }
+      } catch (err: any) {
+        const status = err instanceof WaybillCostError ? err.status : 500;
+        res.status(status).json({ error: `The waybill was updated but its costs were not: ${err?.message ?? "unknown problem"}` });
+        return;
+      }
+    } else if (req.body.waybill_fee !== undefined || nextItems || req.body.from_location !== undefined || req.body.to_location !== undefined || req.body.dispatched_date !== undefined) {
       await syncWaybillExpense(req.user!.orgId, {
         id: data.id, waybill_fee: data.waybill_fee, itemsLabel: patchLabel,
         product_id: data.product_id ?? null,

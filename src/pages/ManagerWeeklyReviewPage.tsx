@@ -18,6 +18,7 @@ import { FineAppealsPanel } from "../components/FineAppealParts";
 import { OrderDecisionsModal, undecidedCount, type DecisionKind } from "../components/OrderDecisionsModal";
 import { HeadOfSalesBadge } from "../components/HeadOfSalesParts";
 import InventoryWeeklyReviewCard from "../components/InventoryWeeklyReviewCard";
+import WaybillCostsWeekCard from "../components/WaybillCostsWeekCard";
 import {
   CORRECTION_SECTION_LABEL, bonusComponentsFull, bonusInitialFinal, buildCompanySnapshot, type ManagerBonusPreview, type MonthlyIncentiveReport, type SnapshotDifference, type WeeklyReportSnapshot
 } from "./weekly-report-model";
@@ -568,6 +569,7 @@ export default function ManagerWeeklyReviewPage({
             <>
               {/* Inventory Manager weekly review (Bright, 11 Dec 2026): her bonus passes through the weekly report. */}
               <InventoryWeeklyReviewCard weekStart={weekStart} />
+              <WaybillCostsWeekCard weekStart={weekStart} />
               <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <Panel>
                   <NumberedHeader n={1} title="Delivery Rate by Sales Rep" right={

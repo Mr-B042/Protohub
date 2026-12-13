@@ -321,6 +321,8 @@ import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
 const LoanTurnoverPage = lazyPage(() => import("./pages/loans/LoanTurnoverPage"));
+import { WaybillCostsModal } from "./components/WaybillCostsModal";
+import { usesWaybillCosts as waybillUsesCosts } from "./lib/api";
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -9920,6 +9922,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const updateWaybillEditItemRow = (index: number, patch: Partial<{ productId: string; quantity: string }>) =>
     setWaybillEditItems((prev) => prev.map((row, i) => i === index ? { ...row, ...patch } : row));
   const [waybillFee, setWaybillFee] = useState("0");
+  // Per-waybill costs (Bright, 13 Dec 2026): delivery fee required; storekeeper / pickup optional.
+  const [waybillStoreFee, setWaybillStoreFee] = useState("");
+  const [waybillPickupFee, setWaybillPickupFee] = useState("");
+  const [waybillFeeNote, setWaybillFeeNote] = useState("");
+  const [waybillCostsFor, setWaybillCostsFor] = useState<WaybillRecord | null>(null);
   const [waybillPartner, setWaybillPartner] = useState("");
   const [waybillFromType, setWaybillFromType] = useState<"Warehouse" | "Agent">("Warehouse");
   const [waybillFromAgentId, setWaybillFromAgentId] = useState("");
@@ -46205,7 +46212,10 @@ ${waybillLineItems(w).length > 1
 
   const openCreateWaybillModal = () => {
     setWaybillItems([{ productId: "", quantity: "1" }]);
-    setWaybillFee("0");
+    setWaybillFee("");
+    setWaybillStoreFee("");
+    setWaybillPickupFee("");
+    setWaybillFeeNote("");
     setWaybillPartner("");
     setWaybillFromType("Warehouse");
     setWaybillFromAgentId("");
@@ -46314,11 +46324,21 @@ ${waybillLineItems(w).length > 1
         }
       }
     }
+    // Every stock waybill carries its own delivery fee from 13 Dec 2026 (₦0 only with a reason).
+    const deliveryTyped = String(waybillFee).trim();
+    const deliveryFee = Number(deliveryTyped.replace(/[^\d.]/g, ""));
+    const storeFee = Number(String(waybillStoreFee).replace(/[^\d.]/g, "")) || 0;
+    const pickupFee = Number(String(waybillPickupFee).replace(/[^\d.]/g, "")) || 0;
+    const needsCosts = waybillUsesCosts({ dateSent: waybillDateSent, receivingState });
+    if (needsCosts) {
+      if (!deliveryTyped || !Number.isFinite(deliveryFee)) errs.fee = "Type the delivery fee for this waybill. If there was none, type 0 and say why.";
+      else if (deliveryFee === 0 && waybillFeeNote.trim().length < 5) errs.fee = "Delivery fee is ₦0: say why (e.g. agent paid it, our own rider).";
+    }
     if (Object.keys(errs).length > 0) { setWaybillErrors(errs); return; }
     setWaybillErrors({});
     setWaybillCreating(true);
 
-    const fee = Math.max(0, Number(waybillFee) || 0);
+    const fee = needsCosts ? Math.max(0, deliveryFee) + storeFee + pickupFee : Math.max(0, Number(waybillFee) || 0);
     const sendingState = waybillFromType === "Warehouse" ? "Lagos" : (fromLocation?.state || (fromAgent ? agentPrimaryBaseState(fromAgent) : ""));
     const sendingLocationName = waybillFromType === "Warehouse" ? "Warehouse (Lagos)" : (agentLocationLabel(fromLocation) || sendingState);
     const receivingLocationName = agentLocationLabel(toLocation) || receivingState;
@@ -46386,7 +46406,9 @@ ${waybillLineItems(w).length > 1
     // Roll back the waybill record if the
     // server rejects the create. Stock movement stays as a paper trail of
     // the attempt and is reconciled by the next stockApi.movements load.
-    waybillsApi.create({ id: record.id, items: itemsForRecord, productId: record.productId, productName: record.productName, quantity: record.quantity, waybillFee: record.waybillFee, fromLocation: record.sendingState, toLocation: record.receivingState, carrier: record.logisticsPartner, agentId: record.toAgentId, fromAgentId: record.fromAgentId, fromAgentLocationId: record.fromAgentLocationId, toAgentId: record.toAgentId, toAgentLocationId: record.toAgentLocationId, notes: record.note, dispatchedDate: record.dateSent } as any).then(() => {
+    waybillsApi.create({ id: record.id, items: itemsForRecord, productId: record.productId, productName: record.productName, quantity: record.quantity, waybillFee: record.waybillFee, fromLocation: record.sendingState, toLocation: record.receivingState, carrier: record.logisticsPartner, agentId: record.toAgentId, fromAgentId: record.fromAgentId, fromAgentLocationId: record.fromAgentLocationId, toAgentId: record.toAgentId, toAgentLocationId: record.toAgentLocationId, notes: record.note, dispatchedDate: record.dateSent,
+      ...(needsCosts ? { costs: { delivery: Math.max(0, deliveryFee), deliveryNote: waybillFeeNote.trim() || null, storekeeper: storeFee || null, pickup: pickupFee || null } } : {}) } as any).then((saved: any) => {
+      if (saved?.costWarning) showToast(saved.costWarning);
       setWaybillCreating(false);
       closeModal();
       if (fee > 0) expensesApi.list().then((rows) => setExpenses(rows.map(normalizeExpenseRecord))).catch(() => {});
@@ -46840,9 +46862,11 @@ ${waybillLineItems(w).length > 1
     if (Object.keys(errs).length > 0) { setWaybillErrors(errs); return; }
     setWaybillErrors({});
     const updatedFee = Math.max(0, Number(waybillFee) || 0);
+    // Waybills with per-waybill costs change their fees under Costs, never here.
+    const costsElsewhere = currentWaybill ? waybillUsesCosts(currentWaybill) : false;
     waybillsApi.update(waybillEditId!, {
       items: editedItems,
-      waybill_fee: updatedFee,
+      ...(costsElsewhere ? {} : { waybill_fee: updatedFee }),
       carrier: waybillPartner.trim(),
       to_location: receivingState,
       agent_id: waybillToAgentId || null,
@@ -88452,6 +88476,7 @@ ${waybillLineItems(w).length > 1
                             </>
                           )}
                           <button className="!min-h-0 inline-flex items-center justify-center px-3 py-2 rounded-lg border border-blue-100 text-blue-700 bg-blue-50 text-sm font-semibold hover:bg-blue-100 transition-colors" onClick={() => openEditWaybill(w)}>Edit</button>
+                          {canSeeWaybillFees && waybillUsesCosts(w) && w.status !== "Cancelled" && <button type="button" className="!min-h-0 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-sm font-semibold hover:bg-blue-100 transition-colors" onClick={() => setWaybillCostsFor(w)} title="Delivery, storekeeper and pickup fees for this waybill">Costs{w.waybillFee > 0 ? ` ${formatMoney(w.waybillFee)}` : " (missing)"}</button>}
                           <button className="!min-h-0 inline-flex items-center justify-center px-3 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50 transition-colors" onClick={() => printWaybill(w, canSeeWaybillFees)}>Print</button>
                           {["In Transit", "Cancelled"].includes(w.status) && (
                             <button className="!min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-rose-200 text-rose-700 bg-rose-50 text-sm font-semibold hover:bg-rose-100 transition-colors" onClick={() => deleteWaybill(w)}><Trash2 className="w-4 h-4" /> Delete</button>
@@ -88524,6 +88549,7 @@ ${waybillLineItems(w).length > 1
                                   </>
                                 )}
                                 <button className="inline-flex items-center px-2.5 py-1 rounded-md border border-blue-100 text-blue-700 bg-blue-50 text-xs font-semibold hover:bg-blue-100 transition-colors" onClick={() => openEditWaybill(w)}>Edit</button>
+                                {canSeeWaybillFees && waybillUsesCosts(w) && w.status !== "Cancelled" && <button type="button" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 transition-colors" onClick={() => setWaybillCostsFor(w)} title="Delivery, storekeeper and pickup fees for this waybill">Costs{w.waybillFee > 0 ? ` ${formatMoney(w.waybillFee)}` : " (missing)"}</button>}
                                 <button className="inline-flex items-center px-2.5 py-1 rounded-md border border-gray-200 text-gray-600 text-xs font-semibold hover:bg-gray-100 transition-colors" onClick={() => printWaybill(w, canSeeWaybillFees)}>Print</button>
                                 {["In Transit", "Cancelled"].includes(w.status) && (
                                   <button className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 text-rose-700 bg-rose-50 text-xs font-semibold hover:bg-rose-100 transition-colors" onClick={() => deleteWaybill(w)}><Trash2 className="w-3.5 h-3.5" /> Delete</button>
@@ -115484,6 +115510,7 @@ ${waybillLineItems(w).length > 1
                     {["In Transit", "Cancelled"].includes(w.status) && (
                       <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-rose-200 text-rose-700 bg-rose-50 text-sm font-semibold hover:bg-rose-100 transition-colors dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200" onClick={() => deleteWaybill(w)}><Trash2 className="w-4 h-4" /> Delete</button>
                     )}
+                    {canSeeWaybillFees && waybillUsesCosts(w) && w.status !== "Cancelled" && <button type="button" className="!min-h-0 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-sm font-semibold hover:bg-blue-100 transition-colors" onClick={() => setWaybillCostsFor(w)} title="Delivery, storekeeper and pickup fees for this waybill">Costs{w.waybillFee > 0 ? ` ${formatMoney(w.waybillFee)}` : " (missing)"}</button>}
                     <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50 transition-colors dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800/60" onClick={() => printWaybill(w, canSeeWaybillFees)}>Print</button>
                     {w.status === "In Transit" && (
                       <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-semibold hover:bg-green-700 transition-colors" onClick={() => openReceiveWaybill(w)}>Mark Received</button>
@@ -115603,6 +115630,16 @@ ${waybillLineItems(w).length > 1
               );
             })()}
 
+            {waybillCostsFor && (
+              <WaybillCostsModal
+                waybill={{ id: waybillCostsFor.id, label: `${waybillCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillCostsFor)}`, products: waybillLineItems(waybillCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
+                onClose={() => setWaybillCostsFor(null)}
+                onSaved={(message) => {
+                  setWaybillCostsFor(null);
+                  showToast(message);
+                  waybillsApi.list().then((rows) => setWaybillRecords(rows.map(normalizeWaybillRecord))).catch(() => {});
+                }} />
+            )}
             {modal === "createWaybill" && (() => {
               const wbFromAgent = waybillFromType === "Agent" ? agents.find((a) => a.id === waybillFromAgentId) : null;
               const wbFromLocationOptions = selectableAgentLocationRows(wbFromAgent);
@@ -115716,12 +115753,28 @@ ${waybillLineItems(w).length > 1
                       <ErrMsg k="qty" />
                       <button type="button" className="!min-h-0 mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 text-blue-700 text-xs font-bold hover:bg-blue-50 transition-colors" onClick={addWaybillItemRow}>+ Add another product</button>
                     </div>
-                    {canSeeWaybillFees && <div>
-                      <label className="block text-sm font-bold text-gray-900 mb-1.5">Waybill Fee ({currencySymbol()})</label>
-                      <DraftTextarea as="input" type="number" min={0} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-200" value={waybillFee} onCommit={(value) => setWaybillFee(value)} />
-                      <p className="mt-1.5 text-xs text-gray-500">One fee for the whole waybill</p>
+                    {canSeeWaybillFees && <div className="sm:col-span-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+                      {/* Per-waybill costs (Bright, 13 Dec 2026): delivery fee required; storekeeper / pickup can also be added later under Costs. */}
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="block text-sm font-bold text-gray-900 mb-1.5">Delivery fee ({currencySymbol()})<Req /></label>
+                          <DraftTextarea as="input" type="number" min={0} className={fieldCls("fee")} placeholder="Required" value={waybillFee} onCommit={(value) => { setWaybillFee(value); setWaybillErrors((prev) => ({ ...prev, fee: "" })); }} />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-bold text-gray-900 mb-1.5">Storekeeper fee</label>
+                          <DraftTextarea as="input" type="number" min={0} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-200" placeholder="If any" value={waybillStoreFee} onCommit={(value) => setWaybillStoreFee(value)} />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-bold text-gray-900 mb-1.5">Pickup fee</label>
+                          <DraftTextarea as="input" type="number" min={0} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-200" placeholder="If any" value={waybillPickupFee} onCommit={(value) => setWaybillPickupFee(value)} />
+                        </div>
+                      </div>
+                      {String(waybillFee).trim() !== "" && Number(waybillFee) === 0 && (
+                        <DraftTextarea as="input" type="text" className="mt-2 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm" placeholder="Why is the delivery fee ₦0? e.g. agent paid it, our own rider" value={waybillFeeNote} onCommit={(value) => setWaybillFeeNote(value)} />
+                      )}
+                      <ErrMsg k="fee" />
+                      <p className="m-0 mt-2 text-xs text-gray-600">Storekeeper and pickup fees can be added later under <b>Costs</b> on the waybill. The total is shared across the main products by number of pieces (free gifts carry none) and goes to Expenses by itself.</p>
                     </div>}
-                    {canSeeWaybillFees && <div className="waybill-fee-note self-end flex items-start gap-3 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900"><span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-600"><ShieldCheck className="h-4 w-4" /></span><span><strong>One fee covers the entire waybill</strong><span className="mt-1 block">This fee will be charged once for all items.</span></span></div>}
                     <div className="sm:col-span-2">
                       <label className="mb-1.5 flex items-center text-sm font-bold text-gray-900"><StepIcon icon={<Truck className="h-4 w-4" />} tone="bg-sky-100 text-sky-600" />2. Logistics Partner / Carrier<Req /></label>
                       <DraftTextarea as="input" type="text" className={fieldCls("partner")} placeholder="e.g. RNR Log., Korrect, MR B/BSTAR" value={waybillPartner} onCommit={(value) => { setWaybillPartner(value); setWaybillErrors((prev) => ({ ...prev, partner: "" })); }} />
@@ -115945,10 +115998,16 @@ ${waybillLineItems(w).length > 1
                         </>
                       )}
                     </div>
-                    {canSeeWaybillFees && <div>
+                    {canSeeWaybillFees && (editRecord && waybillUsesCosts(editRecord) ? (
+                      <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 text-sm text-blue-900">
+                        <b className="block">Costs: {formatMoney(editRecord.waybillFee)}</b>
+                        <span className="block text-xs text-blue-800">Delivery, storekeeper and pickup fees are changed under Costs.</span>
+                        <button type="button" className="!min-h-0 mt-2 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white" onClick={() => setWaybillCostsFor(editRecord)}>Open Costs</button>
+                      </div>
+                    ) : <div>
                       <label className="block text-sm font-bold text-gray-900 mb-1.5">Waybill Fee ({currencySymbol()}) <span className="font-normal text-gray-400">(one fee · whole waybill)</span></label>
                       <DraftTextarea as="input" type="number" min={0} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-200" value={waybillFee} onCommit={(value) => setWaybillFee(value)} />
-                    </div>}
+                    </div>)}
                     <div>
                       <label className="block text-sm font-bold text-gray-900 mb-1.5">Date Sent<EReq /></label>
                       <input type="date" className={efieldCls("dateSent")} value={waybillDateSent} onChange={(ev) => { setWaybillDateSent(ev.target.value); setWaybillErrors((prev) => ({ ...prev, dateSent: "" })); }} />
