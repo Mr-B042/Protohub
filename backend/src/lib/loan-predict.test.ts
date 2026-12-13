@@ -100,3 +100,11 @@ test("turns by the last payment: stock bought so far vs keep restocking at this 
   assert.equal(p.totals.usual.byEnd!.turns, 0.8);
   assert.equal(p.totals.usual.byEnd!.turnsIfRestocked, 4.2);
 });
+
+test("free gifts bring no money: only their cost, which comes off profit", () => {
+  const sales: HistorySale[] = steady("A", 7).map((x) => ({ ...x, productId: "hook", net: 0 }));
+  const r = predictLoan({ ...base, lots: [lot({ productId: "hook", productName: "Hook", unitCost: 120, left: 14, pieces: 14 })], sales, moves: [], today }).rows[0];
+  assert.equal(r.netEach, 0);
+  assert.equal(r.moneyIn.usual, 0);
+  assert.equal(r.profit.usual, -14 * 120);
+});
