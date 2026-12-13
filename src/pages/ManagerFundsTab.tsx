@@ -362,7 +362,7 @@ const namesWaybills = (draft: Draft) => draft.kind === "expense" && draft.catego
  * as paid from the wallet, so it is never counted twice.
  */
 function WaybillPicker({ selected, amount, sym, nf, onChange }: { selected: string[]; amount: number; sym: string; nf: (v: number) => string; onChange: (ids: string[]) => void }) {
-  const [rows, setRows] = useState<Array<{ id: string; sentOn: string; route: string; products: string; total: number }> | null>(null);
+  const [rows, setRows] = useState<Array<{ id: string; sentOn: string; route: string; products: string; total: number; fromWallet: number; received: boolean }> | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -370,12 +370,12 @@ function WaybillPicker({ selected, amount, sym, nf, onChange }: { selected: stri
   }, []);
   const shown = (rows ?? []).filter((w) => !q.trim() || `${w.id} ${w.route} ${w.products}`.toLowerCase().includes(q.trim().toLowerCase()));
   const picked = (rows ?? []).filter((w) => selected.includes(w.id));
-  const logged = picked.reduce((s, w) => s + w.total, 0);
+  const logged = picked.reduce((s, w) => s + w.fromWallet, 0);
   const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   return (
     <div className="block rounded-xl border border-blue-100 bg-blue-50/40 p-3">
       <span className="mb-1 block text-[12px] font-bold text-gray-700 dark:text-slate-300">Which waybill(s) did this pay?</span>
-      <span className="mb-2 block text-[11.5px] text-gray-500">The cost is logged on the waybill (Costs). This payment marks it as paid from your wallet, so it is counted once.</span>
+      <span className="mb-2 block text-[11.5px] text-gray-500">The Inventory Manager logs each waybill's costs and who paid them. This payment from the Manager expense wallet is matched to the costs she marked "Manager expense wallet", so it is counted once.</span>
       <input className="mb-2 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px]" placeholder="Search waybill, route, product" value={q} onChange={(e) => setQ(e.target.value)} />
       {err && <p className="m-0 text-[12px] font-semibold text-rose-700">{err}</p>}
       {!rows && !err && <p className="m-0 py-3 text-center text-[12px] text-gray-500">Loading waybills…</p>}
@@ -388,14 +388,14 @@ function WaybillPicker({ selected, amount, sym, nf, onChange }: { selected: stri
               <b className="text-gray-900">{w.id}</b> <span className="text-gray-500">· {w.sentOn} · {w.route}</span>
               <span className="block truncate text-[11.5px] text-gray-500">{w.products}</span>
             </span>
-            <span className={`shrink-0 text-[12px] font-bold ${w.total > 0 ? "text-gray-800" : "text-rose-600"}`}>{w.total > 0 ? `${sym}${nf(w.total)}` : "no cost yet"}</span>
+            <span className={`shrink-0 text-right text-[12px] font-bold ${w.fromWallet > 0 ? "text-violet-700" : "text-gray-500"}`}>{w.fromWallet > 0 ? `${sym}${nf(w.fromWallet)} from wallet` : w.received ? "nothing marked from wallet" : "not received yet"}</span>
           </label>
         ))}
       </div>
       {picked.length > 0 && (
         <p className={`m-0 mt-2 text-[12px] ${amount > logged + 0.5 ? "font-semibold text-amber-700" : "text-gray-600"}`}>
-          Costs logged on {picked.length === 1 ? "this waybill" : `these ${picked.length} waybills`}: {sym}{nf(logged)}.
-          {amount > logged + 0.5 ? ` This payment is ${sym}${nf(amount - logged)} more: ask Logistics to log the missing cost (storekeeper / pickup) on the waybill, or the weekly check will flag it.` : ""}
+          Marked "Manager expense wallet" on {picked.length === 1 ? "this waybill" : `these ${picked.length} waybills`}: {sym}{nf(logged)}.
+          {amount > logged + 0.5 ? ` This payment is ${sym}${nf(amount - logged)} more: ask the Inventory Manager to log the missing cost or mark it as paid from the wallet, or the weekly check will flag it.` : ""}
         </p>
       )}
     </div>
