@@ -6813,8 +6813,24 @@ export type LoanRecord = {
   targetTurnovers: number; note: string | null; status: "active" | "closed"; createdByName: string; createdAt: string;
 };
 export type LoanProductCost = { round: number; productId: string; productName: string; pieces: number; systemCost: number; tickedCost: number; loanCost: number | null; usedCost: number; total: number };
+export type LoanScenario = "slow" | "usual" | "good";
+type PerScenario<T> = Record<LoanScenario, T>;
+/** Loan prediction from the last 8 weeks of real sales (backend loan-predict.ts). */
+export type LoanPrediction = {
+  from: string; to: string; weeksUsed: number; endOn: string | null; noHistory: number;
+  rows: Array<{
+    hubLabel: string; state: string; productId: string; productName: string; left: number; onTheWay: number; readyOn: string;
+    perWeek: PerScenario<number>; sellOutOn: PerScenario<string | null>; netEach: number; costEach: number;
+    moneyIn: PerScenario<number>; profit: PerScenario<number>;
+    basis: "hub" | "agent" | "product" | "none"; soldBefore: number; weeksSeen: number; relayShare: number; confidence: "good" | "fair" | "low";
+  }>;
+  totals: PerScenario<{ moneyIn: number; profitLeft: number; profitEnd: number; sellOutOn: string | null; byEnd: { moneyIn: number; turns: number | null; turnsIfRestocked: number | null } | null }>;
+  weekly: Array<{ week: string } & PerScenario<number>>;
+  installments: Array<{ position: number; dueOn: string; left: number; dueSoFar: number; have: PerScenario<number>; covered: PerScenario<boolean> }>;
+  accuracy: { weeks: number; from: string; expected: number; actual: number; offPct: number; rows: number } | null;
+};
 export type LoanEntry = {
-  loan: LoanRecord; summary: LoanSummary; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
+  loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };
