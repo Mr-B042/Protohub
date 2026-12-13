@@ -1,5 +1,5 @@
 import { WAYBILL_COSTS_FROM, costProblem, usesWaybillCosts, type CostEntry } from "../lib/waybill-cost-rules.js";
-import { bookWaybillCosts, saveWaybillCosts, WaybillCostError } from "../lib/waybill-cost-book.js";
+import { bookWaybillCosts, receiveCostProblem, saveWaybillCosts, WaybillCostError } from "../lib/waybill-cost-book.js";
 import { Router } from "express";
 import { fetchAllRowsOrThrow, REPORT_ROW_CEILING } from "../lib/query-limits.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
@@ -293,11 +293,10 @@ router.post("/",
     const totalQty = items.reduce((sum, i) => sum + i.quantity, 0);
     const label = waybillItemsLabel(items);
 
-    // From WAYBILL_COSTS_FROM every stock waybill carries its own costs, and the
-    // delivery fee is required when it is made (₦0 only with a reason).
+    // From WAYBILL_COSTS_FROM every stock waybill carries its own costs.
     const newCosts = usesWaybillCosts({ dispatched_date: d.dispatchedDate ?? null, created_at: new Date().toISOString(), to_location: d.toLocation ?? null });
-    if (newCosts) {
-      if (!d.costs) { res.status(400).json({ error: "Type the delivery fee for this waybill. If there was none, type 0 and say why." }); return; }
+    // Costs may be typed now if known; they are required when the waybill is received (14 Dec 2026).
+    if (newCosts && d.costs) {
       const problem = costProblem(costEntries(d.costs), { requireDelivery: true });
       if (problem) { res.status(400).json({ error: problem }); return; }
     }
@@ -652,6 +651,12 @@ router.patch("/:id/status",
       });
       return;
     }
+    // Waybill costs are logged when it arrives (Bright, 14 Dec 2026): no receipt
+    // until the delivery fee and who paid each cost are in.
+    if (status === "Received" && current.status !== "Received") {
+      const costIssue = await receiveCostProblem(req.user!.orgId, current);
+      if (costIssue) { res.status(409).json({ error: `Log this waybill's costs first: ${costIssue}`, code: "WAYBILL_COSTS_REQUIRED" }); return; }
+    }
 
     // Dispatch already removed the units from the sender. A successful receipt
     // moves them into the destination; a return/cancellation restores them to
@@ -708,6 +713,11 @@ router.patch("/:id/status",
 
     if (data && status === "Cancelled") {
       await deleteLinkedWaybillExpenses(req.user!.orgId, data.id);
+    }
+    // The cost now belongs to the day it was received: re-date its expenses.
+    if (data && status !== "Cancelled" && usesWaybillCosts(data)) {
+      try { await bookWaybillCosts(req.user!.orgId, data.id, data); }
+      catch (err: any) { console.error("[waybills status] re-booking costs failed", data.id, err?.message ?? err); }
     }
 
     if (data) {

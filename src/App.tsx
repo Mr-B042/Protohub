@@ -9927,6 +9927,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [waybillPickupFee, setWaybillPickupFee] = useState("");
   const [waybillFeeNote, setWaybillFeeNote] = useState("");
   const [waybillCostsFor, setWaybillCostsFor] = useState<WaybillRecord | null>(null);
+  const [waybillReceiveCostsFor, setWaybillReceiveCostsFor] = useState<WaybillRecord | null>(null);
   const [waybillPartner, setWaybillPartner] = useState("");
   const [waybillFromType, setWaybillFromType] = useState<"Warehouse" | "Agent">("Warehouse");
   const [waybillFromAgentId, setWaybillFromAgentId] = useState("");
@@ -46330,9 +46331,10 @@ ${waybillLineItems(w).length > 1
     const storeFee = Number(String(waybillStoreFee).replace(/[^\d.]/g, "")) || 0;
     const pickupFee = Number(String(waybillPickupFee).replace(/[^\d.]/g, "")) || 0;
     const needsCosts = waybillUsesCosts({ dateSent: waybillDateSent, receivingState });
-    if (needsCosts) {
-      if (!deliveryTyped || !Number.isFinite(deliveryFee)) errs.fee = "Type the delivery fee for this waybill. If there was none, type 0 and say why.";
-      else if (deliveryFee === 0 && waybillFeeNote.trim().length < 5) errs.fee = "Delivery fee is ₦0: say why (e.g. agent paid it, our own rider).";
+    // Costs are required when the waybill is received; typed now only if known.
+    if (needsCosts && deliveryTyped) {
+      if (!Number.isFinite(deliveryFee)) errs.fee = "Type the delivery fee as a number.";
+      else if (deliveryFee <= 0) errs.fee = "The delivery fee can't be ₦0. Type what it cost, or leave it empty and log it when the waybill is received.";
     }
     if (Object.keys(errs).length > 0) { setWaybillErrors(errs); return; }
     setWaybillErrors({});
@@ -46407,7 +46409,7 @@ ${waybillLineItems(w).length > 1
     // server rejects the create. Stock movement stays as a paper trail of
     // the attempt and is reconciled by the next stockApi.movements load.
     waybillsApi.create({ id: record.id, items: itemsForRecord, productId: record.productId, productName: record.productName, quantity: record.quantity, waybillFee: record.waybillFee, fromLocation: record.sendingState, toLocation: record.receivingState, carrier: record.logisticsPartner, agentId: record.toAgentId, fromAgentId: record.fromAgentId, fromAgentLocationId: record.fromAgentLocationId, toAgentId: record.toAgentId, toAgentLocationId: record.toAgentLocationId, notes: record.note, dispatchedDate: record.dateSent,
-      ...(needsCosts ? { costs: { delivery: Math.max(0, deliveryFee), deliveryNote: waybillFeeNote.trim() || null, storekeeper: storeFee || null, pickup: pickupFee || null } } : {}) } as any).then((saved: any) => {
+      ...(needsCosts && deliveryTyped ? { costs: { delivery: Math.max(0, deliveryFee), deliveryNote: waybillFeeNote.trim() || null, storekeeper: storeFee || null, pickup: pickupFee || null } } : {}) } as any).then((saved: any) => {
       if (saved?.costWarning) showToast(saved.costWarning);
       setWaybillCreating(false);
       closeModal();
@@ -46818,8 +46820,10 @@ ${waybillLineItems(w).length > 1
     setModal("receiveWaybill");
   };
 
-  const openReceiveWaybill = (record: WaybillRecord) => {
+  const openReceiveWaybill = (record: WaybillRecord, costsDone = false) => {
     setActivePage("Waybill");
+    // Waybill costs are logged on arrival (Bright, 14 Dec 2026): step 1 costs, step 2 receive.
+    if (!costsDone && waybillUsesCosts(record) && canSeeWaybillFees) { setWaybillReceiveCostsFor(record); return; }
     openReceiveWaybillModal(record.id, record);
     syncHashRoute(`#/dashboard/admin/waybill/${record.id}/receive`);
   };
@@ -115630,6 +115634,17 @@ ${waybillLineItems(w).length > 1
               );
             })()}
 
+            {waybillReceiveCostsFor && (
+              <WaybillCostsModal mode="receive"
+                waybill={{ id: waybillReceiveCostsFor.id, label: `${waybillReceiveCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillReceiveCostsFor)}`, products: waybillLineItems(waybillReceiveCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
+                onClose={() => setWaybillReceiveCostsFor(null)}
+                onSaved={(message) => {
+                  const record = waybillReceiveCostsFor;
+                  setWaybillReceiveCostsFor(null);
+                  showToast(message);
+                  openReceiveWaybill(record, true);
+                }} />
+            )}
             {waybillCostsFor && (
               <WaybillCostsModal
                 waybill={{ id: waybillCostsFor.id, label: `${waybillCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillCostsFor)}`, products: waybillLineItems(waybillCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
@@ -115757,8 +115772,8 @@ ${waybillLineItems(w).length > 1
                       {/* Per-waybill costs (Bright, 13 Dec 2026): delivery fee required; storekeeper / pickup can also be added later under Costs. */}
                       <div className="grid gap-3 sm:grid-cols-3">
                         <div>
-                          <label className="block text-sm font-bold text-gray-900 mb-1.5">Delivery fee ({currencySymbol()})<Req /></label>
-                          <DraftTextarea as="input" type="number" min={0} className={fieldCls("fee")} placeholder="Required" value={waybillFee} onCommit={(value) => { setWaybillFee(value); setWaybillErrors((prev) => ({ ...prev, fee: "" })); }} />
+                          <label className="block text-sm font-bold text-gray-900 mb-1.5">Delivery fee ({currencySymbol()})</label>
+                          <DraftTextarea as="input" type="number" min={0} className={fieldCls("fee")} placeholder="If known now" value={waybillFee} onCommit={(value) => { setWaybillFee(value); setWaybillErrors((prev) => ({ ...prev, fee: "" })); }} />
                         </div>
                         <div>
                           <label className="block text-sm font-bold text-gray-900 mb-1.5">Storekeeper fee</label>
@@ -115769,11 +115784,8 @@ ${waybillLineItems(w).length > 1
                           <DraftTextarea as="input" type="number" min={0} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-200" placeholder="If any" value={waybillPickupFee} onCommit={(value) => setWaybillPickupFee(value)} />
                         </div>
                       </div>
-                      {String(waybillFee).trim() !== "" && Number(waybillFee) === 0 && (
-                        <DraftTextarea as="input" type="text" className="mt-2 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm" placeholder="Why is the delivery fee ₦0? e.g. agent paid it, our own rider" value={waybillFeeNote} onCommit={(value) => setWaybillFeeNote(value)} />
-                      )}
                       <ErrMsg k="fee" />
-                      <p className="m-0 mt-2 text-xs text-gray-600">Storekeeper and pickup fees can be added later under <b>Costs</b> on the waybill. The total is shared across the main products by number of pieces (free gifts carry none) and goes to Expenses by itself.</p>
+                      <p className="m-0 mt-2 text-xs text-gray-600">Fill these now if you know them. When the waybill is <b>marked received</b> you log every cost and who paid it (Manager expense wallet, agent, Owerri office or company). The total is shared across the main products by number of pieces (free gifts carry none) and goes to Expenses by itself.</p>
                     </div>}
                     <div className="sm:col-span-2">
                       <label className="mb-1.5 flex items-center text-sm font-bold text-gray-900"><StepIcon icon={<Truck className="h-4 w-4" />} tone="bg-sky-100 text-sky-600" />2. Logistics Partner / Carrier<Req /></label>

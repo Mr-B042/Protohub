@@ -4,9 +4,9 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { humanFirstMessage } from "../lib/validation-message.js";
 import { lagosTodayKey } from "../lib/salary-spread.js";
 import { sundayWeekStartForDateKey } from "../lib/sales-bonus-engine.js";
-import { COST_KINDS } from "../lib/waybill-cost-rules.js";
+import { COST_KINDS, PAYERS } from "../lib/waybill-cost-rules.js";
 import {
-  WaybillCostError, checkWaybillWeek, costsFor, decideWaybillWeek, saveWaybillCosts, waybillCostWeek, waybillsForWallet, walletLinksFor
+  WaybillCostError, checkWaybillWeek, decideWaybillWeek, saveWaybillCosts, waybillCostDetail, waybillCostWeek, waybillsForWallet
 } from "../lib/waybill-cost-book.js";
 
 // ── Waybill costs (Bright, 13 Dec 2026) ─────────────────────────────────────
@@ -73,14 +73,13 @@ router.get("/for-wallet", requireRole(...COST_ROLES), async (req, res) => {
 });
 
 router.get("/:waybillId", requireRole(...COST_ROLES), async (req, res) => {
-  try {
-    const id = String(req.params.waybillId);
-    const [costs, links] = await Promise.all([costsFor(req.user!.orgId, [id]), walletLinksFor(req.user!.orgId, [id])]);
-    res.json({ costs: costs.get(id) ?? [], wallet: links.map((l) => ({ txnId: l.txnId, amount: l.amount, description: l.description, byName: l.byName, sharedWith: l.waybillIds.length })) });
-  } catch (error) { fail(res, "get", "The waybill's costs did not load", error); }
+  try { res.json(await waybillCostDetail(req.user!.orgId, String(req.params.waybillId))); } catch (error) { fail(res, "get", "The waybill's costs did not load", error); }
 });
 
-const entrySchema = z.object({ kind: z.enum(COST_KINDS), amount: z.number().min(0).max(10_000_000).nullable(), note: z.string().trim().max(300).optional().nullable() });
+const entrySchema = z.object({
+  kind: z.enum(COST_KINDS), amount: z.number().min(0).max(10_000_000).nullable(), note: z.string().trim().max(300).optional().nullable(),
+  paidBy: z.enum(PAYERS).nullable().optional(), paidByAgentId: z.string().uuid().nullable().optional()
+});
 
 router.put("/:waybillId", requireRole(...COST_ROLES), async (req, res) => {
   const parsed = z.object({ entries: z.array(entrySchema).min(1).max(4) }).safeParse(req.body);

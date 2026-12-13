@@ -1,7 +1,7 @@
 // Waybill costs, one waybill at a time (Bright, 13 Dec 2026).
 //
-// Each stock waybill carries its own costs: the delivery fee (required when the
-// waybill is made; ₦0 only with a reason), and a storekeeper fee, pickup fee or
+// Each stock waybill carries its own costs: the delivery fee (required, never
+// ₦0), and a storekeeper fee, pickup fee or
 // other cost that can be added later. The total is shared across the waybill's
 // MAIN products by piece count (10 racks + 10 shelves = half each; 5 racks + 9
 // shelves = 5/14 and 9/14). Free gifts riding along carry none. A waybill with
@@ -12,7 +12,18 @@ export const COST_KINDS = ["delivery", "storekeeper", "pickup", "other"] as cons
 export type CostKind = (typeof COST_KINDS)[number];
 export const COST_LABEL: Record<CostKind, string> = { delivery: "Delivery fee", storekeeper: "Storekeeper fee", pickup: "Pickup fee", other: "Other cost" };
 
-export type CostEntry = { kind: CostKind; amount: number; note?: string | null };
+// Who paid each cost (Bright, 14 Dec 2026). Every option is still OUR expense;
+// the payer only says where the money came from.
+export const PAYERS = ["manager_wallet", "agent", "office", "company"] as const;
+export type Payer = (typeof PAYERS)[number];
+export const PAYER_LABEL: Record<Payer, string> = {
+  manager_wallet: "Manager expense wallet",
+  agent: "Agent paid (take it off their remittance)",
+  office: "Owerri office",
+  company: "Company account / Owner"
+};
+
+export type CostEntry = { kind: CostKind; amount: number; note?: string | null; paidBy?: Payer | null; paidByAgentId?: string | null };
 export type WaybillLine = { productId: string; productName?: string; quantity: number };
 
 /** Customer waybills (made by orders) are not stock transfers and carry no cost here. */
@@ -48,7 +59,7 @@ export function shareWaybillCost(lines: WaybillLine[], total: number, isMain: (p
 }
 
 /** What is wrong with the costs typed for one waybill, or null. */
-export function costProblem(entries: CostEntry[], opts: { requireDelivery: boolean }): string | null {
+export function costProblem(entries: CostEntry[], opts: { requireDelivery: boolean; requirePayer?: boolean }): string | null {
   const seen = new Set<string>();
   for (const e of entries) {
     if (!COST_KINDS.includes(e.kind)) return "Unknown cost type.";
@@ -57,26 +68,42 @@ export function costProblem(entries: CostEntry[], opts: { requireDelivery: boole
     if (!Number.isFinite(e.amount) || e.amount < 0) return `${COST_LABEL[e.kind]} must be ₦0 or more.`;
     if (e.amount > 10_000_000) return `${COST_LABEL[e.kind]} looks too big. Check the amount.`;
     const note = (e.note ?? "").trim();
-    if (e.kind === "delivery" && e.amount === 0 && note.length < 5) return "Delivery fee is ₦0: say why (e.g. \"agent paid it\", \"our own rider\").";
+    // Never ₦0 (Bright, 14 Dec 2026): even when an agent or our own rider paid,
+    // type what it cost and pick who paid it.
+    if (e.kind === "delivery" && e.amount <= 0) return "Type what the delivery cost. It can't be ₦0: if an agent or our own rider paid, type the amount and pick who paid it.";
     if (e.kind === "other" && e.amount > 0 && note.length < 3) return "Say what the other cost was for.";
+    if (e.paidBy && !PAYERS.includes(e.paidBy)) return "Unknown payer.";
+    if (e.paidBy === "agent" && !e.paidByAgentId) return `${COST_LABEL[e.kind]}: pick which agent paid it.`;
+    if (opts.requirePayer && e.amount > 0 && !e.paidBy) return `${COST_LABEL[e.kind]}: say who paid it.`;
   }
-  if (opts.requireDelivery && !seen.has("delivery")) return "Type the delivery fee for this waybill. If there was none, type 0 and say why.";
+  if (opts.requireDelivery && !seen.has("delivery")) return "Type what the delivery cost for this waybill, and who paid it.";
   return null;
 }
 
 export const costTotal = (entries: CostEntry[]) => entries.reduce((s, e) => s + Math.max(0, e.amount), 0);
 
-export type ReviewFlag = "no_delivery_fee" | "wallet_no_cost" | "wallet_over_cost" | "zero_fee";
+export type ReviewFlag = "no_delivery_fee" | "no_payer" | "wallet_no_cost" | "wallet_over_cost" | "wallet_missing" | "zero_fee";
 
-/** Problems the Manager must see before ticking the week. */
-export function waybillFlags(w: { hasDelivery: boolean; deliveryZero: boolean; total: number; walletPaid: number }): ReviewFlag[] {
+/**
+ * Problems the Manager must see before ticking the week. walletExpected = costs
+ * marked "Manager expense wallet"; walletPaid = what wallet entries naming this
+ * waybill actually paid. The two must agree.
+ */
+export function waybillFlags(w: { hasDelivery: boolean; deliveryZero: boolean; total: number; walletPaid: number; walletExpected?: number; unpaidBy?: number }): ReviewFlag[] {
   const flags: ReviewFlag[] = [];
+  const expected = w.walletExpected ?? w.total;
   if (!w.hasDelivery) flags.push("no_delivery_fee");
   else if (w.deliveryZero) flags.push("zero_fee");
-  if (w.walletPaid > 0 && w.total <= 0) flags.push("wallet_no_cost");
-  else if (w.walletPaid > w.total + 0.5) flags.push("wallet_over_cost");
+  if ((w.unpaidBy ?? 0) > 0) flags.push("no_payer");
+  if (w.walletPaid > 0 && expected <= 0) flags.push("wallet_no_cost");
+  else if (w.walletPaid > expected + 0.5) flags.push("wallet_over_cost");
+  else if (expected > w.walletPaid + 0.5) flags.push("wallet_missing");
   return flags;
 }
 
 /** Flags that stop the week being ticked "all logged" (₦0 with a reason is allowed). */
-export const BLOCKING: ReviewFlag[] = ["no_delivery_fee", "wallet_no_cost", "wallet_over_cost"];
+export const BLOCKING: ReviewFlag[] = ["no_delivery_fee", "no_payer", "wallet_no_cost", "wallet_over_cost", "wallet_missing"];
+
+/** The day a waybill's cost belongs to: the day it was received (else the day it was sent). */
+export const costDay = (w: { received_date?: string | null; dispatched_date?: string | null; created_at?: string | null }) =>
+  String(w.received_date ?? w.dispatched_date ?? w.created_at ?? "").slice(0, 10);

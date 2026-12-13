@@ -6854,17 +6854,32 @@ export const stockIntelApi = {
 
 // ── Waybill costs (migration 391, 13 Dec 2026) ───────────────────────────────
 export type WaybillCostKind = "delivery" | "storekeeper" | "pickup" | "other";
-export type WaybillCostRow = { kind: WaybillCostKind; amount: number; note: string | null; loggedByName: string; updatedAt: string };
+export type WaybillCostPayer = "manager_wallet" | "agent" | "office" | "company";
+export const WAYBILL_PAYER_LABEL: Record<WaybillCostPayer, string> = {
+  manager_wallet: "Manager expense wallet", agent: "Agent paid", office: "Owerri office", company: "Company account / Owner"
+};
+export type WaybillCostRow = { kind: WaybillCostKind; amount: number; note: string | null; paidBy: WaybillCostPayer | null; paidByAgentId: string | null; paidByAgentName?: string | null; loggedByName: string; updatedAt: string };
+export type WaybillCostDetail = {
+  waybill: {
+    id: string; status: string; sentOn: string | null; receivedOn: string | null; route: string;
+    fromAgent: { id: string; name: string } | null; toAgent: { id: string; name: string } | null;
+    products: Array<{ productId: string; productName: string; quantity: number; main: boolean }>; usesCosts: boolean; locked: boolean;
+  };
+  costs: WaybillCostRow[]; wallet: WaybillCostWallet[];
+};
 export type WaybillCostWallet = { txnId: string; amount: number; description: string; byName: string; sharedWith?: number };
-export type WaybillCostFlag = "no_delivery_fee" | "wallet_no_cost" | "wallet_over_cost" | "zero_fee";
+export type WaybillCostFlag = "no_delivery_fee" | "no_payer" | "wallet_no_cost" | "wallet_over_cost" | "wallet_missing" | "zero_fee";
 export type WaybillCostWeekRow = {
-  id: string; status: string; sentOn: string; route: string; toHub: string; pieces: number;
+  id: string; status: string; sentOn: string; receivedOn: string | null; route: string; toHub: string; pieces: number;
+  fromAgent: { id: string; name: string } | null; toAgent: { id: string; name: string } | null;
   products: Array<{ productId: string; productName: string; quantity: number; main: boolean; share: number }>;
-  costs: WaybillCostRow[]; total: number; walletPaid: number; wallet: WaybillCostWallet[]; flags: WaybillCostFlag[];
+  costs: WaybillCostRow[]; total: number; walletExpected: number; walletPaid: number; wallet: WaybillCostWallet[]; flags: WaybillCostFlag[];
 };
 export type WaybillCostWeek = {
   weekStart: string; weekEnd: string; startsFrom: string; applies: boolean; ended: boolean;
-  waybills: WaybillCostWeekRow[]; unlinkedWallet: Array<{ txnId: string; amount: number; occurredAt: string; description: string; byName: string }>;
+  waybills: WaybillCostWeekRow[]; onTheRoad: Array<{ id: string; sentOn: string; route: string }>;
+  byPayer: Record<WaybillCostPayer | "unknown", number>; agentPaid: Array<{ agentId: string; agentName: string; amount: number; waybills: string[] }>;
+  unlinkedWallet: Array<{ txnId: string; amount: number; occurredAt: string; description: string; byName: string }>;
   byProduct: Array<{ productId: string; productName: string; amount: number; pieces: number }>; byKind: Record<WaybillCostKind, number>;
   total: number; walletPaid: number; missing: number; blocking: number;
   status: "open" | "checked" | "locked" | "returned"; checkNote: string | null; checkedByName: string | null; checkedAt: string | null;
@@ -6877,11 +6892,11 @@ export const usesWaybillCosts = (w: { dateSent?: string | null; receivingState?:
   !String(w.toLocation ?? w.receivingState ?? "").startsWith("Customer:") && String(w.dateSent || w.createdAt || "").slice(0, 10) >= WAYBILL_COSTS_FROM;
 
 export const waybillCostsApi = {
-  get: (waybillId: string) => get<{ costs: WaybillCostRow[]; wallet: WaybillCostWallet[] }>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`),
-  save: (waybillId: string, entries: Array<{ kind: WaybillCostKind; amount: number | null; note?: string | null }>) =>
+  get: (waybillId: string) => get<WaybillCostDetail>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`),
+  save: (waybillId: string, entries: Array<{ kind: WaybillCostKind; amount: number | null; note?: string | null; paidBy?: WaybillCostPayer | null; paidByAgentId?: string | null }>) =>
     put<{ ok: boolean; total: number }>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`, { entries }),
   week: (start?: string) => get<WaybillCostWeek>(`/api/waybill-costs/week${start ? `?start=${start}` : ""}`),
   check: (weekStart: string, note?: string | null) => post<{ ok: boolean }>("/api/waybill-costs/week/check", { weekStart, note }),
   decide: (weekStart: string, action: "lock" | "return" | "reopen", note?: string | null) => post<{ ok: boolean }>("/api/waybill-costs/week/decide", { weekStart, action, note }),
-  forWallet: () => get<{ waybills: Array<{ id: string; sentOn: string; route: string; products: string; total: number }> }>("/api/waybill-costs/for-wallet")
+  forWallet: () => get<{ waybills: Array<{ id: string; sentOn: string; route: string; products: string; total: number; fromWallet: number; received: boolean }> }>("/api/waybill-costs/for-wallet")
 };
