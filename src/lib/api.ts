@@ -6863,7 +6863,7 @@ export type WaybillCostDetail = {
   waybill: {
     id: string; status: string; sentOn: string | null; receivedOn: string | null; route: string;
     fromAgent: { id: string; name: string } | null; toAgent: { id: string; name: string } | null;
-    products: Array<{ productId: string; productName: string; quantity: number; main: boolean }>; usesCosts: boolean; locked: boolean;
+    products: Array<{ productId: string; productName: string; quantity: number; main: boolean }>; usesCosts: boolean; carryOver?: boolean; locked: boolean;
   };
   costs: WaybillCostRow[]; wallet: WaybillCostWallet[];
 };
@@ -6873,7 +6873,7 @@ export type WaybillCostWeekRow = {
   id: string; status: string; sentOn: string; receivedOn: string | null; route: string; toHub: string; pieces: number;
   fromAgent: { id: string; name: string } | null; toAgent: { id: string; name: string } | null;
   products: Array<{ productId: string; productName: string; quantity: number; main: boolean; share: number }>;
-  costs: WaybillCostRow[]; total: number; walletExpected: number; walletPaid: number; wallet: WaybillCostWallet[]; flags: WaybillCostFlag[];
+  costs: WaybillCostRow[]; total: number; walletExpected: number; walletPaid: number; wallet: WaybillCostWallet[]; flags: WaybillCostFlag[]; carryOver?: boolean;
 };
 export type WaybillCostWeek = {
   weekStart: string; weekEnd: string; startsFrom: string; applies: boolean; ended: boolean;
@@ -6887,9 +6887,19 @@ export type WaybillCostWeek = {
   canCheck: boolean; canDecide: boolean; canLog: boolean;
 };
 export const WAYBILL_COSTS_FROM = "2026-12-13";
-/** Stock waybills sent from 13 Dec 2026 carry their own costs (not customer waybills). */
-export const usesWaybillCosts = (w: { dateSent?: string | null; receivingState?: string | null; toLocation?: string | null; createdAt?: string | null }) =>
-  !String(w.toLocation ?? w.receivingState ?? "").startsWith("Customer:") && String(w.dateSent || w.createdAt || "").slice(0, 10) >= WAYBILL_COSTS_FROM;
+type WaybillDatesLike = { dateSent?: string | null; receivingState?: string | null; toLocation?: string | null; createdAt?: string | null; status?: string | null; dateReceived?: string | null };
+/**
+ * Sent before 13 Dec 2026 but not received by then: arrival costs go on the
+ * waybill like a new one; no delivery fee needed (paid and booked when sent).
+ * Mirrors backend waybill-cost-rules.ts.
+ */
+export const isCarryOverWaybill = (w: WaybillDatesLike) =>
+  !String(w.toLocation ?? w.receivingState ?? "").startsWith("Customer:") && String(w.dateSent || w.createdAt || "").slice(0, 10) < WAYBILL_COSTS_FROM
+  && w.status !== "Cancelled" && (w.dateReceived ? String(w.dateReceived).slice(0, 10) >= WAYBILL_COSTS_FROM : w.status === "In Transit");
+/** Stock waybills sent from 13 Dec 2026, or still on the road then, carry their own costs (not customer waybills). */
+export const usesWaybillCosts = (w: WaybillDatesLike) =>
+  !String(w.toLocation ?? w.receivingState ?? "").startsWith("Customer:")
+  && (String(w.dateSent || w.createdAt || "").slice(0, 10) >= WAYBILL_COSTS_FROM || isCarryOverWaybill(w));
 
 export const waybillCostsApi = {
   get: (waybillId: string) => get<WaybillCostDetail>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`),

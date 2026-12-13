@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import {
-  AlertTriangle, Building2, Check, CheckCircle2, ChevronRight, Gift, Landmark, Loader2, PackageOpen, Plus, Sparkles, Truck, Users, Wallet, Warehouse, X
+  AlertTriangle, Building2, Check, CheckCircle2, ChevronRight, Gift, Info, Landmark, Loader2, PackageOpen, Plus, Sparkles, Truck, Users, Wallet, Warehouse, X
 } from "lucide-react";
 import { waybillCostsApi, type WaybillCostDetail, type WaybillCostKind, type WaybillCostPayer } from "../lib/api";
 import { money } from "../lib/money-privacy";
@@ -89,6 +89,8 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
   const walletPaid = (detail?.wallet ?? []).reduce((s, w) => s + w.amount, 0);
   const agents = [detail?.waybill.fromAgent ? { ...detail.waybill.fromAgent, role: "Sending agent" } : null, detail?.waybill.toAgent ? { ...detail.waybill.toAgent, role: "Receiving agent" } : null].filter(Boolean) as Array<{ id: string; name: string; role: string }>;
   const locked = detail?.waybill.locked ?? false;
+  // Sent before 13 Dec, landed after: its delivery fee was paid and booked when it was sent.
+  const carryOver = detail?.waybill.carryOver ?? false;
 
   const save = async () => {
     setError(null);
@@ -106,11 +108,11 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
       if (line.paidBy === "agent" && !line.agentId) return setError(`${k.label}: choose which agent paid it.`);
       entries.push({ kind: k.kind, amount: n, note: line.note.trim() || null, paidBy: n > 0 ? line.paidBy : null, paidByAgentId: line.paidBy === "agent" ? line.agentId : null });
     }
-    if (!entries.some((e) => e.kind === "delivery") && !detail?.costs.some((c) => c.kind === "delivery")) return setError("Type what the delivery cost, then pick who paid it.");
+    if (!carryOver && !entries.some((e) => e.kind === "delivery") && !detail?.costs.some((c) => c.kind === "delivery")) return setError("Type what the delivery cost, then pick who paid it.");
     setSaving(true);
     try {
       const r = await waybillCostsApi.save(waybill.id, entries);
-      onSaved(mode === "receive" ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`);
+      onSaved(mode === "receive" ? (r.total > 0 ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`);
     } catch (err) { setError((err as Error).message || "The costs were not saved. Try again."); }
     finally { setSaving(false); }
   };
@@ -148,6 +150,12 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
             {/* Cost lines */}
             <div className="space-y-3">
               {locked && <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[12.5px] font-semibold text-amber-800">This week is locked by the Owner: costs can't change.</div>}
+              {carryOver && (
+                <div className="wbc-pop flex items-start gap-2.5 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-[12.5px] text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span><b>Sent before 13 Dec.</b> Its delivery fee was paid when it was sent and is already counted the old way, so leave it empty unless it was paid on arrival. Log anything paid when it landed: storekeeper, pickup or other. If nothing was paid, just save.</span>
+                </div>
+              )}
               {KINDS.map((k, index) => {
                 const line = lines[k.kind];
                 const n = parse(line.amount);
@@ -168,12 +176,12 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-md" style={{ background: k.tone, boxShadow: `0 8px 18px -10px ${k.tone}` }}><Icon className="h-5 w-5" /></span>
                       <div className="min-w-0 flex-1">
-                        <b className="block text-[14.5px] text-gray-900 dark:text-slate-50">{k.label}{k.kind === "delivery" && <span className="text-rose-500"> *</span>}</b>
+                        <b className="block text-[14.5px] text-gray-900 dark:text-slate-50">{k.label}{k.kind === "delivery" && !carryOver && <span className="text-rose-500"> *</span>}</b>
                         <span className="text-[12px] text-gray-500">{k.hint}</span>
                       </div>
                       <div className="relative">
                         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] font-black text-gray-400">₦</span>
-                        <input inputMode="decimal" disabled={locked} value={line.amount} onChange={(e) => set(k.kind, { amount: e.target.value })} placeholder={k.kind === "delivery" ? "Required" : "0"}
+                        <input inputMode="decimal" disabled={locked} value={line.amount} onChange={(e) => set(k.kind, { amount: e.target.value })} placeholder={k.kind === "delivery" && !carryOver ? "Required" : "0"}
                           className="h-12 w-40 rounded-2xl border-2 border-gray-200 bg-gray-50 pl-8 pr-3 text-right text-[18px] font-black text-gray-900 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-50" />
                       </div>
                       {k.kind !== "delivery" && !locked && (

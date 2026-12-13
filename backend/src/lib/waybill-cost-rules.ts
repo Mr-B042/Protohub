@@ -29,9 +29,25 @@ export type WaybillLine = { productId: string; productName?: string; quantity: n
 /** Customer waybills (made by orders) are not stock transfers and carry no cost here. */
 export const isStockWaybill = (row: { to_location?: string | null }) => !String(row.to_location ?? "").startsWith("Customer:");
 
-/** Waybills from this day on use per-waybill costs. */
-export const usesWaybillCosts = (row: { dispatched_date?: string | null; created_at?: string | null; to_location?: string | null }) =>
-  isStockWaybill(row) && String(row.dispatched_date ?? row.created_at ?? "").slice(0, 10) >= WAYBILL_COSTS_FROM;
+type WaybillDates = { dispatched_date?: string | null; created_at?: string | null; to_location?: string | null; status?: string | null; received_date?: string | null };
+const sentDay = (row: WaybillDates) => String(row.dispatched_date ?? row.created_at ?? "").slice(0, 10);
+
+/**
+ * Sent before WAYBILL_COSTS_FROM but not received by then (Bright, 13 Dec 2026):
+ * its arrival costs are logged on the waybill like a new one, else the money
+ * paid when it lands has nowhere to go. Its delivery fee was usually paid when
+ * it was sent and booked the old way, so it isn't required (no double count).
+ */
+export const isCarryOverWaybill = (row: WaybillDates) =>
+  isStockWaybill(row) && sentDay(row) < WAYBILL_COSTS_FROM && row.status !== "Cancelled"
+  && (row.received_date ? String(row.received_date).slice(0, 10) >= WAYBILL_COSTS_FROM : row.status === "In Transit");
+
+/** Waybills sent from this day on, and those still on the road then, use per-waybill costs. */
+export const usesWaybillCosts = (row: WaybillDates) =>
+  isStockWaybill(row) && (sentDay(row) >= WAYBILL_COSTS_FROM || isCarryOverWaybill(row));
+
+/** A carry-over waybill needs no delivery fee; every other one does. */
+export const needsDeliveryFee = (row: WaybillDates) => !isCarryOverWaybill(row);
 
 /**
  * Share a waybill's total across its products by piece count, main products
@@ -89,10 +105,10 @@ export type ReviewFlag = "no_delivery_fee" | "no_payer" | "wallet_no_cost" | "wa
  * marked "Manager expense wallet"; walletPaid = what wallet entries naming this
  * waybill actually paid. The two must agree.
  */
-export function waybillFlags(w: { hasDelivery: boolean; deliveryZero: boolean; total: number; walletPaid: number; walletExpected?: number; unpaidBy?: number }): ReviewFlag[] {
+export function waybillFlags(w: { hasDelivery: boolean; deliveryZero: boolean; total: number; walletPaid: number; walletExpected?: number; unpaidBy?: number; carryOver?: boolean }): ReviewFlag[] {
   const flags: ReviewFlag[] = [];
   const expected = w.walletExpected ?? w.total;
-  if (!w.hasDelivery) flags.push("no_delivery_fee");
+  if (!w.hasDelivery && !w.carryOver) flags.push("no_delivery_fee");
   else if (w.deliveryZero) flags.push("zero_fee");
   if ((w.unpaidBy ?? 0) > 0) flags.push("no_payer");
   if (w.walletPaid > 0 && expected <= 0) flags.push("wallet_no_cost");

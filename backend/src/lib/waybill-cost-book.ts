@@ -17,7 +17,7 @@ import { lagosTodayKey } from "./salary-spread.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { addDaysToDateKey, sundayWeekStartForDateKey } from "./sales-bonus-engine.js";
 import {
-  BLOCKING, COST_KINDS, COST_LABEL, PAYERS, PAYER_LABEL, WAYBILL_COSTS_FROM, costDay, costProblem, costTotal, isStockWaybill, shareWaybillCost, usesWaybillCosts, waybillFlags,
+  BLOCKING, COST_KINDS, COST_LABEL, PAYERS, PAYER_LABEL, WAYBILL_COSTS_FROM, costDay, costProblem, costTotal, isCarryOverWaybill, isStockWaybill, needsDeliveryFee, shareWaybillCost, usesWaybillCosts, waybillFlags,
   type CostEntry, type CostKind, type Payer, type ReviewFlag, type WaybillLine
 } from "./waybill-cost-rules.js";
 
@@ -186,7 +186,7 @@ export async function saveWaybillCosts(args: {
   const w = args.waybill ?? await loadWaybill(args.orgId, args.waybillId);
   if (!w) throw new WaybillCostError("Waybill not found.", 404);
   if (!isStockWaybill(w)) throw new WaybillCostError("Customer waybills carry no waybill cost here.");
-  if (!usesWaybillCosts(w)) throw new WaybillCostError(`Waybills sent before ${WAYBILL_COSTS_FROM} use the old weekly totals on Expenses.`);
+  if (!usesWaybillCosts(w)) throw new WaybillCostError(`Waybills received before ${WAYBILL_COSTS_FROM} use the old weekly totals on Expenses.`);
   const week = await weekRow(args.orgId, w.branch_id ?? null, weekOf(w));
   if (week?.status === "locked") throw new WaybillCostError("This waybill's week is locked by the Owner. Ask the Owner to reopen it.", 409);
 
@@ -211,7 +211,7 @@ export async function saveWaybillCosts(args: {
   }
   if (next.has("delivery") === false && current.some((c) => c.kind === "delivery")) throw new WaybillCostError("The delivery fee can be changed, not removed.");
   // Once the waybill has arrived, every cost must say who paid it.
-  const problem = costProblem([...next.values()], { requireDelivery: args.requireDelivery ?? true, requirePayer: args.requirePayer ?? w.status !== "In Transit" });
+  const problem = costProblem([...next.values()], { requireDelivery: (args.requireDelivery ?? true) && needsDeliveryFee(w), requirePayer: args.requirePayer ?? w.status !== "In Transit" });
   if (problem) throw new WaybillCostError(problem);
 
   const now = new Date().toISOString();
@@ -251,6 +251,8 @@ export type WeekWaybill = {
   costs: Array<CostRow & { paidByAgentName: string | null }>; total: number;
   walletExpected: number; walletPaid: number; wallet: Array<{ txnId: string; amount: number; description: string; byName: string }>;
   flags: ReviewFlag[];
+  /** Sent before the change, received after: no delivery fee needed. */
+  carryOver: boolean;
 };
 
 const WAYBILL_SELECT = "id, branch_id, items, product_id, product_name, quantity, status, dispatched_date, received_date, created_at, from_location, to_location, from_agent_id, to_agent_id";
@@ -263,7 +265,7 @@ const WAYBILL_SELECT = "id, branch_id, items, product_id, product_name, quantity
 export async function waybillCostWeek(orgId: string, branchId: string, weekStart: string) {
   const end = addDaysToDateKey(weekStart, 6);
   const { data, error } = await supabase.from("waybill_records").select(WAYBILL_SELECT)
-    .eq("org_id", orgId).eq("branch_id", branchId).gte("dispatched_date", WAYBILL_COSTS_FROM).lte("dispatched_date", end).neq("status", "Cancelled")
+    .eq("org_id", orgId).eq("branch_id", branchId).or(`dispatched_date.gte.${WAYBILL_COSTS_FROM},status.eq.In Transit,received_date.gte.${WAYBILL_COSTS_FROM}`).lte("dispatched_date", end).neq("status", "Cancelled")
     .order("dispatched_date").limit(REPORT_ROW_CEILING);
   if (error) throw new Error(`Could not load the week's waybills: ${error.message}`);
   const stock = ((data ?? []) as any[]).filter((w) => usesWaybillCosts(w));
@@ -298,7 +300,8 @@ export async function waybillCostWeek(orgId: string, branchId: string, weekStart
       costs: c.map((x) => ({ ...x, paidByAgentName: x.paidByAgentId ? agentNames.get(x.paidByAgentId) ?? "Agent" : null })), total,
       walletExpected, walletPaid,
       wallet: mine.map((l) => ({ txnId: l.txnId, amount: Math.round(walletShareFor(l, id, walletTotals)), description: l.description, byName: l.byName })),
-      flags: waybillFlags({ hasDelivery: Boolean(delivery), deliveryZero: Boolean(delivery && delivery.amount === 0), total, walletPaid, walletExpected, unpaidBy: c.filter((x) => x.amount > 0 && !x.paidBy).length })
+      flags: waybillFlags({ hasDelivery: Boolean(delivery), deliveryZero: Boolean(delivery && delivery.amount === 0), total, walletPaid, walletExpected, unpaidBy: c.filter((x) => x.amount > 0 && !x.paidBy).length, carryOver: isCarryOverWaybill(w) }),
+      carryOver: isCarryOverWaybill(w)
     };
   });
 
@@ -376,7 +379,7 @@ export async function waybillsForWallet(orgId: string, branchId: string) {
   const from = since > WAYBILL_COSTS_FROM ? since : WAYBILL_COSTS_FROM;
   const { data, error } = await supabase.from("waybill_records")
     .select("id, items, product_id, product_name, quantity, status, dispatched_date, received_date, created_at, from_location, to_location")
-    .eq("org_id", orgId).eq("branch_id", branchId).gte("dispatched_date", from).neq("status", "Cancelled").order("dispatched_date", { ascending: false }).limit(300);
+    .eq("org_id", orgId).eq("branch_id", branchId).or(`dispatched_date.gte.${from},status.eq.In Transit,received_date.gte.${from}`).neq("status", "Cancelled").order("dispatched_date", { ascending: false }).limit(300);
   if (error) throw new Error(`Could not load waybills: ${error.message}`);
   const rows = ((data ?? []) as any[]).filter((w) => usesWaybillCosts(w));
   const costs = await costsFor(orgId, rows.map((w) => String(w.id)));
@@ -384,7 +387,7 @@ export async function waybillsForWallet(orgId: string, branchId: string) {
     id: String(w.id), sentOn: String(w.dispatched_date).slice(0, 10), route: [w.from_location, w.to_location].filter(Boolean).join(" → "),
     products: waybillLines(w).map((l) => `${l.quantity} ${l.productName}`).join(", "), total: costTotal(costs.get(String(w.id)) ?? []),
     fromWallet: (costs.get(String(w.id)) ?? []).filter((c) => c.paidBy === "manager_wallet").reduce((s, c) => s + c.amount, 0),
-    received: w.status === "Received"
+    received: w.status === "Received", carryOver: isCarryOverWaybill(w)
   }));
 }
 
@@ -401,7 +404,7 @@ export async function waybillCostDetail(orgId: string, waybillId: string) {
       receivedOn: w.received_date ? String(w.received_date).slice(0, 10) : null, route: [w.from_location, w.to_location].filter(Boolean).join(" → "),
       fromAgent: agent(w.from_agent_id), toAgent: agent(w.to_agent_id),
       products: waybillLines(w).map((l) => ({ productId: l.productId, productName: l.productName ?? "", quantity: l.quantity, main: main.has(l.productId) })),
-      usesCosts: usesWaybillCosts(w), locked: (await weekRow(orgId, w.branch_id ?? null, weekOf(w)))?.status === "locked"
+      usesCosts: usesWaybillCosts(w), carryOver: isCarryOverWaybill(w), locked: (await weekRow(orgId, w.branch_id ?? null, weekOf(w)))?.status === "locked"
     },
     costs: costs.get(waybillId) ?? [],
     wallet: links.map((l) => ({ txnId: l.txnId, amount: l.amount, description: l.description, byName: l.byName, sharedWith: l.waybillIds.length }))
@@ -412,5 +415,5 @@ export async function waybillCostDetail(orgId: string, waybillId: string) {
 export async function receiveCostProblem(orgId: string, waybill: any): Promise<string | null> {
   if (!usesWaybillCosts(waybill)) return null;
   const costs = (await costsFor(orgId, [String(waybill.id)])).get(String(waybill.id)) ?? [];
-  return costProblem(costs.map((c) => ({ kind: c.kind, amount: c.amount, note: c.note, paidBy: c.paidBy, paidByAgentId: c.paidByAgentId })), { requireDelivery: true, requirePayer: true });
+  return costProblem(costs.map((c) => ({ kind: c.kind, amount: c.amount, note: c.note, paidBy: c.paidBy, paidByAgentId: c.paidByAgentId })), { requireDelivery: needsDeliveryFee(waybill), requirePayer: true });
 }
