@@ -8,6 +8,8 @@ import { lagosTodayKey } from "./salary-spread.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { loadUnitCosts } from "./stock-buy-data.js";
 import { tidyState, waybillItems } from "./stock-intel-data.js";
+import { mainProductIds } from "./waybill-cost-book.js";
+import { shareWaybillCost } from "./waybill-cost-rules.js";
 import {
   addDays, dailySales, hubRows, loanCostFor, matchLots, summarizeLoan,
   type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
@@ -87,12 +89,16 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   // Lots: one per ticked waybill line.
   const lots: LoanLot[] = [];
   const tickedCost = new Map<LoanLot, number>();
+  // Waybill fees are shared across MAIN products by piece count (same rule as the
+  // waybill costs booked in Expenses); free gifts riding along carry none.
+  const mainIds = await mainProductIds(args.orgId);
+  const feeShares = (row: any) => shareWaybillCost(waybillItems(row).map((i) => ({ productId: i.productId, quantity: i.quantity })), num(row.waybill_fee), (id) => mainIds.has(id));
   const productIds = new Set<string>();
   for (const tick of tickRows) {
     const w = waybillById.get(String(tick.waybill_id));
     if (!w || !w.to_agent_id || w.status === "Cancelled") continue;
     const items = waybillItems(w);
-    const totalPieces = items.reduce((s, i) => s + i.quantity, 0);
+    const shares = feeShares(w);
     const snap = (tick.unit_costs ?? {}) as Record<string, number>;
     const agent = labels.agent.get(String(w.to_agent_id));
     const loc = w.to_agent_location_id ? labels.location.get(String(w.to_agent_location_id)) : undefined;
@@ -104,7 +110,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
         agentId: String(w.to_agent_id), locationId: w.to_agent_location_id ? String(w.to_agent_location_id) : null,
         hubLabel: `${agent?.name ?? "Agent"}${loc?.name ? ` · ${loc.name}` : ""}`, state,
         productId: item.productId, productName: item.productName, pieces: item.quantity,
-        unitCost: num(snap[item.productId]), fee: totalPieces > 0 ? (num(w.waybill_fee) * item.quantity) / totalPieces : 0,
+        unitCost: num(snap[item.productId]), fee: shares.get(item.productId) ?? 0,
         dispatchedOn: w.dispatched_date ? String(w.dispatched_date) : null,
         receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)) : null
       });
@@ -152,7 +158,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       dispatchedOn: String(w.dispatched_date ?? String(w.created_at).slice(0, 10)).slice(0, 10),
       receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)).slice(0, 10) : null,
       createdAt: String(w.created_at ?? ""),
-      lines: items.map((i) => ({ productId: i.productId, pieces: i.quantity })),
+      lines: (() => { const shares = feeShares(w); return items.map((i) => ({ productId: i.productId, pieces: i.quantity, fee: shares.get(i.productId) ?? 0 })); })(),
       fee: num(w.waybill_fee)
     };
   });

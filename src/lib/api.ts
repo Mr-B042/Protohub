@@ -4472,7 +4472,7 @@ export const weeklyReportsApi = {
 // ── Manager Funds & Expenses (manager wallet) ────────────────────────────────
 export type FundKindKey = "customer_payment" | "owner_funding" | "company_transfer_in" | "other_in" | "expense" | "remittance_out";
 export type ManagerFundTxn = {
-  id: string; productId?: string | null; productSplits?: Array<{ productId: string; amount: number }> | null; ownCost?: boolean; managerId: string; weekStart: string; kind: FundKindKey; kindLabel: string;
+  id: string; productId?: string | null; productSplits?: Array<{ productId: string; amount: number }> | null; ownCost?: boolean; waybillIds?: string[]; managerId: string; weekStart: string; kind: FundKindKey; kindLabel: string;
   category: string | null; categoryLabel: string | null; amount: number; occurredAt: string;
   description: string | null; paidTo: string | null; paymentMethod: string | null; reference: string | null;
   orderIds: string[]; counterpartyAccountId: string | null;
@@ -4521,6 +4521,8 @@ export type ManagerFundLogInput = {
   productSplits?: Array<{ productId: string; amount: number }>;
   /** Waybill only: an extra cost on top of the week's waybill total. */
   ownCost?: boolean;
+  /** From 13 Dec 2026: the waybill(s) a waybill payment was for. */
+  waybillIds?: string[];
   /** Customer payment on an already-paid order: move its existing payment into the wallet. */
   claimExisting?: boolean;
   /** Cash still held from several orders already cleared: move all their payments in one entry. */
@@ -6848,4 +6850,38 @@ export const stockIntelApi = {
     get<StockIntelData>(`/api/stock-intel?windowDays=${args.windowDays}${args.productId ? `&productId=${encodeURIComponent(args.productId)}` : ""}`),
   saveRoute: (body: { destState: string; productId: string | null; sources: Array<string | null> }) => put<{ ok: boolean }>("/api/stock-intel/routes", body),
   saveSetting: (body: { locationId: string | null; productId: string | null; leadTimeDays: number | null; safetyDays: number | null }) => put<{ ok: boolean }>("/api/stock-intel/settings", body)
+};
+
+// ── Waybill costs (migration 391, 13 Dec 2026) ───────────────────────────────
+export type WaybillCostKind = "delivery" | "storekeeper" | "pickup" | "other";
+export type WaybillCostRow = { kind: WaybillCostKind; amount: number; note: string | null; loggedByName: string; updatedAt: string };
+export type WaybillCostWallet = { txnId: string; amount: number; description: string; byName: string; sharedWith?: number };
+export type WaybillCostFlag = "no_delivery_fee" | "wallet_no_cost" | "wallet_over_cost" | "zero_fee";
+export type WaybillCostWeekRow = {
+  id: string; status: string; sentOn: string; route: string; toHub: string; pieces: number;
+  products: Array<{ productId: string; productName: string; quantity: number; main: boolean; share: number }>;
+  costs: WaybillCostRow[]; total: number; walletPaid: number; wallet: WaybillCostWallet[]; flags: WaybillCostFlag[];
+};
+export type WaybillCostWeek = {
+  weekStart: string; weekEnd: string; startsFrom: string; applies: boolean; ended: boolean;
+  waybills: WaybillCostWeekRow[]; unlinkedWallet: Array<{ txnId: string; amount: number; occurredAt: string; description: string; byName: string }>;
+  byProduct: Array<{ productId: string; productName: string; amount: number; pieces: number }>; byKind: Record<WaybillCostKind, number>;
+  total: number; walletPaid: number; missing: number; blocking: number;
+  status: "open" | "checked" | "locked" | "returned"; checkNote: string | null; checkedByName: string | null; checkedAt: string | null;
+  lockedByName: string | null; lockedAt: string | null; ownerNote: string | null; history: Array<{ at: string; by: string; action: string }>;
+  canCheck: boolean; canDecide: boolean; canLog: boolean;
+};
+export const WAYBILL_COSTS_FROM = "2026-12-13";
+/** Stock waybills sent from 13 Dec 2026 carry their own costs (not customer waybills). */
+export const usesWaybillCosts = (w: { dateSent?: string | null; receivingState?: string | null; toLocation?: string | null; createdAt?: string | null }) =>
+  !String(w.toLocation ?? w.receivingState ?? "").startsWith("Customer:") && String(w.dateSent || w.createdAt || "").slice(0, 10) >= WAYBILL_COSTS_FROM;
+
+export const waybillCostsApi = {
+  get: (waybillId: string) => get<{ costs: WaybillCostRow[]; wallet: WaybillCostWallet[] }>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`),
+  save: (waybillId: string, entries: Array<{ kind: WaybillCostKind; amount: number | null; note?: string | null }>) =>
+    put<{ ok: boolean; total: number }>(`/api/waybill-costs/${encodeURIComponent(waybillId)}`, { entries }),
+  week: (start?: string) => get<WaybillCostWeek>(`/api/waybill-costs/week${start ? `?start=${start}` : ""}`),
+  check: (weekStart: string, note?: string | null) => post<{ ok: boolean }>("/api/waybill-costs/week/check", { weekStart, note }),
+  decide: (weekStart: string, action: "lock" | "return" | "reopen", note?: string | null) => post<{ ok: boolean }>("/api/waybill-costs/week/decide", { weekStart, action, note }),
+  forWallet: () => get<{ waybills: Array<{ id: string; sentOn: string; route: string; products: string; total: number }> }>("/api/waybill-costs/for-wallet")
 };

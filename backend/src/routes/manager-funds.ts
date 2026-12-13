@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { recomputeWaybillWeek } from "../lib/waybill-costs.js";
+import { WAYBILL_COSTS_FROM, usesWaybillCosts } from "../lib/waybill-cost-rules.js";
+import { bookWaybillCosts } from "../lib/waybill-cost-book.js";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { humanFieldErrors } from "../lib/validation-message.js";
@@ -137,7 +139,7 @@ async function ensureWeek(orgId: string, branchId: string, managerId: string, wa
   return (await resolveOpening(orgId, branchId, managerId, weekStart)).row;
 }
 
-const TXN_COLUMNS = "id, manager_id, wallet_account_id, week_start, kind, category, product_id, product_splits, waybill_own_cost, amount, occurred_at, description, paid_to, payment_method, reference, order_ids, counterparty_account_id, evidence, expense_id, transfer_id, remittance_transaction_ids, claimed_remittances, status, return_reason, void_reason, voided_at, adjusts_transaction_id, version, created_by, created_by_name, created_at, updated_at";
+const TXN_COLUMNS = "id, manager_id, wallet_account_id, week_start, kind, category, product_id, product_splits, waybill_own_cost, amount, occurred_at, description, paid_to, payment_method, reference, order_ids, counterparty_account_id, evidence, expense_id, waybill_ids, transfer_id, remittance_transaction_ids, claimed_remittances, status, return_reason, void_reason, voided_at, adjusts_transaction_id, version, created_by, created_by_name, created_at, updated_at";
 
 const toFundTxn = (row: any): FundTxn => ({
   id: row.id, kind: row.kind, category: row.category ?? null, amount: Number(row.amount ?? 0), occurredAt: row.occurred_at,
@@ -153,6 +155,7 @@ const mapTxn = (row: any, settings: FundSettings, countedOnOrders = 0) => ({
   productSplits: Array.isArray(row.product_splits) ? row.product_splits as ProductSplit[] : null,
   /** Waybill ticked "its own cost": on top of the weekly total, not part of it. */
   ownCost: row.waybill_own_cost === true,
+  waybillIds: Array.isArray(row.waybill_ids) ? row.waybill_ids.map(String) : [],
   managerId: row.manager_id,
   weekStart: row.week_start,
   kind: row.kind as FundKind,
@@ -769,6 +772,30 @@ async function syncWalletExpense(input: {
   return { expenseId: split.newCost > 0 ? expenseId : null, counted: split.counted, newCost: split.newCost };
 }
 
+// ── Waybill payments name their waybills (Bright, 13 Dec 2026) ─────────────
+// From WAYBILL_COSTS_FROM a wallet waybill payment says which waybill(s) it
+// paid. It books no expense of its own: the cost is on the waybill (waybill
+// costs), and those expenses are marked as paid from this wallet.
+const namesWaybills = (kind: string, category: string | null | undefined, occurredAt: string) =>
+  kind === "expense" && category === "waybill" && lagosDay(occurredAt) >= WAYBILL_COSTS_FROM;
+
+async function checkWaybillIds(orgId: string, branchId: string, ids: string[] | undefined) {
+  const clean = Array.from(new Set((ids ?? []).map((id) => id.trim()).filter(Boolean)));
+  if (clean.length === 0) throw httpError(400, "Pick the waybill(s) this payment was for.");
+  const { data, error } = await supabase.from("waybill_records").select("id, branch_id, to_location, dispatched_date, created_at, status")
+    .eq("org_id", orgId).in("id", clean);
+  if (error) throw error;
+  const found = new Map(((data ?? []) as any[]).map((w) => [String(w.id), w]));
+  const bad = clean.filter((id) => { const w = found.get(id); return !w || String(w.branch_id ?? "") !== branchId || w.status === "Cancelled" || !usesWaybillCosts(w); });
+  if (bad.length) throw httpError(400, `${bad.join(", ")} can't be picked: only this branch's stock waybills sent from ${WAYBILL_COSTS_FROM}, not cancelled.`);
+  return clean;
+}
+
+/** Re-book waybills so their expenses show (or stop showing) as paid from the wallet. */
+async function rebookWaybills(orgId: string, ids: string[]) {
+  for (const id of Array.from(new Set(ids))) await bookWaybillCosts(orgId, id);
+}
+
 // ── Write: log ───────────────────────────────────────────────────────────────
 
 const LogSchema = z.object({
@@ -792,6 +819,8 @@ const LogSchema = z.object({
   productSplits: z.array(z.object({ productId: z.string().trim().min(1).max(60), amount: z.number().positive() })).max(6).optional(),
   // Waybill ticked "its own cost": added on top of the weekly total (Bright, 9 Oct 2026).
   ownCost: z.boolean().optional(),
+  // From 13 Dec 2026: the waybill(s) a waybill payment was for.
+  waybillIds: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   // Customer payment on an order already paid on the order screen: move that
   // payment into the wallet instead of adding a new one (19 Oct 2026).
   claimExisting: z.boolean().optional(),
@@ -814,8 +843,10 @@ router.post("/transactions", requireRole("Manager", "Admin"), async (req, res) =
     if (body.kind === "expense" && !body.category) throw httpError(400, "Choose a category.");
     const carriedProblem = carriedBalanceProblem(body.kind, body.description);
     if (carriedProblem) throw httpError(400, carriedProblem);
-    const waybill = body.kind === "expense" && body.category === "waybill" ? waybillProducts(body, body.amount) : { productId: null, productSplits: null };
-    if (body.kind === "expense" && body.category === "waybill" && !waybill.productId) throw httpError(400, "Choose which product's waybills this was for.");
+    const linked = namesWaybills(body.kind, body.category, body.occurredAt);
+    const waybillIds = linked ? await checkWaybillIds(orgId, branchId, body.waybillIds) : [];
+    const waybill = body.kind === "expense" && body.category === "waybill" && !linked ? waybillProducts(body, body.amount) : { productId: null, productSplits: null };
+    if (body.kind === "expense" && body.category === "waybill" && !linked && !waybill.productId) throw httpError(400, "Choose which product's waybills this was for.");
     const heldOrderIds = body.kind === "customer_payment" && body.heldOrderIds ? Array.from(new Set(body.heldOrderIds.map((id) => id.replace(/^#/, "")))) : null;
     if (body.kind === "customer_payment" && !body.orderId && !heldOrderIds) throw httpError(400, "Enter the order number this payment is for.");
     if (["owner_funding", "company_transfer_in", "remittance_out"].includes(body.kind)) await assertCompanyAccount(orgId, branchId, body.counterpartyAccountId);
@@ -832,7 +863,8 @@ router.post("/transactions", requireRole("Manager", "Admin"), async (req, res) =
       order_ids: heldOrderIds ?? (orderId ? [orderId] : body.kind === "expense" ? (body.relatedOrderIds ?? []).map((id) => id.replace(/^#/, "")) : []),
       counterparty_account_id: body.counterpartyAccountId ?? null,
       product_id: waybill.productId, product_splits: waybill.productSplits,
-      waybill_own_cost: body.kind === "expense" && body.category === "waybill" ? body.ownCost === true : false,
+      waybill_own_cost: body.kind === "expense" && body.category === "waybill" && !linked ? body.ownCost === true : false,
+      waybill_ids: waybillIds,
       created_by: me.id, created_by_name: me.name
     }).select(TXN_COLUMNS).single();
     if (error) throw error;
@@ -841,7 +873,10 @@ router.post("/transactions", requireRole("Manager", "Admin"), async (req, res) =
     let claimed: Array<{ id: string; previousAccountId: string | null }> = [];
     try {
       const mirror: Record<string, unknown> = {};
-      if (body.kind === "expense") {
+      if (linked) {
+        // The cost is booked on the waybill(s); this only marks it paid from the wallet.
+        await rebookWaybills(orgId, waybillIds);
+      } else if (body.kind === "expense") {
         // Only the NEW cost is booked: a rider fee for orders whose delivery
         // fee is already recorded is that same money (see syncWalletExpense).
         const synced = await syncWalletExpense({
@@ -923,7 +958,9 @@ const EditSchema = z.object({
   // A waybill shared by several products, each with its share (Bright, 9 Oct 2026).
   productSplits: z.array(z.object({ productId: z.string().trim().min(1).max(60), amount: z.number().positive() })).max(6).optional(),
   // Waybill ticked "its own cost": added on top of the weekly total (Bright, 9 Oct 2026).
-  ownCost: z.boolean().optional()
+  ownCost: z.boolean().optional(),
+  // From 13 Dec 2026: the waybill(s) a waybill payment was for.
+  waybillIds: z.array(z.string().trim().min(1).max(60)).max(20).optional()
 });
 
 router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, res) => {
@@ -959,7 +996,10 @@ router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, r
       product_splits: null as ProductSplit[] | null,
       waybill_own_cost: false
     };
-    if (row.kind === "expense" && next.category === "waybill") {
+    const wasLinked: string[] = Array.isArray(row.waybill_ids) ? row.waybill_ids.map(String) : [];
+    const linked = namesWaybills(row.kind, next.category, next.occurred_at);
+    const waybillIds = linked ? await checkWaybillIds(orgId, branchId, body.waybillIds ?? wasLinked) : [];
+    if (row.kind === "expense" && next.category === "waybill" && !linked) {
       // New products sent: use them. Same products, new amount: keep each one's proportion.
       const stored = Array.isArray(row.product_splits) ? row.product_splits as ProductSplit[] : null;
       const chosen = body.productSplits?.length || body.productId
@@ -969,9 +1009,17 @@ router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, r
       next.product_splits = chosen.productSplits;
       next.waybill_own_cost = body.ownCost ?? row.waybill_own_cost === true;
     }
-    if (row.kind === "expense" && next.category === "waybill" && !next.product_id) throw httpError(400, "Choose which product's waybills this was for.");
+    if (row.kind === "expense" && next.category === "waybill" && !linked && !next.product_id) throw httpError(400, "Choose which product's waybills this was for.");
 
-    if (row.kind === "expense") {
+    if (linked) {
+      // Booked on the waybills; an expense this entry had before goes.
+      if (row.expense_id) {
+        const { error: delError } = await supabase.from("expenses").delete().eq("id", row.expense_id).eq("org_id", orgId);
+        if (delError) throw delError;
+        await removeExtraShares(orgId, row.expense_id, 1);
+      }
+      next.expense_id = null;
+    } else if (row.kind === "expense") {
       const synced = await syncWalletExpense({
         orgId, branchId, txnId: row.id, walletId: row.wallet_account_id, existingExpenseId: row.expense_id ?? null, category: next.category!,
         amount: next.amount, occurredAt: next.occurred_at, description: next.description, paidTo: next.paid_to,
@@ -991,6 +1039,7 @@ router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, r
     }
     const { data: updated, error } = await supabase.from("manager_fund_transactions").update({
       ...next,
+      waybill_ids: waybillIds,
       // Fixing a returned entry puts it back in line for the owner.
       status: "recorded",
       version: Number(row.version ?? 1) + 1,
@@ -998,6 +1047,7 @@ router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, r
     }).eq("id", row.id).eq("version", row.version).select("id");
     if (error) throw error;
     if (!updated || updated.length === 0) throw httpError(409, "This transaction changed while you were saving. Reload and try again.");
+    if (wasLinked.length || waybillIds.length) await rebookWaybills(orgId, [...wasLinked, ...waybillIds]);
     // The "its own cost" tick is read from the saved entry, so count the week again now it is saved.
     if (next.category === "waybill" && next.waybill_own_cost !== (row.waybill_own_cost === true)) await recomputeWaybillWeek(orgId, branchId, lagosDay(next.occurred_at));
     await audit(req, branchId, row.week_start, "fund_edited", {
@@ -1045,6 +1095,7 @@ router.post("/transactions/:id/void", requireRole("Manager", "Admin"), async (re
       expense_id: null, transfer_id: null, updated_at: new Date().toISOString()
     }).eq("id", row.id);
     if (error) throw error;
+    if (Array.isArray(row.waybill_ids) && row.waybill_ids.length) await rebookWaybills(orgId, row.waybill_ids.map(String));
     await audit(req, branchId, row.week_start, "fund_voided", { managerId: row.manager_id, transactionId: row.id, kind: row.kind, amount: Number(row.amount), reason: parsed.data.reason });
     res.json({ ok: true });
   } catch (error: any) {
@@ -1230,8 +1281,9 @@ router.post("/adjustments/:id/decide", requireRole("Owner"), async (req, res) =>
       // books. The locked week's frozen figures are NOT rewritten; both
       // values stay on the request and in the audit trail.
       const amount = Number(request.requested_amount);
+      const txnWaybills: string[] = Array.isArray(txn.waybill_ids) ? txn.waybill_ids.map(String) : [];
       if (amount > 0) {
-        if (txn.kind === "expense") {
+        if (txn.kind === "expense" && !txnWaybills.length) {
           const synced = await syncWalletExpense({
             orgId, branchId, txnId: txn.id, walletId: txn.wallet_account_id, existingExpenseId: txn.expense_id ?? null, category: txn.category ?? "other",
             amount, occurredAt: txn.occurred_at, description: txn.description, paidTo: txn.paid_to, paidBy: txn.created_by_name ?? "Manager",
@@ -1266,6 +1318,7 @@ router.post("/adjustments/:id/decide", requireRole("Owner"), async (req, res) =>
         if (e) throw e;
       }
     }
+    if (parsed.data.approve && Array.isArray(txn.waybill_ids) && txn.waybill_ids.length) await rebookWaybills(orgId, txn.waybill_ids.map(String));
     const { error: decideError } = await supabase.from("manager_fund_adjustment_requests").update({
       status: parsed.data.approve ? "approved" : "rejected", decided_by: req.user!.id, decided_by_name: req.user!.name ?? null,
       decided_at: new Date().toISOString(), decision_note: parsed.data.note ?? null,
