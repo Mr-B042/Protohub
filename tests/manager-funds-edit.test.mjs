@@ -35,7 +35,9 @@ await build({
           return Promise.reject(new Error("Unexpected API call in Funds edit regression: " + name + "." + String(method)));
         }});
         export const managerFundsApi = boundary("managerFundsApi");
-        export const expensesApi = boundary("expensesApi");`
+        export const expensesApi = boundary("expensesApi");
+        export const waybillCostsApi = boundary("waybillCostsApi");
+        export const WAYBILL_COSTS_FROM = "2026-12-13";`
       }));
     }
   }]
