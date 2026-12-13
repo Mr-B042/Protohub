@@ -11,6 +11,7 @@ import { LoanFormModal } from "./LoanFormModal";
 import { TickWaybillsModal } from "./TickWaybillsModal";
 import { RepaymentModal } from "./RepaymentModal";
 import { ProductCostsModal } from "./ProductCostsModal";
+import { LoanPrediction } from "./LoanPrediction";
 import { RestockAdvice } from "./RestockAdvice";
 import { TurnForecast, turnForecastLine } from "./TurnForecast";
 
@@ -20,7 +21,7 @@ import { TurnForecast, turnForecastLine } from "./TurnForecast";
 // aside from each sale to meet every payment, and the profit after interest.
 // Owner only. Records only: nothing here moves stock or writes an expense.
 
-const TABS = ["Overview", "Agents & stock", "Turnovers", "Payback", "Profit"] as const;
+const TABS = ["Overview", "Prediction", "Agents & stock", "Turnovers", "Payback", "Profit"] as const;
 type Tab = (typeof TABS)[number];
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
 
@@ -242,6 +243,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
           </div>
         )}
         {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} />}
+        {tab === "Prediction" && <LoanPrediction entry={entry} />}
         {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
         {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} />}
         {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}

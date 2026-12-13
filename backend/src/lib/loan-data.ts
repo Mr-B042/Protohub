@@ -5,15 +5,16 @@
 import { supabase } from "./supabase.js";
 import { orderInventoryLinesFromRow } from "./order-inventory.js";
 import { lagosTodayKey } from "./salary-spread.js";
-import { REPORT_ROW_CEILING } from "./query-limits.js";
+import { REPORT_ROW_CEILING, fetchAllRowsOrThrow } from "./query-limits.js";
 import { loadUnitCosts } from "./stock-buy-data.js";
 import { tidyState, waybillItems } from "./stock-intel-data.js";
 import { mainProductIds } from "./waybill-cost-book.js";
 import { shareWaybillCost } from "./waybill-cost-rules.js";
 import {
-  addDays, dailySales, hubRows, loanCostFor, matchLots, summarizeLoan,
+  DEFAULT_LEAD_DAYS, addDays, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, summarizeLoan, sundayOf,
   type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
 } from "./loan-model.js";
+import { CHECK_WEEKS, PREDICT_WEEKS, predictLoan, type HistoryMove, type HistorySale } from "./loan-predict.js";
 
 export const isMissingTable = (error: { code?: string; message?: string } | null | undefined) =>
   Boolean(error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message ?? "")));
@@ -183,6 +184,25 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     };
   });
 
+  // Predictions read the branch's last 12 full weeks of real sales and stock
+  // moves (8 to predict, 4 more to check last month's prediction).
+  const historyFrom = addDays(sundayOf(today), -7 * (PREDICT_WEEKS + CHECK_WEEKS));
+  const [historyOrders, historyWaybills] = await Promise.all([
+    fetchAllRowsOrThrow<any>(() => supabase.from("orders")
+      .select("id, agent_id, agent_location_id, delivered_date, amount, logistics_cost, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).eq("status", "Delivered").not("agent_id", "is", null)
+      .gte("delivered_date", historyFrom).lte("delivered_date", today).order("id")),
+    fetchAllRowsOrThrow<any>(() => supabase.from("waybill_records")
+      .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, from_agent_id, from_agent_location_id, to_agent_id, to_agent_location_id, to_location")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).not("to_agent_id", "is", null).neq("status", "Cancelled")
+      .gte("dispatched_date", historyFrom).order("id"))
+  ]);
+  const historyLines = historyOrders.map((row) => {
+    const lines = orderInventoryLinesFromRow(row).map((l) => ({ productId: String(l.productId), pieces: Math.max(0, num(l.quantity)) })).filter((l) => l.pieces > 0);
+    for (const l of lines) productIds.add(l.productId);
+    return { row, lines };
+  });
+
   const costs = await loadUnitCosts([...productIds]);
   const costOf = (id: string) => costs.get(id) ?? 0;
   for (const lot of lots) {
@@ -192,6 +212,33 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   }
 
   const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfers);
+
+  // History for predictions: each order's money (after the agent's fee) split
+  // over its products by cost, the same rule as the loan's own sales.
+  const history: HistorySale[] = historyLines.flatMap(({ row, lines }) => {
+    const net = Math.max(0, num(row.amount) - num(row.logistics_cost));
+    const orderCost = lines.reduce((t, l) => t + costOf(l.productId) * l.pieces, 0);
+    const orderPieces = lines.reduce((t, l) => t + l.pieces, 0);
+    return lines.map((l) => ({
+      agentId: String(row.agent_id), locationId: row.agent_location_id ? String(row.agent_location_id) : null,
+      productId: l.productId, day: String(row.delivered_date).slice(0, 10), pieces: l.pieces,
+      net: net * (orderCost > 0 ? (costOf(l.productId) * l.pieces) / orderCost : l.pieces / orderPieces)
+    }));
+  });
+  const moves: HistoryMove[] = historyWaybills.flatMap((w) => {
+    const shares = feeShares(w);
+    return waybillItems(w).map((i) => ({
+      fromAgentId: w.from_agent_id ? String(w.from_agent_id) : null, fromLocationId: w.from_agent_location_id ? String(w.from_agent_location_id) : null,
+      toAgentId: String(w.to_agent_id), toLocationId: w.to_agent_location_id ? String(w.to_agent_location_id) : null,
+      productId: i.productId, pieces: i.quantity, fee: shares.get(i.productId) ?? 0,
+      sentOn: String(w.dispatched_date ?? String(w.created_at).slice(0, 10)).slice(0, 10),
+      receivedOn: w.status === "Received" && w.received_date ? String(w.received_date).slice(0, 10) : null
+    }));
+  });
+  // Usual days on the road from your store to a hub.
+  const storeTrips = historyWaybills.filter((w) => !w.from_agent_id && w.status === "Received" && w.received_date && w.dispatched_date)
+    .map((w) => Math.max(0, daysBetween(String(w.dispatched_date).slice(0, 10), String(w.received_date).slice(0, 10))));
+  const leadDays = storeTrips.length ? Math.max(1, median(storeTrips)) : DEFAULT_LEAD_DAYS;
 
   const loans = loanRows.map((row) => {
     const id = String(row.id);
@@ -203,6 +250,12 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     };
     const mine = matched.filter((l) => l.loanId === id);
     const summary = summarizeLoan({ terms, lots: mine, daily: dailySales(takes, id), today });
+    const prediction = row.status === "closed" || !mine.some((l) => l.left > 0) ? null : predictLoan({
+      lots: mine, sales: history, moves, today, leadDays,
+      amount: terms.amount, costOfSold: summary.costOfSold, profitSoFar: summary.profitSoFar, pot: summary.pot, withAgent: summary.withAgent,
+      targetTurnovers: terms.targetTurnovers,
+      installments: summary.installments.filter((i) => i.left > 0).map((i) => ({ position: i.position, dueOn: i.dueOn, left: i.left }))
+    });
     const loan: LoanRow = {
       id, lender: String(row.lender ?? ""), amount: terms.amount, receivedOn: terms.receivedOn, interestMode: terms.interestMode,
       interestValue: terms.interestValue, interestTotal: num(row.interest_total), targetTurnovers: terms.targetTurnovers,
@@ -227,7 +280,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       return { round: p.round, productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
     }).sort((a, b) => a.round - b.round || b.total - a.total);
     return {
-      loan, summary, products,
+      loan, summary, prediction, products,
       hubs: hubRows(mine),
       waybills: ticks.map((t) => {
         const w = waybillById.get(String(t.waybill_id));
