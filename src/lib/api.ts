@@ -6785,7 +6785,7 @@ export type LoanSummary = {
   interest: number; toPay: number; repaid: number; owedLeft: number; paidPct: number;
   installments: LoanInstallment[]; next: (LoanInstallment & { daysToNext: number }) | null;
   rounds: LoanRound[]; roundsDone: number; turnovers: number; targetTurnovers: number;
-  pieces: number; sold: number; piecesLeft: number; piecesOnTheWay: number; stockCost: number; fees: number; spent: number;
+  pieces: number; sold: number; piecesLeft: number; piecesOnTheWay: number; piecesReturned: number; forwardFees: number; stockCost: number; fees: number; spent: number;
   earned: number; paidIn: number; withAgent: number; costOfSold: number; costLeft: number;
   pot: number; unusedLoan: number; loanLeft: number; ownMoneyAdded: number; firstRoundCost: number; firstRoundFees: number;
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
@@ -6798,6 +6798,9 @@ export type LoanHub = {
   key: string; agentId: string; locationId: string | null; hubLabel: string; state: string; pieces: number; sold: number; left: number; onTheWay: number;
   earned: number; paidIn: number; withAgent: number; stockCost: number; soldPct: number; lastSale: string | null; waybills: number;
   products: Array<{ productId: string; productName: string; pieces: number; sold: number }>;
+  forwarded: number; returned: number; landedPerPiece: number | null; netPerPiece: number | null; profit: number;
+  avgSellDays: number | null; relayDays: number | null; relay: boolean;
+  routes: Array<{ via: string; pieces: number }>; sentTo: Array<{ to: string; pieces: number }>;
 };
 export type LoanWaybill = {
   waybillId: string; round: number; found: boolean; status: string; dispatchedOn: string | null; receivedOn: string | null; hubLabel: string; state: string;

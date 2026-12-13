@@ -169,6 +169,10 @@ router.post("/:id/waybills", async (req, res) => {
     const snaps = await unitCostSnapshot(req.user!.orgId, ids);
     const bad = ids.filter((id) => { const s = snaps.find((x) => x.id === id); return !s || s.branchId !== branchId || !s.toAgent || s.status === "Cancelled"; });
     if (bad.length) return res.status(400).json({ error: `${bad.join(", ")} can't be ticked: only waybills to an agent in this branch that are not cancelled.` });
+    // Stock moved hub to hub is not new stock: loan stock follows those waybills by
+    // itself, so ticking one would count the same pieces twice (13 Dec 2026).
+    const relayed = ids.filter((id) => snaps.find((x) => x.id === id)?.fromAgent);
+    if (relayed.length) return res.status(400).json({ error: `${relayed.join(", ")} ${relayed.length === 1 ? "was" : "were"} sent from another agent's hub. Tick only the waybill that brought the loan stock from your store: the page follows it to the next hub by itself.` });
     const { data: taken, error: takenError } = await supabase.from("loan_waybills").select("waybill_id, loan_id").eq("org_id", req.user!.orgId).in("waybill_id", ids);
     if (takenError) throw takenError;
     if ((taken ?? []).length) {

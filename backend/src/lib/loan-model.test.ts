@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailySales, forecastTurnovers, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+import { dailySales, forecastTurnovers, type LoanTransfer, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
 
 const lot = (over: Partial<LoanLot>): LoanLot => ({
   loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
@@ -210,4 +210,72 @@ test("turnover forecast: on track, already reached, no sales", () => {
   assert.equal(forecastTurnovers({ ...base, costPerDay: 50_000 }).reachable, 2);
   assert.equal(forecastTurnovers({ ...base, costOfSold: 2_100_000, costPerDay: 0 }).status, "reached");
   assert.equal(forecastTurnovers({ ...base, costPerDay: 0 }).status, "no_sales");
+});
+
+const move = (over: Partial<LoanTransfer>): LoanTransfer => ({
+  waybillId: "WB-T1", fromAgentId: "A", fromLocationId: "H1", toAgentId: "K", toLocationId: "H9", toLabel: "Kano hub", toState: "Kano",
+  dispatchedOn: "2026-12-03", receivedOn: "2026-12-05", createdAt: "2026-12-03T08:00:00Z", lines: [{ productId: "P", pieces: 4 }], fee: 400, ...over
+});
+
+test("transfers: loan stock forwarded from Abuja sells in Kano, counted once, with both fees", () => {
+  // Abuja gets 10 loan pieces (fee 1,000), sells 2, forwards 4 to Kano (fee 400); Kano sells 3 after they arrive.
+  const { lots: out, takes } = matchLots(
+    [lot({ pieces: 10, fee: 1000, dispatchedOn: "2026-11-30", receivedOn: "2026-12-01" })],
+    [
+      order({ orderId: "abj", deliveredOn: "2026-12-02", lines: [{ productId: "P", pieces: 2 }] }),
+      order({ orderId: "kano-early", agentId: "K", locationId: "H9", deliveredOn: "2026-12-04", lines: [{ productId: "P", pieces: 1 }] }),
+      order({ orderId: "kano", agentId: "K", locationId: "H9", deliveredOn: "2026-12-06", lines: [{ productId: "P", pieces: 3 }] })
+    ], cost, [move({})]);
+  const abuja = out.find((l) => l.agentId === "A")!;
+  const kano = out.find((l) => l.agentId === "K")!;
+  assert.equal(abuja.sold, 2);
+  assert.equal(abuja.forwarded, 4);
+  assert.equal(abuja.left, 4);
+  assert.equal(abuja.fee, 600); // 4 × 100 moved on with the pieces
+  assert.equal(kano.pieces, 4);
+  assert.equal(kano.sold, 3); // the sale before arrival does not count
+  assert.equal(kano.fee, 800); // 400 carried from Lagos→Abuja + 400 Abuja→Kano
+  assert.equal(kano.ownFee, 400);
+  assert.equal(kano.sellDaysSum, 3 * 6); // 30 Nov → 6 Dec
+  assert.ok(!takes.some((t) => t.orderId === "kano-early"));
+
+  const s = summarizeLoan({ terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" });
+  assert.equal(s.pieces, 10); // never counted twice
+  assert.equal(s.sold, 5);
+  assert.equal(s.piecesLeft, 5);
+  assert.equal(s.stockCost, 10_000);
+  assert.equal(s.fees, 1_400);
+  assert.equal(s.forwardFees, 400);
+  assert.equal(s.firstRoundFees, 1_000); // only the ticked waybill uses loan money
+
+  const rows = hubRows(out);
+  const abujaRow = rows.find((r) => r.agentId === "A")!;
+  const kanoRow = rows.find((r) => r.agentId === "K")!;
+  assert.equal(abujaRow.relay, true);
+  assert.deepEqual(abujaRow.sentTo, [{ to: "Kano hub (Kano)", pieces: 4 }]);
+  assert.equal(abujaRow.relayDays, 2); // arrived 1 Dec, sent on 3 Dec
+  assert.equal(abujaRow.landedPerPiece, 1_100); // 1,000 + 100 fee
+  assert.equal(kanoRow.landedPerPiece, 1_200); // 1,000 + 100 + 100
+  assert.deepEqual(kanoRow.routes, [{ via: "Ikeja hub", pieces: 4 }]);
+  assert.equal(kanoRow.avgSellDays, 6);
+  assert.equal(kanoRow.profit, 5_000 - 3 * 1_200); // one order of 3 pieces, ₦5,000 after the fee
+});
+
+test("transfers: back to the store leaves the loan's stock; stock still on the road can't sell", () => {
+  const { lots: out } = matchLots(
+    [lot({ pieces: 5, receivedOn: "2026-12-01" })],
+    [order({ agentId: "K", locationId: "H9", deliveredOn: "2026-12-08" })],
+    cost,
+    [move({ waybillId: "WB-R", toAgentId: null, toLocationId: null, lines: [{ productId: "P", pieces: 1 }] }),
+     move({ waybillId: "WB-T2", receivedOn: null, lines: [{ productId: "P", pieces: 2 }] })]);
+  const abuja = out.find((l) => l.agentId === "A")!;
+  assert.equal(abuja.returned, 1);
+  assert.equal(abuja.forwarded, 2);
+  assert.equal(abuja.left, 2);
+  const onRoad = out.find((l) => l.waybillId === "WB-T2")!;
+  assert.equal(onRoad.sold, 0);
+  const s = summarizeLoan({ terms: terms(), lots: out, daily: new Map(), today: "2026-12-12" });
+  assert.equal(s.piecesReturned, 1);
+  assert.equal(s.piecesLeft, 4);
+  assert.equal(s.piecesOnTheWay, 2);
 });

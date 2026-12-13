@@ -10,7 +10,7 @@ import { loadUnitCosts } from "./stock-buy-data.js";
 import { tidyState, waybillItems } from "./stock-intel-data.js";
 import {
   addDays, dailySales, hubRows, loanCostFor, matchLots, summarizeLoan,
-  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms
+  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
 } from "./loan-model.js";
 
 export const isMissingTable = (error: { code?: string; message?: string } | null | undefined) =>
@@ -112,11 +112,54 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     }
   }
 
-  // Deliveries from the hubs that hold loan stock, since the first lot arrived.
+  // Loan stock follows hub-to-hub waybills (Bright, 13 Dec 2026: Abuja sends most
+  // stock on to the northern states). Read every waybill out of an agent hub
+  // since the first loan stock arrived, keep those out of hubs loan stock can
+  // reach (followed hub by hub), then read deliveries from all those hubs.
   const firstArrival = lots.reduce<string | null>((min, l) => (l.receivedOn && (!min || l.receivedOn < min) ? l.receivedOn : min), null);
-  const lotAgents = [...new Set(lots.filter((l) => l.receivedOn).map((l) => l.agentId))];
-  const orderRows = firstArrival && lotAgents.length
-    ? await inChunks<any>(lotAgents, (part) => supabase.from("orders")
+  const tickedIds = new Set(tickRows.map((t) => String(t.waybill_id)));
+  const transferRows = firstArrival
+    ? await supabase.from("waybill_records")
+      .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, from_agent_id, from_agent_location_id, to_agent_id, to_agent_location_id, to_location")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).not("from_agent_id", "is", null).neq("status", "Cancelled")
+      .gte("created_at", `${addDays(firstArrival, -7)}T00:00:00Z`).limit(REPORT_ROW_CEILING)
+      .then((r) => { if (r.error) throw new Error(`Could not load hub-to-hub waybills: ${r.error.message}`); return ((r.data ?? []) as any[]).filter((w) => !tickedIds.has(String(w.id))); })
+    : [];
+  const reach = new Set(lots.map((l) => l.agentId));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const w of transferRows) {
+      if (reach.has(String(w.from_agent_id)) && w.to_agent_id && !reach.has(String(w.to_agent_id))) { reach.add(String(w.to_agent_id)); grew = true; }
+    }
+  }
+  const relevant = transferRows.filter((w) => reach.has(String(w.from_agent_id)));
+  const moreLabels = await hubLabels(
+    [...new Set(relevant.map((w) => String(w.to_agent_id ?? "")).filter((id) => id && !labels.agent.has(id)))],
+    [...new Set(relevant.map((w) => String(w.to_agent_location_id ?? "")).filter((id) => id && !labels.location.has(id)))]
+  );
+  for (const [k, v] of moreLabels.agent) labels.agent.set(k, v);
+  for (const [k, v] of moreLabels.location) labels.location.set(k, v);
+  const transfers: LoanTransfer[] = relevant.map((w) => {
+    const toAgent = w.to_agent_id ? labels.agent.get(String(w.to_agent_id)) : undefined;
+    const toLoc = w.to_agent_location_id ? labels.location.get(String(w.to_agent_location_id)) : undefined;
+    const items = waybillItems(w);
+    for (const i of items) productIds.add(i.productId);
+    return {
+      waybillId: String(w.id), fromAgentId: String(w.from_agent_id), fromLocationId: w.from_agent_location_id ? String(w.from_agent_location_id) : null,
+      toAgentId: w.to_agent_id ? String(w.to_agent_id) : null, toLocationId: w.to_agent_location_id ? String(w.to_agent_location_id) : null,
+      toLabel: w.to_agent_id ? `${toAgent?.name ?? "Agent"}${toLoc?.name ? ` · ${toLoc.name}` : ""}` : "Your store",
+      toState: toLoc?.state || toAgent?.state || tidyState(w.to_location),
+      dispatchedOn: String(w.dispatched_date ?? String(w.created_at).slice(0, 10)).slice(0, 10),
+      receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)).slice(0, 10) : null,
+      createdAt: String(w.created_at ?? ""),
+      lines: items.map((i) => ({ productId: i.productId, pieces: i.quantity })),
+      fee: num(w.waybill_fee)
+    };
+  });
+
+  const sellingAgents = [...reach];
+  const orderRows = firstArrival && sellingAgents.length
+    ? await inChunks<any>(sellingAgents, (part) => supabase.from("orders")
       .select("id, agent_id, agent_location_id, delivered_date, created_at, amount, logistics_cost, amount_remitted, remittance_status, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
       .eq("org_id", args.orgId).eq("branch_id", args.branchId).eq("status", "Delivered").in("agent_id", part)
       .gte("delivered_date", firstArrival).lte("delivered_date", today).limit(REPORT_ROW_CEILING), "delivered orders")
@@ -142,7 +185,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     if (own !== null) lot.unitCost = own;
   }
 
-  const { lots: matched, takes } = matchLots(lots, deliveries, costOf);
+  const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfers);
 
   const loans = loanRows.map((row) => {
     const id = String(row.id);
@@ -245,10 +288,10 @@ export async function loadWaybillOptions(args: { orgId: string; branchId: string
 /** Cost of one piece now, per product on these waybills: frozen on the tick. */
 export async function unitCostSnapshot(orgId: string, waybillIds: string[]) {
   const rows = await inChunks<any>(waybillIds, (part) => supabase.from("waybill_records")
-    .select("id, product_id, product_name, quantity, items, status, to_agent_id, branch_id").eq("org_id", orgId).in("id", part), "waybills");
+    .select("id, product_id, product_name, quantity, items, status, to_agent_id, from_agent_id, branch_id").eq("org_id", orgId).in("id", part), "waybills");
   const costs = await loadUnitCosts([...new Set(rows.flatMap((w) => waybillItems(w).map((i) => i.productId)))]);
   return rows.map((w) => ({
-    id: String(w.id), status: String(w.status), toAgent: Boolean(w.to_agent_id), branchId: String(w.branch_id ?? ""),
+    id: String(w.id), status: String(w.status), toAgent: Boolean(w.to_agent_id), fromAgent: Boolean(w.from_agent_id), branchId: String(w.branch_id ?? ""),
     unitCosts: Object.fromEntries(waybillItems(w).map((i) => [i.productId, costs.get(i.productId) ?? 0]))
   }));
 }

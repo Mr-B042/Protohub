@@ -328,6 +328,8 @@ function OverviewTab({ entry, today, onCosts, onTick }: { entry: LoanEntry; toda
       <Panel title="What this means">
         <ul className="m-0 space-y-2 p-0">
           {entry.waybills.length === 0 && <Say tone="info">Tick the waybills this loan filled. Until then nothing can be followed.</Say>}
+          {entry.hubs.some((h) => h.relay) && <Say tone="info">Some loan stock was sent on from a relay hub ({entry.hubs.filter((h) => h.relay).map((h) => h.hubLabel).join(", ")}). It is followed to where it sold; onward waybill fees so far: {money(s.forwardFees)}.</Say>}
+          {s.piecesReturned > 0 && <Say tone="warn">{pcs(s.piecesReturned)} loan pieces went back to your store. They no longer count as loan stock to sell.</Say>}
           {s.piecesOnTheWay > 0 && <Say tone="info">{pcs(s.piecesOnTheWay)} loan pieces are still on the way to agents. They count once the waybill is marked received.</Say>}
           {s.withAgent > 0 && <Say tone="warn">Agents still hold {money(s.withAgent)} from loan stock they delivered. Chase it: it is part of the next payment.</Say>}
           {s.keepPercent !== null && s.keepPercent <= 100 && s.next && <Say tone={s.keepPercent > 60 ? "warn" : "good"}>From every {money(10000)} the loan stock brings in, put {money(Math.round(s.keepPercent * 100))} aside for {entry.loan.lender}. That meets payment {s.next.position} on {shortDay(s.next.dueOn)}.</Say>}
@@ -412,45 +414,11 @@ function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged:
   };
   return (
     <div className="space-y-4">
-      <Panel title="Agents holding loan stock" sub="Loan stock counts as sold first once a ticked waybill is received at the hub">
-        {entry.hubs.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">No agents yet: tick the waybills this loan filled.</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full !min-w-[900px]">
-              <thead><tr>
-                <th className={th}>Agent hub</th><th className={th}>State</th><th className={`${th} text-right`}>Sent</th><th className={th}>Sold</th>
-                <th className={`${th} text-right`}>Left</th><th className={`${th} text-right`}>Money from sales</th><th className={`${th} text-right`}>Paid in</th>
-                <th className={`${th} text-right`}>With agent</th><th className={th}>Last sale</th>
-              </tr></thead>
-              <tbody>
-                {entry.hubs.map((h) => (
-                  <Fragment key={h.key}>
-                    <tr className="cursor-pointer hover:bg-violet-50/40" onClick={() => setOpen(open === h.key ? null : h.key)}>
-                      <td className={td}><span className="flex items-center gap-2">{open === h.key ? <ChevronDown className="h-4 w-4 text-violet-600" /> : <ChevronRight className="h-4 w-4 text-gray-400" />}<IconHub className="h-4 w-4 text-violet-500" /><b>{h.hubLabel}</b></span></td>
-                      <td className={td}>{h.state || "—"}</td>
-                      <td className={`${td} text-right`}>{pcs(h.pieces)}{h.onTheWay > 0 && <span className="block text-[11px] text-blue-600">{pcs(h.onTheWay)} on the way</span>}</td>
-                      <td className={td}><span className="flex min-w-[9rem] items-center gap-2"><Bar pct={h.soldPct} color="#7c3aed" className="flex-1" /><b className="text-[12px]">{pcs(h.sold)}</b></span></td>
-                      <td className={`${td} text-right`}>{pcs(h.left)}</td>
-                      <td className={`${td} text-right font-bold`}>{money(h.earned)}</td>
-                      <td className={`${td} text-right text-emerald-700`}>{money(h.paidIn)}</td>
-                      <td className={`${td} text-right ${h.withAgent > 0 ? "font-bold text-amber-700" : "text-gray-400"}`}>{money(h.withAgent)}</td>
-                      <td className={td}>{shortDay(h.lastSale)}</td>
-                    </tr>
-                    {open === h.key && h.products.map((p) => (
-                      <tr key={`${h.key}-${p.productId}`} className="bg-gray-50/70 dark:bg-slate-800/40">
-                        <td className={`${td} pl-12 text-gray-600`} colSpan={2}>{p.productName}</td>
-                        <td className={`${td} text-right`}>{pcs(p.pieces)}</td>
-                        <td className={td}><span className="flex min-w-[9rem] items-center gap-2"><Bar pct={p.pieces ? (p.sold / p.pieces) * 100 : 0} color="#a78bfa" className="flex-1" /><span className="text-[12px]">{pcs(p.sold)}</span></span></td>
-                        <td className={`${td} text-right`}>{pcs(p.pieces - p.sold)}</td>
-                        <td className={td} colSpan={4} />
-                      </tr>
-                    ))}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+      {entry.hubs.length === 0 && (
+        <Panel title="Agents holding loan stock"><p className="m-0 py-6 text-center text-[12.5px] text-gray-500">No agents yet: tick the waybills this loan filled.</p></Panel>
+      )}
+      {entry.hubs.filter((h) => h.relay).map((h) => <RelayCard key={h.key} hub={h} />)}
+      {entry.hubs.length > 0 && <SoldWhere entry={entry} open={open} setOpen={setOpen} />}
 
       <Panel title="Ticked waybills" sub="Change a round or untick one ticked by mistake" action={<button type="button" className={btnGhost} onClick={onCosts}><IconStock className="h-4 w-4" />Product costs</button>}>
         {entry.waybills.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">None yet.</p> : (
@@ -479,6 +447,112 @@ function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged:
         )}
       </Panel>
     </div>
+  );
+}
+
+/** A hub that sent loan stock on (e.g. Abuja → northern states). */
+function RelayCard({ hub: h }: { hub: LoanEntry["hubs"][number] }) {
+  const maxTo = Math.max(1, ...h.sentTo.map((t) => t.pieces));
+  return (
+    <section className={`${card} overflow-hidden`}>
+      <div className="flex flex-wrap items-start gap-3 border-b border-gray-100 bg-gradient-to-r from-blue-50/70 to-white p-4 dark:border-slate-800 dark:from-blue-500/10 dark:to-slate-900">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md"><IconTruck className="h-6 w-6" /></span>
+        <div className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <b className="text-[15.5px] text-gray-900 dark:text-slate-50">{h.hubLabel}</b>
+            <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-black text-white">Relay hub</span>
+            {h.state && <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{h.state}</span>}
+          </span>
+          <p className="m-0 mt-0.5 text-[12.5px] text-gray-600 dark:text-slate-400">Got {pcs(h.pieces)} loan pieces, sold {pcs(h.sold)} itself, sent {pcs(h.forwarded)} on to {h.sentTo.length} hub{h.sentTo.length === 1 ? "" : "s"}{h.returned > 0 ? `, ${pcs(h.returned)} back to the store` : ""}. {pcs(h.left)} still there.</p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <RelayFig label="Held before sending on" value={h.relayDays === null ? "—" : `${h.relayDays} days`} warn={(h.relayDays ?? 0) > 7} />
+          <RelayFig label="Its own days to sell" value={h.avgSellDays === null ? "—" : `${h.avgSellDays} days`} />
+          <RelayFig label="Landed cost / piece" value={h.landedPerPiece === null ? "—" : money(h.landedPerPiece)} />
+        </div>
+      </div>
+      {h.sentTo.length > 0 && (
+        <div className="grid gap-x-6 gap-y-1.5 p-4 md:grid-cols-2">
+          {h.sentTo.map((t) => (
+            <div key={t.to} className="grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-2 text-[12.5px]">
+              <span className="truncate font-semibold text-gray-700 dark:text-slate-300">→ {t.to}</span>
+              <Bar pct={(t.pieces / maxTo) * 100} color="#2563eb" />
+              <b className="text-gray-900 dark:text-slate-50">{pcs(t.pieces)} pcs</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {(h.relayDays ?? 0) > 7 && <p className="m-0 border-t border-amber-100 bg-amber-50 px-4 py-2 text-[12px] font-semibold text-amber-800">Loan stock waits {h.relayDays} days here before moving on. Sending it on sooner turns the loan faster.</p>}
+    </section>
+  );
+}
+
+function RelayFig({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <span className="min-w-[6.5rem] rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-gray-100 dark:bg-slate-900 dark:ring-slate-800">
+      <span className="block text-[10.5px] font-bold text-gray-500">{label}</span>
+      <b className={`text-[14px] ${warn ? "text-amber-700" : "text-gray-900 dark:text-slate-50"}`}>{value}</b>
+    </span>
+  );
+}
+
+/** Every hub loan stock reached, with route, speed, landed cost and profit. */
+function SoldWhere({ entry, open, setOpen }: { entry: LoanEntry; open: string | null; setOpen: (k: string | null) => void }) {
+  const selling = entry.hubs.filter((h) => h.sold > 0 && h.avgSellDays !== null);
+  const fastest = selling.length > 1 ? selling.reduce((m, h) => (h.avgSellDays! < m.avgSellDays! ? h : m)).key : null;
+  const slowest = selling.length > 1 ? selling.reduce((m, h) => (h.avgSellDays! > m.avgSellDays! ? h : m)).key : null;
+  const anyRelay = entry.hubs.some((h) => h.relay);
+  return (
+    <Panel title="Where loan stock sold" sub={anyRelay ? "Includes stock a relay hub sent on: it is followed to where it sold, carrying its share of every waybill fee on the way" : "Loan stock counts as sold first once a ticked waybill is received at the hub"}>
+      <div className="overflow-x-auto">
+        <table className="w-full !min-w-[1080px]">
+          <thead><tr>
+            <th className={th}>Agent hub</th><th className={th}>State</th><th className={`${th} text-right`}>Got</th><th className={th}>Sold</th>
+            <th className={`${th} text-right`}>Sent on / back</th><th className={`${th} text-right`}>Left</th>
+            <th className={`${th} text-right`} title="From the day it left your store to the day it was delivered">Days to sell</th>
+            <th className={`${th} text-right`} title="Product cost + its share of every waybill fee on the way">Landed / pc</th>
+            <th className={`${th} text-right`}>Money from sales</th><th className={`${th} text-right`}>Profit</th><th className={`${th} text-right`}>With agent</th>
+          </tr></thead>
+          <tbody>
+            {entry.hubs.map((h) => (
+              <Fragment key={h.key}>
+                <tr className="cursor-pointer hover:bg-violet-50/40" onClick={() => setOpen(open === h.key ? null : h.key)}>
+                  <td className={td}>
+                    <span className="flex items-center gap-2">{open === h.key ? <ChevronDown className="h-4 w-4 text-violet-600" /> : <ChevronRight className="h-4 w-4 text-gray-400" />}<IconHub className="h-4 w-4 text-violet-500" />
+                      <span className="min-w-0"><b>{h.hubLabel}</b>
+                        {h.relay && <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-blue-700">relay</span>}
+                        {h.key === fastest && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-700">fastest</span>}
+                        {h.key === slowest && <span className="ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black uppercase text-rose-700">slowest</span>}
+                        {h.routes.length > 0 && <span className="block text-[11px] font-semibold text-blue-600">via {h.routes.map((r) => r.via).join(" / ")}</span>}
+                      </span>
+                    </span>
+                  </td>
+                  <td className={td}>{h.state || "—"}</td>
+                  <td className={`${td} text-right`}>{pcs(h.pieces)}{h.onTheWay > 0 && <span className="block text-[11px] text-blue-600">{pcs(h.onTheWay)} on the way</span>}</td>
+                  <td className={td}><span className="flex min-w-[8rem] items-center gap-2"><Bar pct={h.soldPct} color="#7c3aed" className="flex-1" /><b className="text-[12px]">{pcs(h.sold)}</b></span></td>
+                  <td className={`${td} text-right text-gray-600`}>{h.forwarded || h.returned ? `${pcs(h.forwarded)}${h.returned ? ` / ${pcs(h.returned)}` : ""}` : "—"}</td>
+                  <td className={`${td} text-right`}>{pcs(h.left)}</td>
+                  <td className={`${td} text-right font-bold`}>{h.avgSellDays === null ? "—" : `${h.avgSellDays}`}</td>
+                  <td className={`${td} text-right`}>{h.landedPerPiece === null ? "—" : money(h.landedPerPiece)}</td>
+                  <td className={`${td} text-right font-bold`}>{money(h.earned)}</td>
+                  <td className={`${td} text-right font-bold ${h.profit >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{signedMoney(h.profit)}{h.sold > 0 && <span className="block text-[11px] font-semibold text-gray-500">{signedMoney(Math.round(h.profit / h.sold))} / pc</span>}</td>
+                  <td className={`${td} text-right ${h.withAgent > 0 ? "font-bold text-amber-700" : "text-gray-400"}`}>{money(h.withAgent)}</td>
+                </tr>
+                {open === h.key && h.products.map((p) => (
+                  <tr key={`${h.key}-${p.productId}`} className="bg-gray-50/70 dark:bg-slate-800/40">
+                    <td className={`${td} pl-12 text-gray-600`} colSpan={2}>{p.productName}</td>
+                    <td className={`${td} text-right`}>{pcs(p.pieces)}</td>
+                    <td className={td}><span className="flex min-w-[8rem] items-center gap-2"><Bar pct={p.pieces ? (p.sold / p.pieces) * 100 : 0} color="#a78bfa" className="flex-1" /><span className="text-[12px]">{pcs(p.sold)}</span></span></td>
+                    <td className={td} colSpan={7} />
+                  </tr>
+                ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="m-0 mt-2 text-[11.5px] text-gray-500">Days to sell = from the day the stock left your store to the day it was delivered. Sent on / back = pieces this hub sent to another hub / back to your store. Profit = money from sales after the agent's fee − landed cost of the pieces sold.</p>
+    </Panel>
   );
 }
 
@@ -599,7 +673,7 @@ function ProfitTab({ entry }: { entry: LoanEntry }) {
   const steps = [
     { label: "Money from loan stock sold", value: s.earned, tone: "#0891b2", note: `${pcs(s.sold)} pcs, after agents' delivery fees` },
     { label: "Cost of the stock sold", value: -s.costOfSold, tone: "#64748b", note: "cost per piece when the waybill was ticked" },
-    { label: "Waybill fees", value: -s.fees, tone: "#64748b", note: "every ticked waybill, all rounds" },
+    { label: "Waybill fees", value: -s.fees, tone: "#64748b", note: s.forwardFees > 0 ? `ticked waybills + ${money(s.forwardFees)} hub-to-hub` : "every ticked waybill, all rounds" },
     { label: "Interest", value: -s.interest, tone: "#e11d48", note: "counted in full from day one" }
   ];
   const max = Math.max(1, s.earned, s.costOfSold + s.fees + s.interest);
