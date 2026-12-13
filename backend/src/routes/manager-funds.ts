@@ -782,12 +782,12 @@ const namesWaybills = (kind: string, category: string | null | undefined, occurr
 async function checkWaybillIds(orgId: string, branchId: string, ids: string[] | undefined) {
   const clean = Array.from(new Set((ids ?? []).map((id) => id.trim()).filter(Boolean)));
   if (clean.length === 0) throw httpError(400, "Pick the waybill(s) this payment was for.");
-  const { data, error } = await supabase.from("waybill_records").select("id, branch_id, to_location, dispatched_date, created_at, status")
+  const { data, error } = await supabase.from("waybill_records").select("id, branch_id, to_location, dispatched_date, received_date, created_at, status")
     .eq("org_id", orgId).in("id", clean);
   if (error) throw error;
   const found = new Map(((data ?? []) as any[]).map((w) => [String(w.id), w]));
   const bad = clean.filter((id) => { const w = found.get(id); return !w || String(w.branch_id ?? "") !== branchId || w.status === "Cancelled" || !usesWaybillCosts(w); });
-  if (bad.length) throw httpError(400, `${bad.join(", ")} can't be picked: only this branch's stock waybills sent from ${WAYBILL_COSTS_FROM}, not cancelled.`);
+  if (bad.length) throw httpError(400, `${bad.join(", ")} can't be picked: only this branch's stock waybills sent from ${WAYBILL_COSTS_FROM} or still on the road then, not cancelled.`);
   return clean;
 }
 

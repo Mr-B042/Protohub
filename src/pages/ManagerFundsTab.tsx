@@ -380,7 +380,7 @@ function WaybillPicker({ selected, amount, sym, nf, onChange }: { selected: stri
       {err && <p className="m-0 text-[12px] font-semibold text-rose-700">{err}</p>}
       {!rows && !err && <p className="m-0 py-3 text-center text-[12px] text-gray-500">Loading waybills…</p>}
       <div className="max-h-56 space-y-1.5 overflow-y-auto">
-        {rows && shown.length === 0 && <p className="m-0 py-3 text-center text-[12px] text-gray-500">No waybill sent from {WAYBILL_COSTS_FROM} matches.</p>}
+        {rows && shown.length === 0 && <p className="m-0 py-3 text-center text-[12px] text-gray-500">No waybill matches (waybills sent from {WAYBILL_COSTS_FROM}, or still on the road then).</p>}
         {shown.map((w) => (
           <label key={w.id} className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[12.5px] ${selected.includes(w.id) ? "border-blue-400 bg-white" : "border-gray-200 bg-white/70"}`}>
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={selected.includes(w.id)} onChange={() => toggle(w.id)} />

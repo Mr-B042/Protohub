@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costDay, costProblem, isStockWaybill, shareWaybillCost, usesWaybillCosts, waybillFlags } from "./waybill-cost-rules.js";
+import { costDay, costProblem, isCarryOverWaybill, isStockWaybill, needsDeliveryFee, shareWaybillCost, usesWaybillCosts, waybillFlags } from "./waybill-cost-rules.js";
 
 const main = (id: string) => id === "rack" || id === "shelf";
 const share = (lines: Array<[string, number]>, total: number) => Object.fromEntries(shareWaybillCost(lines.map(([productId, quantity]) => ({ productId, quantity })), total, main));
@@ -56,4 +56,22 @@ test("who paid: required on receive, agent needs which agent; cost belongs to th
   assert.match(costProblem([{ kind: "delivery", amount: 0, note: "our own rider" }], { requireDelivery: true, requirePayer: true }) ?? "", /can't be ₦0/);
   assert.equal(costDay({ received_date: "2026-12-20", dispatched_date: "2026-12-18" }), "2026-12-20");
   assert.equal(costDay({ dispatched_date: "2026-12-18" }), "2026-12-18");
+});
+
+test("waybills still on the road on 13 Dec use per-waybill costs, without a delivery fee", () => {
+  const onRoad = { dispatched_date: "2026-12-11", to_location: "Enugu", status: "In Transit", received_date: null };
+  assert.equal(usesWaybillCosts(onRoad), true);
+  assert.equal(isCarryOverWaybill(onRoad), true);
+  assert.equal(needsDeliveryFee(onRoad), false);
+  const landedLater = { ...onRoad, status: "Received", received_date: "2026-12-14" };
+  assert.equal(usesWaybillCosts(landedLater), true);
+  assert.equal(needsDeliveryFee(landedLater), false);
+  const landedBefore = { ...onRoad, status: "Received", received_date: "2026-12-12" };
+  assert.equal(usesWaybillCosts(landedBefore), false);
+  const fresh = { dispatched_date: "2026-12-13", to_location: "Enugu", status: "In Transit", received_date: null };
+  assert.equal(usesWaybillCosts(fresh), true);
+  assert.equal(needsDeliveryFee(fresh), true);
+  assert.equal(usesWaybillCosts({ ...onRoad, to_location: "Customer: Ada" }), false);
+  assert.equal(usesWaybillCosts({ ...onRoad, status: "Cancelled" }), false);
+  assert.deepEqual(waybillFlags({ hasDelivery: false, deliveryZero: false, total: 0, walletPaid: 0, carryOver: true }), []);
 });
