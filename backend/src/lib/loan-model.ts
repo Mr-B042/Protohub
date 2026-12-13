@@ -63,7 +63,8 @@ export type LoanDelivery = {
   locationId: string | null;
   deliveredOn: string;
   createdAt: string;
-  lines: Array<{ productId: string; pieces: number }>;
+  /** gift = a free gift: it leaves stock (its cost counts) but earns none of the order's money (Bright, 13 Dec 2026). */
+  lines: Array<{ productId: string; pieces: number; gift?: boolean }>;
   /** Order money after the agent's delivery fee (the gross when no fee is recorded yet). */
   net: number;
   remitted: number;
@@ -221,8 +222,10 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
       continue;
     }
     const d = ev.sale!;
-    const orderCost = d.lines.reduce((sum, l) => sum + Math.max(0, costOf(l.productId)) * l.pieces, 0);
-    const orderPieces = d.lines.reduce((sum, l) => sum + l.pieces, 0);
+    // The order's money goes to the products the customer paid for; free gifts get none.
+    const paid = d.lines.some((l) => !l.gift) ? d.lines.filter((l) => !l.gift) : d.lines;
+    const orderCost = paid.reduce((sum, l) => sum + Math.max(0, costOf(l.productId)) * l.pieces, 0);
+    const orderPieces = paid.reduce((sum, l) => sum + l.pieces, 0);
     if (orderPieces <= 0) continue;
     const owed = d.paid ? 0 : Math.max(0, d.net - d.remitted);
     const remitted = Math.min(d.remitted, d.net);
@@ -234,7 +237,7 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
         need -= take;
         lot.left -= take;
         lot.sold += take;
-        const share = orderCost > 0 ? (Math.max(0, costOf(line.productId)) * take) / orderCost : take / orderPieces;
+        const share = !paid.includes(line) ? 0 : orderCost > 0 ? (Math.max(0, costOf(line.productId)) * take) / orderCost : take / orderPieces;
         lot.earned += d.net * share;
         lot.paidIn += remitted * share;
         lot.withAgent += owed * share;

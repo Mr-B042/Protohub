@@ -279,3 +279,17 @@ test("transfers: back to the store leaves the loan's stock; stock still on the r
   assert.equal(s.piecesLeft, 4);
   assert.equal(s.piecesOnTheWay, 2);
 });
+
+test("a free gift from loan stock earns none of the order's money; the main product gets it all", () => {
+  const { lots } = matchLots(
+    [lot({}), lot({ waybillId: "WB-1", productId: "G", productName: "Hook", pieces: 20, unitCost: 250 })],
+    [order({ lines: [{ productId: "P", pieces: 1 }, { productId: "G", pieces: 4, gift: true }], net: 5000 })],
+    cost
+  );
+  const main = lots.find((l) => l.productId === "P")!;
+  const gift = lots.find((l) => l.productId === "G")!;
+  assert.equal(main.earned, 5000);
+  assert.equal(gift.earned, 0);
+  assert.equal(gift.sold, 4);
+  assert.equal(gift.costOfSold, 1000);
+});

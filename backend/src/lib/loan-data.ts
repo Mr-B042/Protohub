@@ -3,7 +3,7 @@
 // Every query names the branch itself. Records only: nothing here writes.
 
 import { supabase } from "./supabase.js";
-import { orderInventoryLinesFromRow } from "./order-inventory.js";
+import { orderInventoryLinesBySource } from "./order-inventory.js";
 import { lagosTodayKey } from "./salary-spread.js";
 import { REPORT_ROW_CEILING, fetchAllRowsOrThrow } from "./query-limits.js";
 import { loadUnitCosts } from "./stock-buy-data.js";
@@ -31,6 +31,11 @@ async function inChunks<T>(ids: string[], run: (part: string[]) => PromiseLike<{
   }
   return out;
 }
+
+/** What an order shipped, each line marked when it was a free gift (it earns none of the money). */
+const orderLines = (row: any) => orderInventoryLinesBySource(row)
+  .map((l) => ({ productId: String(l.productId), pieces: Math.max(0, num(l.quantity)), gift: l.sourceType === "free_gift" || Boolean(l.isFreeGift) }))
+  .filter((l) => l.pieces > 0);
 
 /** {"<product id>": cost} with only real, non-negative numbers. */
 export function cleanCosts(value: unknown): Record<string, number> {
@@ -172,7 +177,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       .gte("delivered_date", firstArrival).lte("delivered_date", today).limit(REPORT_ROW_CEILING), "delivered orders")
     : [];
   const deliveries: LoanDelivery[] = orderRows.map((row) => {
-    const lines = orderInventoryLinesFromRow(row).map((l) => ({ productId: String(l.productId), pieces: Math.max(0, num(l.quantity)) }));
+    const lines = orderLines(row);
     for (const l of lines) productIds.add(l.productId);
     const amount = num(row.amount);
     return {
@@ -198,7 +203,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       .gte("dispatched_date", historyFrom).order("id"))
   ]);
   const historyLines = historyOrders.map((row) => {
-    const lines = orderInventoryLinesFromRow(row).map((l) => ({ productId: String(l.productId), pieces: Math.max(0, num(l.quantity)) })).filter((l) => l.pieces > 0);
+    const lines = orderLines(row);
     for (const l of lines) productIds.add(l.productId);
     return { row, lines };
   });
@@ -217,12 +222,13 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   // over its products by cost, the same rule as the loan's own sales.
   const history: HistorySale[] = historyLines.flatMap(({ row, lines }) => {
     const net = Math.max(0, num(row.amount) - num(row.logistics_cost));
-    const orderCost = lines.reduce((t, l) => t + costOf(l.productId) * l.pieces, 0);
-    const orderPieces = lines.reduce((t, l) => t + l.pieces, 0);
+    const paid = lines.some((l) => !l.gift) ? lines.filter((l) => !l.gift) : lines;
+    const orderCost = paid.reduce((t, l) => t + costOf(l.productId) * l.pieces, 0);
+    const orderPieces = paid.reduce((t, l) => t + l.pieces, 0);
     return lines.map((l) => ({
       agentId: String(row.agent_id), locationId: row.agent_location_id ? String(row.agent_location_id) : null,
       productId: l.productId, day: String(row.delivered_date).slice(0, 10), pieces: l.pieces,
-      net: net * (orderCost > 0 ? (costOf(l.productId) * l.pieces) / orderCost : l.pieces / orderPieces)
+      net: !paid.includes(l) ? 0 : net * (orderCost > 0 ? (costOf(l.productId) * l.pieces) / orderCost : l.pieces / orderPieces)
     }));
   });
   const moves: HistoryMove[] = historyWaybills.flatMap((w) => {

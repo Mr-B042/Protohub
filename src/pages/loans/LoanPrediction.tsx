@@ -153,7 +153,7 @@ export function LoanPrediction({ entry }: { entry: LoanEntry }) {
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900">
         <div className="p-4 pb-2">
           <h4 className="m-0 text-[14.5px] font-black text-gray-900 dark:text-slate-50">Hub by hub</h4>
-          <p className="m-0 mt-0.5 text-[12px] text-gray-500">Loan stock sells first at each hub. Pieces per week: slow · <b>usual</b> · good.</p>
+          <p className="m-0 mt-0.5 text-[12px] text-gray-500">Loan stock sells first at each hub. Pieces per week: slow · <b>usual</b> · good. Free gifts bring no money: they go out with the main product and their cost comes off the profit.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-[12.5px]">
@@ -167,7 +167,7 @@ export function LoanPrediction({ entry }: { entry: LoanEntry }) {
                   <td className="px-3 py-2.5 text-right font-bold">{pcs(r.left)}{r.onTheWay > 0 && <span className="block text-[11px] font-semibold text-amber-600">{pcs(r.onTheWay)} on the way · from {shortDay(r.readyOn)}</span>}</td>
                   <td className="px-3 py-2.5 text-center tabular-nums text-gray-500">{r.perWeek.slow.toFixed(0)} · <b className="text-gray-900 dark:text-slate-50">{r.perWeek.usual.toFixed(0)}</b> · {r.perWeek.good.toFixed(0)}</td>
                   <td className="px-3 py-2.5 font-semibold">{r.sellOutOn[c] ? shortDay(r.sellOutOn[c]) : "—"}</td>
-                  <td className="px-3 py-2.5 text-right">{money(r.netEach)}<span className="block text-[11px] text-gray-400">cost {money(r.costEach)}</span></td>
+                  <td className="px-3 py-2.5 text-right">{r.netEach > 0 ? money(r.netEach) : <span className="inline-block rounded-full bg-pink-50 px-2 py-0.5 text-[11px] font-black text-pink-700 ring-1 ring-pink-200">Free gift</span>}<span className="block text-[11px] text-gray-400">cost {money(r.costEach)}</span></td>
                   <td className="px-3 py-2.5 text-right font-bold">{money(r.moneyIn[c])}</td>
                   <td className={`px-3 py-2.5 text-right font-bold ${r.profit[c] < 0 ? "text-rose-600" : "text-emerald-700"}`}>{signedMoney(r.profit[c])}</td>
                   <td className="px-4 py-2.5"><span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-black ring-1 ${SURE[r.confidence].chip}`}>{SURE[r.confidence].label}</span><span className="mt-0.5 block max-w-[16rem] text-[11px] leading-snug text-gray-500">{basisText(r)}</span></td>
@@ -183,7 +183,7 @@ export function LoanPrediction({ entry }: { entry: LoanEntry }) {
         <ul className="m-0 space-y-1.5 p-0">
           <Say tone="info">Speed: pieces of each product each hub really delivered per week. Slow, usual and good are its slower, middle and better weeks. Weeks before its first sale are left out (it likely had no stock).</Say>
           <Say tone="info">Hubs that send stock on (like Abuja to the north) also count their part of what those hubs sold, at the price there, a few days later.</Say>
-          <Say tone="info">Money: what the orders brought after the agent's delivery fee, shared over their products by cost. Profit takes off each piece's cost, the waybill fees and the full interest.</Say>
+          <Say tone="info">Money: what the orders brought after the agent's delivery fee, shared over the products the customer paid for, by cost. Free gifts get none. Profit takes off each piece's cost, the waybill fees and the full interest.</Say>
           <Say tone="warn">It is a guide, not a promise: a stock-out, a price change or a busy season moves it. It updates every time you open the page.</Say>
         </ul>
       </section>
