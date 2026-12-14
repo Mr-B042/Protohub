@@ -7,7 +7,7 @@ import { FOLLOW_UP_KPI_START_DATE, approveFollowUpMiss, getFollowUpBoard, getFol
 import { sendUnreachableFollowUpSms } from "../lib/sms.js";
 import { FOLLOW_UP_ROLES } from "../lib/follow-up-kpi.js";
 import { silentFilterFor } from "../lib/product-launch.js";
-import { followUpCheck } from "../lib/follow-up-check.js";
+import { followUpCheck, foulPlaySummary } from "../lib/follow-up-check.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -45,6 +45,28 @@ router.get("/grid", async (req, res) => {
     res.json(grid);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// ── GET /api/follow-up-kpi/foul-play?from=&to= ───────────
+// Leaders' summary (Bright, 15 Dec 2026): every rep's follow-up logs in a period run
+// through the same checks, ranked by who games the most. Owner / Admin / Manager only.
+router.get("/foul-play", async (req, res) => {
+  const role = req.user!.effectiveUserRole ?? req.user!.role;
+  if (!["Owner", "Admin", "Manager"].includes(role)) {
+    res.status(403).json({ error: "Only the Owner, Admins and Managers can see the foul-play summary." });
+    return;
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const from = String(req.query.from ?? ""), to = String(req.query.to ?? "");
+  if (!day.test(from) || !day.test(to) || from > to) {
+    res.status(400).json({ error: "Pick a start and end day (the start can't be after the end)." });
+    return;
+  }
+  try {
+    res.json(await foulPlaySummary(req.user!.orgId, from, to));
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || "Could not load the foul-play summary." });
   }
 });
 

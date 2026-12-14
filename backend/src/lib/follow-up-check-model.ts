@@ -30,10 +30,10 @@ export type CheckLog = {
 };
 
 /** A log shown under a flag (the burst / same-words evidence). */
-export type FlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string };
+export type FlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string; slot: "morning" | "later" | null; shownTime: string };
 export type Flag = { level: "red" | "amber"; code: "slot_late" | "other_day" | "burst" | "same_words" | "no_recording" | "late_hour" | "pair"; text: string; logs?: FlagLog[] };
 
-const asFlagLog = (l: CheckLog, self: boolean): FlagLog => ({ orderId: l.orderId, savedAt: l.savedAt, savedTime: lagosTime(l.savedAt), outcome: l.outcome, channels: l.channels, self });
+const asFlagLog = (l: CheckLog, self: boolean): FlagLog => ({ orderId: l.orderId, savedAt: l.savedAt, savedTime: lagosTime(l.savedAt), outcome: l.outcome, channels: l.channels, self, slot: claimedSlot(l), shownTime: lagosTime(l.at) });
 /** This log and the others, in save order. */
 const evidence = (log: CheckLog, others: CheckLog[]) => [asFlagLog(log, true), ...others.map((o) => asFlagLog(o, false))].sort((a, b) => a.savedAt.localeCompare(b.savedAt));
 
@@ -163,5 +163,92 @@ export function timeFrame(args: { assignedAt: string; logs: Array<Pick<CheckLog,
     missedDays: args.missedDays,
     /** Most working days in a row with no log (up to today). */
     longestGapDays: days.length ? longestGap : workingDaysBetween(assignedDay, args.today)
+  };
+}
+
+// ── Foul-play summary for every rep (Bright, 15 Dec 2026) ───────────────────
+// Same rules as the per-order check, run over all of a rep's logs in a period,
+// so leaders can see who games the follow-up most. Recordings are not used here
+// (the recorder is off for most reps); the order window still checks them.
+
+export type RepLog = CheckLog & { repId: string };
+export type FoulExample = { orderId: string; savedAt: string; savedTime: string; day: string; why: string; level: "red" | "amber" };
+
+export function repFoulPlay(logs: RepLog[]) {
+  const sorted = [...logs].sort((a, b) => a.savedAt.localeCompare(b.savedAt));
+  const n = sorted.length;
+  let morningLate = 0, otherDay = 0, burstRed = 0, burstAmber = 0, sameWords = 0, lateHour = 0, pairs = 0, evening = 0;
+  const flagged = new Set<string>();
+  const examples: FoulExample[] = [];
+  const add = (l: CheckLog, level: "red" | "amber", why: string) => { flagged.add(l.id); examples.push({ orderId: l.orderId, savedAt: l.savedAt, savedTime: lagosTime(l.savedAt), day: lagosDay(l.at), why, level }); };
+
+  // Words used per day → how many orders got them.
+  const wordsByDay = new Map<string, Map<string, Set<string>>>();
+  for (const l of sorted) {
+    const k = sameWordsKey(l.outcome);
+    if (k.length < 6) continue;
+    const d = lagosDay(l.savedAt);
+    const m = wordsByDay.get(d) ?? new Map<string, Set<string>>();
+    m.set(k, (m.get(k) ?? new Set()).add(l.orderId));
+    wordsByDay.set(d, m);
+  }
+
+  // Busiest 2-minute window of the period.
+  let worstBurst: { count: number; from: string; to: string; day: string } | null = null;
+  let lo = 0;
+  for (let i = 0; i < n; i++) {
+    const l = sorted[i];
+    const t = Date.parse(l.savedAt);
+    // other orders within ±2 min (two pointers over the sorted list)
+    while (lo < n && Date.parse(sorted[lo].savedAt) < t - BURST_SECONDS * 1000) lo++;
+    const others = new Set<string>();
+    for (let j = lo; j < n && Date.parse(sorted[j].savedAt) <= t + BURST_SECONDS * 1000; j++) if (sorted[j].orderId !== l.orderId) others.add(sorted[j].orderId);
+    const h = lagosHour(l.savedAt);
+    if (h >= 16) evening++;
+
+    const slot = claimedSlot(l);
+    const late = minutesBetween(l.at, l.savedAt) > 5;
+    if (slot && late && lagosDay(l.savedAt) !== lagosDay(l.at)) { otherDay++; add(l, "red", `Shows on ${lagosDay(l.at)}, saved ${lagosDay(l.savedAt)}`); }
+    else if (slot === "morning" && late && h >= 12) { morningLate++; add(l, "red", `Morning chase saved at ${lagosTime(l.savedAt)}`); }
+    if (others.size >= 4) { burstRed++; add(l, "red", `${others.size} other orders within 2 min`); }
+    else if (others.size >= 2) { burstAmber++; add(l, "amber", `${others.size} other orders within 2 min`); }
+    const k = sameWordsKey(l.outcome);
+    if (k.length >= 6 && (wordsByDay.get(lagosDay(l.savedAt))?.get(k)?.size ?? 0) >= 5) { sameWords++; flagged.add(l.id); }
+    if (h >= 21 || h < 7) { lateHour++; add(l, "amber", `Saved at ${lagosTime(l.savedAt)}`); }
+    if (!worstBurst || others.size + 1 > worstBurst.count) {
+      const win = sorted.filter((o) => Math.abs(Date.parse(o.savedAt) - t) <= BURST_SECONDS * 1000);
+      if (others.size + 1 >= 3) worstBurst = { count: others.size + 1, from: lagosTime(win[0].savedAt), to: lagosTime(win[win.length - 1].savedAt), day: lagosDay(l.savedAt) };
+    }
+  }
+
+  // Morning + later chase of one order and day, saved in one sitting.
+  const byOrderDay = new Map<string, CheckLog[]>();
+  for (const l of sorted) { const k = `${l.orderId}|${lagosDay(l.at)}`; byOrderDay.set(k, [...(byOrderDay.get(k) ?? []), l]); }
+  for (const group of byOrderDay.values()) {
+    const m = group.find((e) => claimedSlot(e) === "morning" || (!claimedSlot(e) && lagosHour(e.at) < 12));
+    const later = group.find((e) => e !== m && (claimedSlot(e) === "later" || (!claimedSlot(e) && lagosHour(e.at) >= 12)));
+    if (m && later && minutesBetween(m.savedAt, later.savedAt) < PAIR_MINUTES) {
+      pairs++;
+      add(later, "amber", `Morning + Afternoon saved ${Math.round(minutesBetween(m.savedAt, later.savedAt))} min apart`);
+    }
+  }
+
+  // Hour of day most logs were saved in.
+  const hours = new Map<number, number>();
+  for (const l of sorted) hours.set(lagosHour(l.savedAt), (hours.get(lagosHour(l.savedAt)) ?? 0) + 1);
+  const busiestHour = [...hours.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+  const red = morningLate + otherDay + burstRed;
+  const amber = burstAmber + sameWords + lateHour + pairs;
+  // Worst first: red before amber, newest first; one line per order+reason.
+  const seen = new Set<string>();
+  const worst = examples
+    .sort((a, b) => (a.level === b.level ? b.savedAt.localeCompare(a.savedAt) : a.level === "red" ? -1 : 1))
+    .filter((e) => { const k = `${e.orderId}|${e.day}|${e.why.split(" ")[0]}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 12);
+  return {
+    logs: n, flaggedLogs: flagged.size, flaggedPct: n ? Math.round((flagged.size / n) * 100) : 0,
+    red, amber, morningLate: morningLate + otherDay, pairs, burstLogs: burstRed + burstAmber, burstRed, sameWords, lateHour,
+    eveningPct: n ? Math.round((evening / n) * 100) : 0, busiestHour, worstBurst, worst
   };
 }

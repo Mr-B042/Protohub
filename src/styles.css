@@ -10807,3 +10807,6 @@ body:has(.waybill-create-modal) .waybill-modal-subtitle {
 @media (min-width: 640px) { .fu-check-sheet { animation-name: fu-check-pop; } }
 .fu-check-in { animation: error-popup-item 360ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .fu-check-sheet, .fu-check-in { animation: none !important; } }
+@keyframes fu-ring-fill { from { stroke-dashoffset: 163.4; } }
+.fu-ring { animation: fu-ring-fill 900ms cubic-bezier(0.22, 1, 0.36, 1) both; transition: stroke-dashoffset 600ms ease; }
+@media (prefers-reduced-motion: reduce) { .fu-ring { animation: none !important; } }

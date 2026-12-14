@@ -5,7 +5,7 @@ import { supabase } from "./supabase.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { phoneVariants } from "./call-phone-variants.js";
 import { lagosDateKey, lagosStartOfDayUtc, addDays } from "./follow-up-kpi.js";
-import { checkLogs, timeFrame, type CheckLog } from "./follow-up-check-model.js";
+import { checkLogs, repFoulPlay, timeFrame, type CheckLog, type RepLog } from "./follow-up-check-model.js";
 
 const toLog = (a: any): CheckLog => ({
   id: String(a.id),
@@ -93,5 +93,41 @@ export async function followUpCheck(orgId: string, orderId: string, repIdArg: st
     recordedCalls: recordings.length,
     talkTimeSeconds: recordings.reduce((s, r) => s + (Number(r.duration_seconds) || 0), 0),
     logsByOtherReps: byOthers
+  };
+}
+
+/** Foul-play summary for every rep who logged follow-ups between two Lagos days (both included). */
+export async function foulPlaySummary(orgId: string, from: string, to: string) {
+  const { data, error } = await supabase.from("order_contact_attempts")
+    .select("id, order_id, rep_id, attempted_at, created_at, channel, channels, outcome_code, outcome_note, customer_reached")
+    .eq("org_id", orgId).not("rep_id", "is", null)
+    .gte("created_at", lagosStartOfDayUtc(from)).lt("created_at", lagosStartOfDayUtc(addDays(to, 1)))
+    .order("created_at", { ascending: true }).limit(REPORT_ROW_CEILING);
+  if (error) throw new Error(`Could not load follow-up logs: ${error.message}`);
+  const byRep = new Map<string, RepLog[]>();
+  for (const a of (data ?? []) as any[]) {
+    const repId = String(a.rep_id);
+    byRep.set(repId, [...(byRep.get(repId) ?? []), { ...toLog(a), repId }]);
+  }
+  const repIds = [...byRep.keys()];
+  const names = new Map<string, { name: string; role: string }>();
+  if (repIds.length) {
+    const { data: users } = await supabase.from("users").select("id, name, role").eq("org_id", orgId).in("id", repIds);
+    for (const u of (users ?? []) as any[]) names.set(String(u.id), { name: String(u.name ?? "Rep"), role: String(u.role ?? "") });
+  }
+  const reps = repIds.map((repId) => ({ repId, name: names.get(repId)?.name ?? "Rep", role: names.get(repId)?.role ?? "", ...repFoulPlay(byRep.get(repId)!) }));
+
+  // Name the customers in each rep's worst examples.
+  const ids = [...new Set(reps.flatMap((r) => r.worst.map((w) => w.orderId)))];
+  const customers = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: rows } = await supabase.from("orders").select("id, customer").eq("org_id", orgId).in("id", ids.slice(i, i + 200));
+    for (const o of (rows ?? []) as any[]) customers.set(String(o.id), String(o.customer ?? ""));
+  }
+  return {
+    from, to, truncated: (data ?? []).length >= REPORT_ROW_CEILING,
+    reps: reps
+      .map((r) => ({ ...r, worst: r.worst.map((w) => ({ ...w, customer: customers.get(w.orderId) ?? "" })) }))
+      .sort((a, b) => b.red - a.red || b.flaggedPct - a.flaggedPct || b.logs - a.logs)
   };
 }
