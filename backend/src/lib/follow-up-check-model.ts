@@ -82,7 +82,7 @@ export function checkLogs(args: {
     if (slot && late && savedDay !== day) {
       flags.push({ level: "red", code: "other_day", text: `Shows on ${day} but was saved on ${savedDay} at ${lagosTime(log.savedAt)}.` });
     } else if (slot === "morning" && late && lagosHour(log.savedAt) >= 12) {
-      flags.push({ level: "red", code: "slot_late", text: `Marked as the Morning chase, but saved at ${lagosTime(log.savedAt)} in the afternoon.` });
+      flags.push({ level: "red", code: "slot_late", text: `Marked as the Morning chase, but saved at ${lagosTime(log.savedAt)} ${Number(lagosTime(log.savedAt).slice(0, 2)) >= 16 ? "in the evening" : "in the afternoon"}.` });
     }
 
     // 2. Many orders logged in the same couple of minutes.
