@@ -11,6 +11,7 @@ import { presetRange, type DateWindow } from "../../lib/date-window";
 import { ModalShell } from "./AudiencePage";
 import { Card, Delta, Donut, ErrorNote, IconTile, Loading, Pill, btn, count, downloadCsv, input, lagosDate, naira, pct, select } from "./em-ui";
 import { askConfirm } from "../../lib/ask-confirm";
+import { writeClipboard } from "../../lib/clipboard";
 
 /**
  * Coupons & Offers, built to Bright's design 54 (8 Nov 2026). No code box on
@@ -121,7 +122,7 @@ export default function OffersPage({ onToast, refreshKey }: { onToast: (message:
         list.map((row) => [lagosDate(row.at, true), row.offer, row.code, row.orderId, row.customer, row.phone, row.status, row.before, row.discount, row.paid]));
     } catch (err) { onToast((err as Error).message || "Could not build the report."); }
   };
-  const copyCode = async (code: string) => { try { await navigator.clipboard.writeText(code); onToast(`Copied ${code}.`); } catch { onToast(code); } };
+  const copyCode = async (code: string) => { if (await writeClipboard(code, { label: "the code" })) onToast(`Copied ${code}.`); };
 
   const k = data?.kpis;
   const totalRevenue = (data?.byType ?? []).reduce((sum, row) => sum + row.revenue, 0);

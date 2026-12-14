@@ -9,6 +9,7 @@ import { Card, CardTitle, Empty, Kpi, Modal, Pill, Select, Switch, btn, field, t
 import { useLoad } from "./sl-data";
 import type { Shared } from "./SocialLeadsPage";
 import AutomationWizard, { EMPTY_CONFIG, type BuilderConfig } from "./AutomationWizard";
+import { writeClipboard } from "../../lib/clipboard";
 
 /** "Use Template" starts the builder already filled in (Bright's 13 Nov designs). */
 function presetFor(key: string): { name: string; description: string; config: BuilderConfig } {
@@ -145,7 +146,7 @@ export default function AutomationsTab({ shared }: { shared: Shared }) {
                           <button type="button" aria-label="More" onClick={() => setMenuFor(menuFor === f.id ? null : f.id)} className="!min-h-0 inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800"><MoreHorizontal className="h-[18px] w-[18px]" /></button>
                           {menuFor === f.id && (
                             <div className="absolute right-0 top-9 z-20 w-60 rounded-xl border border-gray-200 bg-white p-1 text-[13px] shadow-lg dark:border-slate-700 dark:bg-slate-900" onMouseLeave={() => setMenuFor(null)}>
-                              {settings.data?.webhookUrl && <button type="button" className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-slate-800" onClick={() => { setMenuFor(null); void navigator.clipboard?.writeText(`${settings.data!.webhookUrl}?event=${f.trigger === "comment" ? "comment" : "message"}&flow=${encodeURIComponent(f.name)}`); shared.onToast("Request address for this flow copied."); }}><Copy className="h-4 w-4" />Copy its request address</button>}
+                              {settings.data?.webhookUrl && <button type="button" className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-slate-800" onClick={() => { setMenuFor(null); void writeClipboard(`${settings.data!.webhookUrl}?event=${f.trigger === "comment" ? "comment" : "message"}&flow=${encodeURIComponent(f.name)}`, { label: "the request address" }).then((ok) => ok && shared.onToast("Request address for this flow copied.")); }}><Copy className="h-4 w-4" />Copy its request address</button>}
                               {shared.canSetup && f.status !== "draft" && <button type="button" className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-slate-800" onClick={() => { setMenuFor(null); void setStatus(f, "draft"); }}><Layers className="h-4 w-4" />Move to drafts</button>}
                               {shared.canSetup && <button type="button" className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-rose-600 hover:bg-rose-50" onClick={async () => { setMenuFor(null); await socialLeadsApi.deleteAutomation(f.id); data.reload(); }}><XCircle className="h-4 w-4" />Remove from this list</button>}
                             </div>
@@ -253,7 +254,7 @@ function AutomationModal({ shared, flow, template, webhookUrl, onClose, onDone }
         <ol className="m-0 mt-2 space-y-1.5 pl-5 text-[13px] text-gray-800 dark:text-slate-200">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
         {address ? (
           <div className="mt-3"><span className="text-[12px] font-semibold text-gray-600">Request address for this flow</span>
-            <div className="mt-1 flex items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-[12px] dark:border-slate-700 dark:bg-slate-900">{address}</code><button type="button" className={`${btn.ghost} !py-1.5`} onClick={() => { void navigator.clipboard?.writeText(address); shared.onToast("Copied."); }}><Copy className="h-4 w-4" />Copy</button></div>
+            <div className="mt-1 flex items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-[12px] dark:border-slate-700 dark:bg-slate-900">{address}</code><button type="button" className={`${btn.ghost} !py-1.5`} onClick={() => { void writeClipboard(address, { label: "the address" }).then((ok) => ok && shared.onToast("Copied.")); }}><Copy className="h-4 w-4" />Copy</button></div>
             <p className="m-0 mt-1 text-[12px] text-gray-500">Keep this address private: anyone with it can send leads to your inbox.</p>
           </div>
         ) : <p className="m-0 mt-2 text-[12.5px] text-gray-500">The Owner or an Admin sees the request address in Settings › Integrations.</p>}

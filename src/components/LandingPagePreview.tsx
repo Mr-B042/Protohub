@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { AlertTriangle, Copy, Lock, Monitor, Smartphone, X } from "lucide-react";
 import { productsApi } from "../lib/api";
 import { LANDING_PREVIEW_LOCKED_MESSAGE, setLandingPreviewFlag } from "../lib/landing-preview";
+import { writeClipboard } from "../lib/clipboard";
 
 // Products & Stock "View landing page" (Bright, 17 Oct 2026). The real page,
 // shown inside Protohub so staff can study it. Its order form locks itself to
@@ -76,8 +77,7 @@ export function LandingPagePreview({ productName, pages, onClose, onToast }: {
   }, [checked, blocked, url]);
 
   const copyLink = async () => {
-    try { await navigator.clipboard.writeText(url); onToast("Landing page link copied."); }
-    catch { onToast("Could not copy. Select the address and copy it yourself."); }
+    if (await writeClipboard(url, { label: "the landing page link" })) onToast("Landing page link copied.");
   };
 
   const banner = blocked ? null

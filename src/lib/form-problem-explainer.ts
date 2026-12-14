@@ -10,12 +10,25 @@ import { setNextProblemTarget } from "../components/ErrorPopup";
 //    bubble and show the error popup with every empty box listed.
 // 2. A greyed-out Save / Submit / Approve button: tapping it did nothing. Now
 //    the tap explains. The button says why with `data-why="..."`; without
-//    one, the empty required boxes near it are listed.
+//    one, the empty required boxes near it are listed, else the nearest empty
+//    box above it is named, else a general "a step before it isn't finished".
+//    Page arrows and the tab you are on stay quiet (nothing to fix).
 //
 // Not on the public order form (customers): it has its own checks.
 
 const ACTION_WORDS = /\b(save|submit|create|confirm|send|add|approve|reject|log|record|mark|update|continue|next|place|apply|pay|lock|close|book|assign|upload|request|start|finish|done|post|publish|import|export|review|accept|decline|waive|claim|transfer|move|change|set|use|go|run|test|check)\b/i;
 const BUSY_TEXT = /(saving|sending|loading|working|uploading|please wait|…|\.\.\.)/i;
+// Greyed for a reason anyone can see: page arrows, the tab you are already on.
+const NAV_TEXT = /^(prev|previous|next|back|first|last|older|newer|[‹›«»<>←→]|\d+)$/i;
+const NAV_ARIA = /\b(page|previous|next|scroll|carousel|slide)\b/i;
+
+/** True for buttons whose grey needs no explaining. */
+function isNavOrCurrent(btn: Element, label: string): boolean {
+  if (btn.getAttribute("aria-pressed") === "true" || btn.getAttribute("aria-selected") === "true" || btn.hasAttribute("aria-current")) return true;
+  if (btn.getAttribute("role") === "tab") return true;
+  if (NAV_TEXT.test(label)) return true;
+  return NAV_ARIA.test(btn.getAttribute("aria-label") ?? "") && !ACTION_WORDS.test(label);
+}
 
 const visible = (el: Element) => {
   const r = (el as HTMLElement).getBoundingClientRect?.();
@@ -77,7 +90,10 @@ function problemsNear(from: Element): { lines: string[]; first: HTMLElement | nu
 
 /** The box a greyed button is waiting for: the nearest empty one in its block. */
 function emptyBoxNear(from: Element): HTMLElement | null {
-  const boxes = Array.from(scopeOf(from).querySelectorAll<HTMLInputElement>("textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), select")).filter(visible);
+  const boxes = Array.from(scopeOf(from).querySelectorAll<HTMLInputElement>("textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]), select"))
+    .filter(visible)
+    // search and filter boxes are meant to be empty
+    .filter((b) => !/search|filter|find/i.test(`${b.getAttribute("placeholder") ?? ""} ${b.getAttribute("aria-label") ?? ""}`));
   const empty = boxes.filter((b) => !String(b.value ?? "").trim() || (b.tagName === "TEXTAREA" && String(b.value).trim().length < 5));
   // the last empty box above the button is usually the one it needs
   const above = empty.filter((b) => b.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -121,6 +137,7 @@ export function useFormProblemExplainer(show: (message: string) => void) {
       if (!btn || btn.closest(".error-popup-wrap") || btn.getAttribute("aria-busy") === "true") return;
       const text = clean(btn.textContent ?? "");
       if (BUSY_TEXT.test(text)) return;
+      const label = (text || clean(btn.getAttribute("aria-label") ?? "") || clean(btn.getAttribute("title") ?? "")).slice(0, 40);
       if (Date.now() - lastAt < 400) return;
       // data-why="" means "greyed only while busy": say nothing.
       if (btn.hasAttribute("data-why") && !btn.getAttribute("data-why")?.trim()) return;
@@ -132,7 +149,19 @@ export function useFormProblemExplainer(show: (message: string) => void) {
         const problems = problemsNear(btn);
         if (problems.lines.length) { message = `${problems.lines.join("\n")}\n${FIX_FOR_FIELDS}`; pointAt = problems.first; }
         else if (btn.title && btn.title.trim().length > 8) message = btn.title.trim();
-        else if (ACTION_WORDS.test(text)) message = `"${text || "This button"}" can't be used yet: something it needs is still missing above it.\nFill in or pick everything above the button, then tap it again.`;
+        else if (!isNavOrCurrent(btn, label)) {
+          // Every other greyed button explains itself too (audit part 3, 14 Dec 2026).
+          const name = label || "This button";
+          const box = emptyBoxNear(btn);
+          const field = box ? fieldName(box) : "";
+          if (box && field !== "A box on this form") {
+            message = `"${name}" needs "${field}" first: it's still empty.\nFill in "${field}", then tap "${name}" again. Tap Show me to go to it.`;
+            pointAt = box;
+          } else {
+            message = `"${name}" can't be used yet: a step before it isn't finished.\nPick or fill in what's still missing above it, or wait a moment if it's still saving, then tap it again.`;
+            pointAt = box;
+          }
+        }
       }
       if (!message) return;
       lastAt = Date.now();

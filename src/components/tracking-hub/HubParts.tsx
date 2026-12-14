@@ -3,6 +3,7 @@ import {
   ArrowUp, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CodeXml, Copy, Ghost, Infinity as InfinityIcon, MoreHorizontal, Music2, Search, ShoppingBag, X
 } from "lucide-react";
 import type { HubDataSource, HubLedgerStatus, HubPlatform } from "../../lib/api";
+import { writeClipboard } from "../../lib/clipboard";
 
 // Shared pieces for the Tracking Hub tabs (Bright's seven tab images, 2 Oct 2026; Ad Spend 8 Oct).
 
@@ -46,8 +47,7 @@ export const presetLabel = (range: Range) => PRESETS.find((item) => { const r = 
 export const compareWord = (range: Range) => (presetLabel(range) === "Today" ? "vs yesterday" : presetLabel(range) === "Yesterday" ? "vs day before" : "vs previous period");
 
 export function copyText(text: string, onToast: Toast, what = "Copied.") {
-  void navigator.clipboard?.writeText(text);
-  onToast(what);
+  void writeClipboard(text).then((ok) => { if (ok) onToast(what); });
 }
 
 // ---------------------------------------------------------------- classes

@@ -192,6 +192,8 @@ import { isRecentErrorMessage } from "./lib/api";
 import { SuccessToast } from "./components/SuccessToast";
 import { ErrorPopup } from "./components/ErrorPopup";
 import { ConfirmHost, ConfirmPopup } from "./components/ConfirmPopup";
+import { CopyFallbackHost } from "./components/CopyFallback";
+import { writeClipboard } from "./lib/clipboard";
 import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
 import { NIGERIA_STATES, canonicalOrderState, UNPLACED_ORDER_STATE } from "./lib/nigeria";
@@ -22516,20 +22518,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     return lines.join("\n").trimEnd();
   };
   const copyAgentBalanceSummary = async (group: AgentWeeklyBalanceGroup) => {
-    try {
-      await navigator.clipboard.writeText(formatAgentBalanceWeekMessage(group));
-      showToast(`Weekly balance copied for ${group.agentName} · ${agentBalanceHubLabel(group)}.`);
-    } catch {
-      showToast("Copy failed. Please retry.");
-    }
+    if (await writeClipboard(formatAgentBalanceWeekMessage(group))) showToast(`Weekly balance copied for ${group.agentName} · ${agentBalanceHubLabel(group)}.`);
   };
   const copyAgentInventoryBreakdown = async (group: AgentWeeklyBalanceGroup) => {
-    try {
-      await navigator.clipboard.writeText(formatAgentRemainingInventoryBreakdown(group));
-      showToast(`Inventory breakdown copied for ${group.agentName} · ${agentBalanceHubLabel(group)}.`);
-    } catch {
-      showToast("Copy failed. Please retry.");
-    }
+    if (await writeClipboard(formatAgentRemainingInventoryBreakdown(group))) showToast(`Inventory breakdown copied for ${group.agentName} · ${agentBalanceHubLabel(group)}.`);
   };
   // An agent working several states has one hub row per state, and the only
   // copy button gave you one hub at a time - so getting Bos Courier's whole
@@ -22542,12 +22534,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const hubsForAgent = (agentId: string) => agentBalanceGroups.filter((group) => group.agentId === agentId);
   const copyAgentAllHubsInventoryBreakdown = async (group: AgentWeeklyBalanceGroup) => {
     const groups = hubsForAgent(group.agentId);
-    try {
-      await navigator.clipboard.writeText(joinInventoryBreakdowns(groups));
-      showToast(`Inventory breakdown copied for ${group.agentName} - all ${groups.length} hub${groups.length === 1 ? "" : "s"}.`);
-    } catch {
-      showToast("Copy failed. Please retry.");
-    }
+    if (await writeClipboard(joinInventoryBreakdowns(groups))) showToast(`Inventory breakdown copied for ${group.agentName} - all ${groups.length} hub${groups.length === 1 ? "" : "s"}.`);
   };
   const copyAllVisibleInventoryBreakdowns = async () => {
     if (agentBalanceGroups.length === 0) {
@@ -22562,12 +22549,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       "",
       joinInventoryBreakdowns(agentBalanceGroups)
     ].join("\n");
-    try {
-      await navigator.clipboard.writeText(combined);
-      showToast(`Copied the stock breakdown for ${agentBalanceGroups.length} hubs.`);
-    } catch {
-      showToast("Copy failed. Please retry.");
-    }
+    if (await writeClipboard(combined)) showToast(`Copied the stock breakdown for ${agentBalanceGroups.length} hubs.`);
   };
   const copyAllVisibleWeekendStockSummaries = async () => {
     if (agentBalanceGroups.length === 0) {
@@ -22587,12 +22569,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       ))
     ].join("\n");
 
-    try {
-      await navigator.clipboard.writeText(combined);
-      showToast(`Copied ${agentBalanceGroups.length} visible weekend summaries.`);
-    } catch {
-      showToast("Copy failed. Please retry.");
-    }
+    if (await writeClipboard(combined)) showToast(`Copied ${agentBalanceGroups.length} visible weekend summaries.`);
   };
   const openAgentBalanceWhatsapp = (group: AgentWeeklyBalanceGroup) => {
     openWhatsAppPicker({
@@ -37943,9 +37920,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         // WhatsApp has no deep-link that opens a specific group with text, so we
         // copy the order to the clipboard as a fallback - the rep picks the group
         // and the text is either pre-filled or one paste away.
-        try { await navigator.clipboard?.writeText(result.body || waDispatchModal.body); } catch { /* clipboard may be blocked */ }
+        // No "copy it yourself" sheet here: WhatsApp is opening with the text.
+        const copied = await writeClipboard(result.body || waDispatchModal.body, { fallback: false });
         openWhatsAppSharePicker(result.body || waDispatchModal.body, `WhatsApp group for ${waDispatchModal.order.id}`);
-        showToast("Order copied ✓ - WhatsApp is opening. Pick the group, then paste if the text isn't already there.");
+        showToast(copied
+          ? "Order copied ✓ - WhatsApp is opening. Pick the group, then paste if the text isn't already there."
+          : "WhatsApp is opening with the order in the message. Pick the group and send. (Your phone didn't let Protohub copy it too, so don't paste.)");
       } else {
         showToast("Order sent to WhatsApp destination.");
       }
@@ -42369,23 +42349,7 @@ ${waybillLineItems(w).length > 1
   };
 
   const copyText = async (value: string, label: string) => {
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        const el = document.createElement("textarea");
-        el.value = value;
-        el.style.position = "fixed";
-        el.style.opacity = "0";
-        document.body.appendChild(el);
-        el.select();
-        document.execCommand("copy");
-        document.body.removeChild(el);
-      }
-      showToast(`${label} copied.`);
-    } catch {
-      showToast(`Could not copy ${label} - please copy it manually.`);
-    }
+    if (await writeClipboard(value, { label: `the ${label.charAt(0).toLowerCase()}${label.slice(1)}` })) showToast(`${label} copied.`);
   };
 
   // Copy to WhatsApp group, and note the first time it was done (shown beside the confirmed time).
@@ -43562,9 +43526,9 @@ ${waybillLineItems(w).length > 1
       })
       .catch((err: any) => {
         setTrackedOrders((value) => value.map((o) => o.id === _soaId ? orderSnapshot : o));
-        const msg = `Failed to assign agent for ${_soaId}.\n\nError: ${err?.message ?? "Unknown"}\nStatus: ${err?.status ?? "no status"}\n\nThis means the change was NOT saved to the server. Please screenshot this and report it.`;
-        showToast(`Failed to assign: ${err?.message ?? "see alert"}`);
-        if (typeof window !== "undefined") window.alert(msg);
+        // Was a plain grey alert() with "Status: 500" text (audit, 14 Dec 2026).
+        const why = err?.message ? ` The server said: ${err.message}.` : "";
+        showProblem(`The delivery agent for ${_soaId} was NOT changed. The order is back to how it was.${why}\nCheck your internet, then pick the agent again. If it keeps failing, take a screenshot and report it in Report a Bug.`);
       });
   };
 
@@ -45524,9 +45488,11 @@ ${waybillLineItems(w).length > 1
               permissions: defaultPermissions
             } : u));
             teamApi.update(saved.id, { permissions: defaultPermissions })
-              .catch((err: any) => showToast(`Account created, but its page access was not saved: ${err?.message ?? "connection problem"}. Open User Management, edit this person and save their access again.`));
+              .catch((err: any) => showProblem(`"${rep.name}" was created, but their page access wasn't saved (${err?.message ?? "connection problem"}), so they'd open an empty app.\nOpen User Management, tap Edit on ${rep.name}, then tap Save to give them their pages.`));
+          } else {
+            showProblem(`"${rep.name}" was created, but Protohub couldn't find the new account to give it page access, so they'd open an empty app.\nRefresh User Management, tap Edit on ${rep.name}, then tap Save to give them their pages.`);
           }
-        }).catch(() => {});
+        }).catch(() => showProblem(`"${rep.name}" was created, but the connection dropped before their page access was set, so they'd open an empty app.\nRefresh User Management, tap Edit on ${rep.name}, then tap Save to give them their pages.`));
       })
       .catch((err: any) => {
         setUsers((prev) => prev.filter((u) => u.id !== _repLocalId));
@@ -48257,9 +48223,11 @@ ${waybillLineItems(w).length > 1
               marketingAttributionTags: sanitizeMarketingAttributionTags(saved.marketingAttributionTags ?? saved.marketing_attribution_tags ?? marketingTags)
             } : u));
             teamApi.update(saved.id, { permissions: defaultPermissions })
-              .catch((err: any) => showToast(`Account created, but its page access was not saved: ${err?.message ?? "connection problem"}. Open User Management, edit this person and save their access again.`));
+              .catch((err: any) => showProblem(`"${userFullName.trim()}" was created, but their page access wasn't saved (${err?.message ?? "connection problem"}), so they'd open an empty app.\nOpen User Management, tap Edit on ${userFullName.trim()}, then tap Save to give them their pages.`));
+          } else {
+            showProblem(`"${userFullName.trim()}" was created, but Protohub couldn't find the new account to give it page access, so they'd open an empty app.\nRefresh User Management, tap Edit on ${userFullName.trim()}, then tap Save to give them their pages.`);
           }
-        }).catch(() => {});
+        }).catch(() => showProblem(`"${userFullName.trim()}" was created, but the connection dropped before their page access was set, so they'd open an empty app.\nRefresh User Management, tap Edit on ${userFullName.trim()}, then tap Save to give them their pages.`));
       })
       .catch((err: any) => {
         setUsers((prev) => prev.filter((u) => u.id !== id));
@@ -74782,7 +74750,7 @@ ${waybillLineItems(w).length > 1
                         </div>
                         <p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-xs text-gray-700">{t.body}</p>
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          <button type="button" onClick={() => { void navigator.clipboard?.writeText(t.body); showToast("Copied to clipboard."); }}
+                          <button type="button" onClick={() => { void writeClipboard(t.body).then((ok) => { if (ok) showToast("Copied to clipboard."); }); }}
                             className="!min-h-0 inline-flex items-center gap-1.5 rounded-md border border-slate-200/80 px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:bg-slate-50"><Copy className="h-3 w-3" /> Copy</button>
                           {kind !== "script" && (
                             <button type="button" onClick={() => { setBroadcastTemplateId(t.id); setTemplateBrowserKind(null); setBroadcastOpen(true); }}
@@ -87382,8 +87350,8 @@ ${waybillLineItems(w).length > 1
                                       <button
                                         className="!min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-gray-200 bg-white text-gray-700 rounded-md hover:bg-gray-50 transition-colors shrink-0"
                                         onClick={() => {
-                                          navigator.clipboard.writeText(`${product?.name ?? "Product"} — stock history\n\n${ledgerPlainText}`);
-                                          showToast("Ledger copied — paste it anywhere.");
+                                          void writeClipboard(`${product?.name ?? "Product"} — stock history\n\n${ledgerPlainText}`, { label: "the stock history" })
+                                            .then((ok) => { if (ok) showToast("Ledger copied — paste it anywhere."); });
                                         }}
                                       >
                                         <Copy className="w-3.5 h-3.5" /> Copy as text
@@ -103057,6 +103025,7 @@ ${waybillLineItems(w).length > 1
       )}
       {/* askConfirm() questions from any screen (lib/ask-confirm.ts). */}
       <ConfirmHost />
+      <CopyFallbackHost />
 
       {managerActionDialog && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 dark:bg-[rgba(3,7,18,0.86)] p-4">
@@ -105906,8 +105875,7 @@ ${waybillLineItems(w).length > 1
                                   void customerReviewsApi.link(selectedOrder.id).then(async ({ url }) => {
                                     const first = String(selectedOrder.customer ?? "").trim().split(/\s+/)[0] || "there";
                                     const text = `Hi ${first}, thank you for your order! How is your ${selectedOrder.productName || "order"}? It would mean a lot if you left a quick review (photos welcome): ${url}`;
-                                    await navigator.clipboard.writeText(text).catch(() => undefined);
-                                    showToast("Review link copied with a message. Paste it into WhatsApp.");
+                                    if (await writeClipboard(text, { label: "the review message" })) showToast("Review link copied with a message. Paste it into WhatsApp.");
                                   }).catch((err: any) => showToast(err?.message ?? "Could not make the review link."));
                                 }}
                               >

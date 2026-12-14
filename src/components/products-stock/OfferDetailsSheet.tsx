@@ -8,6 +8,7 @@ import { productMediaApi, productsApi } from "../../lib/api";
 import { offerStockFrom } from "./EditOfferSheet";
 import { MenuItem, PopoverMenu, type CatalogProduct } from "./shared";
 import { askConfirm } from "../../lib/ask-confirm";
+import { writeClipboard } from "../../lib/clipboard";
 
 // Offer Details (Bright's design, 17 Oct 2026). Read-only view of one offer
 // (= one product package). Availability breaks each state down to the agents
@@ -82,7 +83,7 @@ export function OfferDetailsSheet({ product, pkg, products, states, hubs, stockO
   const change = (now: number, before: number) => before > 0 ? Math.round(((now - before) / before) * 100) : null;
 
   const copyText = async (text: string, done: string) => {
-    try { await navigator.clipboard.writeText(text); onToast(done); } catch { onToast("Could not copy. Select it and copy it yourself."); }
+    if (await writeClipboard(text)) onToast(done);
   };
   const share = async () => {
     const text = `${pkg.name} - ${formatMoney(pkg.price, pkg.currency)}${giftCount ? ` with ${giftCount} free gift${giftCount === 1 ? "" : "s"}` : ""}. Order here: ${link}`;

@@ -6,6 +6,7 @@ import { WhatsAppIcon } from "../../components/WhatsAppIcon";
 import { waybillFollowUpApi, type WfActiveRow, type WfLog, type WfResponseOption } from "../../lib/api";
 import { Pill, STATUS_LOOK, lagosTime } from "./wf-ui";
 import { CopyPhoneButton } from "../../components/CopyPhoneButton";
+import { writeClipboard } from "../../lib/clipboard";
 
 type Props = {
   row: WfActiveRow;
@@ -87,7 +88,7 @@ export default function WaybillLogsModal({ row, options, onClose, onLog, onOpenW
     try { window.open((await waybillFollowUpApi.evidence(id)).url, "_blank", "noopener"); } catch (err) { onToast((err as Error).message || "Could not open the file."); }
   };
   const copyId = async () => {
-    try { await navigator.clipboard.writeText(row.id); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* no clipboard: nothing to do */ }
+    if (await writeClipboard(row.id, { label: "the waybill ID" })) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
   };
 
   const dispatched = row.dispatchedDate ?? row.createdAt.slice(0, 10);

@@ -17,6 +17,7 @@ import { HeadOfSalesBadge } from "../components/HeadOfSalesParts";
 import { CheckCircle2, Info, SearchCheck } from "lucide-react";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
 import { useProblemPopup } from "../lib/problem-popup";
+import { writeClipboard } from "../lib/clipboard";
 
 /**
  * Sales Rep -> Send Weekly Report (Bright's image 1, 1 Oct 2026).
@@ -634,7 +635,7 @@ export default function RepWeeklyReportPage({
                 Open order
               </button>
             )}
-            <button type="button" className="!min-h-0 block w-full px-4 py-2 text-left text-[13px] hover:bg-gray-50 dark:text-slate-100 dark:hover:bg-slate-800" onClick={() => { void navigator.clipboard?.writeText(menuFor.id); setMenuFor(null); }}>
+            <button type="button" className="!min-h-0 block w-full px-4 py-2 text-left text-[13px] hover:bg-gray-50 dark:text-slate-100 dark:hover:bg-slate-800" onClick={() => { void writeClipboard(menuFor.id, { label: "the order ID" }); setMenuFor(null); }}>
               Copy order ID
             </button>
           </div>

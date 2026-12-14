@@ -3,16 +3,12 @@ import { Copy, ExternalLink, Link2Off, Loader2, Search, UserCheck } from "lucide
 import { telegramApi, type TelegramStaff } from "../../lib/api";
 import { Card, StatusDot, TgLogo, avatarTone, btn, initials, roleShort, sinceText } from "./tg-ui";
 import { askConfirm } from "../../lib/ask-confirm";
+import { writeClipboard } from "../../lib/clipboard";
 
 type Row = TelegramStaff & { week: { sent: number; failed: number; last: string | null } };
 
-export async function copyToClipboard(text: string) {
-  try { await navigator.clipboard.writeText(text); return true; } catch {
-    const el = document.createElement("textarea");
-    el.value = text; document.body.appendChild(el); el.select();
-    const ok = document.execCommand("copy"); document.body.removeChild(el); return ok;
-  }
-}
+/** Same as writeClipboard: false (and the "Copy it yourself" sheet) when the phone refuses. */
+export const copyToClipboard = (text: string) => writeClipboard(text, { label: "the link" });
 
 /** Staff & Recipients: who is connected, and links that connect them. */
 export default function TabStaff({ onToast, meId, onChanged, botConnected }: { onToast: (message: string) => void; meId: string | null; onChanged: () => void; botConnected: boolean }) {
@@ -38,7 +34,7 @@ export default function TabStaff({ onToast, meId, onChanged, botConnected }: { o
     try {
       const { url } = row.id === meId ? await telegramApi.linkMe() : await telegramApi.linkStaff(row.id);
       if (row.id === meId) { window.open(url, "_blank", "noopener"); onToast("Telegram opened: tap Start there to finish."); }
-      else { await copyToClipboard(url); onToast(`Link copied. Send it to ${row.name} (e.g. on WhatsApp): it works once, for 30 minutes.`); }
+      else if (await copyToClipboard(url)) { onToast(`Link copied. Send it to ${row.name} (e.g. on WhatsApp): it works once, for 30 minutes.`); }
     } catch (err) { onToast((err as Error).message || "Could not make the link."); } finally { setBusy(null); }
   };
   const unlink = async (row: Row) => {
