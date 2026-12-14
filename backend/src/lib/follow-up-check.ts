@@ -71,6 +71,16 @@ export async function followUpCheck(orgId: string, orderId: string, repIdArg: st
 
   const today = lagosDateKey(new Date());
   const checked = checkLogs({ logs: mine, others, recordings: recordings.map((r) => r.started_at), recorderOn });
+  // Name the customers behind each flag's logs, so leaders can see whose orders they were.
+  const flagged = [...new Set(checked.timeline.flatMap((t) => t.flags.flatMap((f) => (f.logs ?? []).map((l) => l.orderId))))].filter((id) => id !== orderId);
+  if (flagged.length) {
+    const names = new Map<string, string>();
+    for (let i = 0; i < flagged.length; i += 200) {
+      const { data } = await supabase.from("orders").select("id, customer").eq("org_id", orgId).in("id", flagged.slice(i, i + 200));
+      for (const row of (data ?? []) as any[]) names.set(String(row.id), String(row.customer ?? ""));
+    }
+    for (const t of checked.timeline) for (const f of t.flags) for (const l of f.logs ?? []) l.customer = l.self ? (o.customer ?? "") : names.get(l.orderId) ?? "";
+  }
   const missDays = new Set(((misses.data ?? []) as any[]).map((m) => String(m.miss_date)));
   const assignedAt = String(o.assigned_at ?? o.revealed_at ?? o.created_at);
 

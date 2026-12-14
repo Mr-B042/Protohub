@@ -70,3 +70,14 @@ test("time frame: hours to first log, working-day gaps (Sundays skipped)", () =>
   assert.equal(f.longestGapDays, 3); // Wed, Thu, Fri with no log
   assert.equal(f.workingDays, 6);
 });
+
+test("burst and same-words flags carry the logs behind them, in save order, with this log marked", () => {
+  const others = ["17:41", "17:43", "17:40"].map((t, i) => log({ id: `b${i}`, orderId: `O${i + 2}`, t, outcome: "Not responding to calls and text" }));
+  const extra = ["09:00"].map((t) => log({ id: "e", orderId: "O9", t, outcome: "Not responding to calls and text" }));
+  const r = checkLogs({ logs: [log({})], others: [...others, ...extra], recordings: [], recorderOn: false });
+  const burst = r.timeline[0].flags.find((f) => f.code === "burst")!;
+  assert.deepEqual(burst.logs!.map((l) => [l.savedTime, l.orderId, l.self]), [["17:40", "O4", false], ["17:41", "O2", false], ["17:42", "O1", true], ["17:43", "O3", false]]);
+  const same = r.timeline[0].flags.find((f) => f.code === "same_words")!;
+  assert.equal(same.logs!.length, 5);
+  assert.equal(same.logs![0].orderId, "O9");
+});
