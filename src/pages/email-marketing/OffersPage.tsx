@@ -10,6 +10,7 @@ import { emailMarketingApi, type EmDesigner, type EmOfferInput, type EmOfferRow,
 import { presetRange, type DateWindow } from "../../lib/date-window";
 import { ModalShell } from "./AudiencePage";
 import { Card, Delta, Donut, ErrorNote, IconTile, Loading, Pill, btn, count, downloadCsv, input, lagosDate, naira, pct, select } from "./em-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Coupons & Offers, built to Bright's design 54 (8 Nov 2026). No code box on
@@ -94,7 +95,7 @@ export default function OffersPage({ onToast, refreshKey }: { onToast: (message:
     setBusy(true);
     try {
       if (action === "delete") {
-        if (!window.confirm(`Delete "${row.name}"? This can't be undone.`)) return;
+        if (!await askConfirm(`Delete "${row.name}"? This can't be undone.`)) return;
         await emailMarketingApi.deleteOffer(row.id); onToast("Offer deleted.");
       } else {
         await emailMarketingApi.offerAction(row.id, action);

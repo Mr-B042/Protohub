@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { telegramApi } from "../lib/api";
 import { TgLogo } from "../pages/telegram/tg-ui";
+import { askConfirm } from "../lib/ask-confirm";
 
 type Me = Awaited<ReturnType<typeof telegramApi.me>>;
 
@@ -56,7 +57,7 @@ export default function TelegramConnectCard({ onToast, nudge = false }: { onToas
     } catch (err) { onToast((err as Error).message || "Could not make your link."); } finally { setBusy(false); }
   };
   const disconnect = async () => {
-    if (!window.confirm("Stop getting Protohub alerts on Telegram?")) return;
+    if (!await askConfirm("Stop getting Protohub alerts on Telegram?")) return;
     setBusy(true);
     try { await telegramApi.unlinkMe(); await load(); onToast("Telegram disconnected."); } catch (err) { onToast((err as Error).message || "Could not disconnect."); } finally { setBusy(false); }
   };

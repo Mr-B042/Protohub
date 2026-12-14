@@ -27,6 +27,8 @@ import {
 import { LoadingState } from "./ui/loading-state";
 
 import { ChallengeIncentivePanel, type ChallengeIncentive, type IncentiveLine } from "./ChallengeIncentivePanel";
+import { askConfirm } from "../lib/ask-confirm";
+import { useProblemPopup } from "../lib/problem-popup";
 
 export type ManagerChallengeMilestone = {
   index: number;
@@ -695,6 +697,7 @@ export function ManagerProductChallenges({
   const [draft, setDraft] = useState<ManagerChallengeDraft>(() => defaultDraft(products));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  useProblemPopup(formError);
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
   const [showAllProducts, setShowAllProducts] = useState(false);
 
@@ -840,7 +843,7 @@ export function ManagerProductChallenges({
   };
 
   const remove = async () => {
-    if (!editingId || !window.confirm("Remove this challenge? Existing orders will not be changed.")) return;
+    if (!editingId || !await askConfirm("Remove this challenge? Existing orders will not be changed.")) return;
     setSaving(true);
     setFormError("");
     try {

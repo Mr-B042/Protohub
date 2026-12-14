@@ -11,6 +11,8 @@ import {
   SearchBox, SetupGuide, Sparkline, SplitLayout, STRATEGY_LABEL, StatusPill, UnderlineTabs, ago, copyText, darkButton, dateTime, input, labelCls, naira, nf, outlineButton,
   primaryButton, rowCls, selectCls, shortDay, smallButton, smallBlueButton, listTableCls, tableCls, timeOf, useLoad, LEDGER_TONE, type Toast
 } from "./HubParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Tracking Links tab - built to Bright's image (2 Oct 2026).
 
@@ -64,7 +66,7 @@ export default function LinksTab({ tabBar, onToast, createSignal }: { tabBar: Re
 
   const bulk = async (action: "activate" | "pause" | "delete") => {
     if (checked.length === 0) { onToast("Tick the links first."); return; }
-    if (action === "delete" && !window.confirm(`Delete ${checked.length} link${checked.length === 1 ? "" : "s"}? Pages using their code keep working but lose server tracking.`)) return;
+    if (action === "delete" && !await askConfirm(`Delete ${checked.length} link${checked.length === 1 ? "" : "s"}? Pages using their code keep working but lose server tracking.`)) return;
     try { await trackingHubApi.bulkLinks(checked, action); setChecked([]); onToast("Done."); reload(); } catch (err: any) { onToast(err?.message ?? "Could not update."); }
   };
   const header = (
@@ -135,7 +137,7 @@ export default function LinksTab({ tabBar, onToast, createSignal }: { tabBar: Re
                           { label: "Open", onClick: () => { setSelected(link.id); setClosed(false); } },
                           { label: "Duplicate", onClick: async () => { try { const r = await trackingHubApi.duplicateLink(link.id); onToast("Duplicated (paused)."); setSelected(r.id); reload(); } catch (err: any) { onToast(err?.message ?? "Could not duplicate."); } } },
                           { label: link.active ? "Pause" : "Activate", onClick: async () => { await trackingHubApi.bulkLinks([link.id], link.active ? "pause" : "activate"); reload(); } },
-                          { label: "Delete", danger: true, onClick: async () => { if (!window.confirm("Delete this link? Pages using its code keep working but lose server tracking.")) return; await trackingHubApi.deleteLink(link.id); if (selected === link.id) setSelected(null); reload(); } }
+                          { label: "Delete", danger: true, onClick: async () => { if (!await askConfirm("Delete this link? Pages using its code keep working but lose server tracking.")) return; await trackingHubApi.deleteLink(link.id); if (selected === link.id) setSelected(null); reload(); } }
                         ]} /></td>
                       </tr>
                     );
@@ -214,7 +216,7 @@ function LinkPanel({ link, meta, onClose, onToast, onChanged, onSelect }: { link
         <ActionMenu items={[
           { label: link.active ? "Pause" : "Activate", onClick: async () => { await trackingHubApi.bulkLinks([link.id], link.active ? "pause" : "activate"); onChanged(); } },
           { label: "Copy embed code", onClick: () => copyText(buildEmbedSnippet(embedUrlFor(link), `${link.productName ?? link.label} Order Form`), onToast, "Embed code copied.") },
-          { label: "Delete", danger: true, onClick: async () => { if (!window.confirm("Delete this link?")) return; await trackingHubApi.deleteLink(link.id); onClose(); onChanged(); } }
+          { label: "Delete", danger: true, onClick: async () => { if (!await askConfirm("Delete this link?")) return; await trackingHubApi.deleteLink(link.id); onClose(); onChanged(); } }
         ]} />
         <PanelClose onClose={onClose} />
       </div>
@@ -362,6 +364,7 @@ function LinkForm({ link, meta, onToast, onSaved, onCancel, compact }: { link: H
   }, [form.productId, sets.length]);
   const [checklist, setChecklist] = useState({ thankYouPixelRemoved: Boolean(link?.checklist?.thankYouPixelRemoved), testEventSeen: Boolean(link?.checklist?.testEventSeen) });
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [busy, setBusy] = useState(false);
   // Page pickers (Bright, 15 Oct 2026): only for WordPress sites.
   const websiteIsWordPress = (meta.websites.find((row) => row.id === form.websiteId)?.platform ?? "WordPress") === "WordPress";

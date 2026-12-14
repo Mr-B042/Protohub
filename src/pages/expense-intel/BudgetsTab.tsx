@@ -7,6 +7,7 @@ import { BUDGET_COGS, BUDGET_LOGISTICS, addMonths, budgetRows, budgetsFor, label
 import { spentFor, useMonthData } from "./data";
 import { departmentOf } from "./BreakdownTab";
 import { Bar, C, Card, Donut, Empty, Field, Kpi, Modal, Pill, SERIES, btn, delta, downloadCsv, input, select, td, th } from "./ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v)));
 const STATUS_TONE: Record<BudgetRow["status"], "green" | "amber" | "red"> = { "On Track": "green", "At Risk": "amber", "Over Budget": "red" };
@@ -55,7 +56,7 @@ export default function BudgetsTab(p: TabProps & { picker: ReactNode }) {
     catch (e: any) { ctx.toast(e?.message ?? "Could not copy."); } finally { setBusy(false); }
   };
   const remove = async (category: string) => {
-    if (!window.confirm(`Remove the ${label(category)} budget for ${monthLabel(period.month)}?`)) return;
+    if (!await askConfirm(`Remove the ${label(category)} budget for ${monthLabel(period.month)}?`)) return;
     try { await expenseIntelApi.saveBudgets(period.month, [], [category]); ctx.toast("Budget removed."); p.reload(); } catch (e: any) { ctx.toast(e?.message ?? "Could not remove."); }
   };
   const exportCsv = () => downloadCsv(`budgets-${period.month}.csv`, [["Category", "Budget", "Spent", "Remaining", "Utilization %", "Status", "Repeats monthly"], ...rows.map((r) => [label(r.category), r.budget, Math.round(r.spent), Math.round(r.remaining), r.usage?.toFixed(1), r.status, r.recurring ? "Yes" : "No"])]);

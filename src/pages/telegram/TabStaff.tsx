@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Copy, ExternalLink, Link2Off, Loader2, Search, UserCheck } from "lucide-react";
 import { telegramApi, type TelegramStaff } from "../../lib/api";
 import { Card, StatusDot, TgLogo, avatarTone, btn, initials, roleShort, sinceText } from "./tg-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 type Row = TelegramStaff & { week: { sent: number; failed: number; last: string | null } };
 
@@ -41,7 +42,7 @@ export default function TabStaff({ onToast, meId, onChanged, botConnected }: { o
     } catch (err) { onToast((err as Error).message || "Could not make the link."); } finally { setBusy(null); }
   };
   const unlink = async (row: Row) => {
-    if (!window.confirm(`Disconnect ${row.name}'s Telegram? They stop getting messages until they connect again.`)) return;
+    if (!await askConfirm(`Disconnect ${row.name}'s Telegram? They stop getting messages until they connect again.`)) return;
     setBusy(row.id);
     try { await (row.id === meId ? telegramApi.unlinkMe() : telegramApi.unlinkStaff(row.id)); onToast("Disconnected."); await load(); onChanged(); } catch (err) { onToast((err as Error).message || "Could not disconnect."); } finally { setBusy(null); }
   };

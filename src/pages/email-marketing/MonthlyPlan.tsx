@@ -7,6 +7,7 @@ import EmailPreviewGallery from "./EmailPreviewGallery";
 import { christmasSeason, normalMonth, planDays, tipSlot, type PlanSlot } from "./email-plan";
 import { TIPS } from "./tips-library";
 import { DEFAULT_OPTIONS, priceText } from "./wizard-model";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Monthly Plan (Bright, 9 Nov 2026): two emails a week, selling in payday
@@ -121,7 +122,7 @@ export default function MonthlyPlan({ campaigns, onClose, onDone, onToast }: { c
       onToast(`Scheduled ${made} emails for ${label}.`);
       onDone();
     } catch (err) {
-      setError(`${(err as Error).message || "Could not schedule."}${made ? ` (${made} were scheduled before this.)` : ""}`);
+      setError(popProblem(`${(err as Error).message || "Could not schedule."}${made ? ` (${made} were scheduled before this.)` : ""}`));
     } finally { setBusy(false); }
   };
 

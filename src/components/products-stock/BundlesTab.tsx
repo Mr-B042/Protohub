@@ -8,6 +8,7 @@ import { MiniStat } from "./MediaLibrary";
 import { OfferDetailsSheet, type StockHub } from "./OfferDetailsSheet";
 import { MenuItem, PopoverMenu, Sheet, cardShell, type CatalogProduct } from "./shared";
 import { csvDownload } from "./StockOverviewTab";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Bundles & Offers (Bright's design, 17 Oct 2026). An "offer" here IS a
 // product package - the thing the live order form shows - so there is one
@@ -111,7 +112,7 @@ export function BundlesTab({ products, canEdit, showValue, stockOf, stateQty, st
 
   const setActive = async (list: Offer[], active: boolean) => {
     if (!canEdit || list.length === 0) return;
-    if (!window.confirm(`${active ? "Show" : "Hide"} ${list.length} offer${list.length === 1 ? "" : "s"} ${active ? "on" : "from"} the live order form?`)) return;
+    if (!await askConfirm(`${active ? "Show" : "Hide"} ${list.length} offer${list.length === 1 ? "" : "s"} ${active ? "on" : "from"} the live order form?`)) return;
     let done = 0;
     for (const offer of list) {
       try { await productsApi.updatePackage(offer.productId, offer.packageId, { active }); onPackagePatched(offer.productId, offer.packageId, { active }); done += 1; }

@@ -11,6 +11,7 @@ import { TEMPLATE_ICON } from "./AutomationSteps";
 import { AutomationReport, Kpi, RowMenu, STATUS } from "./AutomationsPage";
 import { CardHead, Legend, SERIES, TrendChart } from "./health-ui";
 import { GOAL_PILL, STAGES, TEMPLATES, allNodes } from "./automation-model";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Customer Journey, built to Bright's design 53 (8 Nov 2026): the same
@@ -71,7 +72,7 @@ export default function JourneysPage({ onOpenWizard, onToast, refreshKey }: {
     try {
       if (action === "duplicate") { const { id } = await emailMarketingApi.duplicateAutomation(row.id); onToast(`Copied as a draft: "${row.name} (copy)".`); setSelected(id); }
       else if (action === "delete") {
-        if (!window.confirm(`Delete "${row.name}"? This can't be undone.`)) return;
+        if (!await askConfirm(`Delete "${row.name}"? This can't be undone.`)) return;
         await emailMarketingApi.deleteAutomation(row.id); onToast("Deleted.");
       } else {
         await emailMarketingApi.automationAction(row.id, action);

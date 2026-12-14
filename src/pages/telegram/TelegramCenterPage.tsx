@@ -11,6 +11,7 @@ import TabCommands from "./TabCommands";
 import TabMessages from "./TabMessages";
 import TabLogs from "./TabLogs";
 import { TgLogo, btn, type TgTab } from "./tg-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Telegram Automation Center (Bright, 6 Nov 2026). Owner only: it holds the
@@ -88,7 +89,7 @@ export default function TelegramCenterPage({ onToast, meId, myName }: Props) {
     } catch (err) { onToast((err as Error).message || "Could not make the link."); } finally { setBusyId(null); }
   };
   const staffUnlink = async (row: TelegramStaff) => {
-    if (!window.confirm(`Disconnect ${row.name}'s Telegram?`)) return;
+    if (!await askConfirm(`Disconnect ${row.name}'s Telegram?`)) return;
     setBusyId(row.id);
     try { await (row.id === meId ? telegramApi.unlinkMe() : telegramApi.unlinkStaff(row.id)); onToast("Disconnected."); refresh(); } catch (err) { onToast((err as Error).message || "Could not disconnect."); } finally { setBusyId(null); }
   };

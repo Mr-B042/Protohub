@@ -2,6 +2,8 @@ import { useState } from "react";
 import { loansApi, type LoanEntry } from "../../lib/api";
 import { money } from "../../lib/money-privacy";
 import { btnGhost, btnPrimary, ErrorCard, IconPayback, input, label, Modal, parseAmount, shortDay, todayLagos } from "./loan-ui";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Record money paid back to the lender. Loan page only (Bright, 12 Dec 2026):
 // it does not write an expense or move a bank balance.
@@ -12,12 +14,13 @@ export function RepaymentModal({ entry, onClose, onSaved }: { entry: LoanEntry; 
   const [paidOn, setPaidOn] = useState(todayLagos());
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   const [saving, setSaving] = useState(false);
   const amount = parseAmount(amountText);
 
   const save = async () => {
     if (!(amount > 0)) return setError("Type how much you paid back.");
-    if (amount > entry.summary.owedLeft + 0.5 && !window.confirm(`That is ${money(amount - entry.summary.owedLeft)} more than you still owe. Save it anyway?`)) return;
+    if (amount > entry.summary.owedLeft + 0.5 && !await askConfirm(`That is ${money(amount - entry.summary.owedLeft)} more than you still owe. Save it anyway?`)) return;
     setSaving(true); setError(null);
     try { await loansApi.repay(entry.loan.id, { paidOn, amount, note: note.trim() || null }); onSaved(`${money(amount)} paid back to ${entry.loan.lender} recorded.`); }
     catch (err) { setError((err as Error).message || "The payment was not saved. Try again."); }

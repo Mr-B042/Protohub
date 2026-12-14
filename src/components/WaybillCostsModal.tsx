@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { waybillCostsApi, type WaybillCostDetail, type WaybillCostKind, type WaybillCostPayer } from "../lib/api";
 import { money } from "../lib/money-privacy";
+import { popProblem } from "../lib/problem-popup";
 
 // Costs on one waybill (Bright, 13–14 Dec 2026). Logged by the Inventory
 // Manager when the waybill is received: the delivery fee (required) and any
@@ -101,14 +102,14 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
       const t = line.amount.trim();
       if (!line.open || !t) { if (had && k.kind !== "delivery") entries.push({ kind: k.kind, amount: null }); continue; }
       const n = parse(t);
-      if (!Number.isFinite(n) || n < 0) return setError(`Type a number for the ${k.label.toLowerCase()}.`);
-      if (k.kind === "delivery" && n <= 0) return setError("Type what the delivery cost. It can't be ₦0: if an agent or our own rider paid, type the amount and pick who paid it.");
-      if (k.kind === "other" && n > 0 && line.note.trim().length < 3) return setError("Say what the other cost was for.");
-      if (n > 0 && !line.paidBy) return setError(`${k.label}: choose who paid it.`);
-      if (line.paidBy === "agent" && !line.agentId) return setError(`${k.label}: choose which agent paid it.`);
+      if (!Number.isFinite(n) || n < 0) return setError(popProblem(`Type a number for the ${k.label.toLowerCase()}.`));
+      if (k.kind === "delivery" && n <= 0) return setError(popProblem("Type what the delivery cost. It can't be ₦0: if an agent or our own rider paid, type the amount and pick who paid it."));
+      if (k.kind === "other" && n > 0 && line.note.trim().length < 3) return setError(popProblem("Say what the other cost was for."));
+      if (n > 0 && !line.paidBy) return setError(popProblem(`${k.label}: choose who paid it.`));
+      if (line.paidBy === "agent" && !line.agentId) return setError(popProblem(`${k.label}: choose which agent paid it.`));
       entries.push({ kind: k.kind, amount: n, note: line.note.trim() || null, paidBy: n > 0 ? line.paidBy : null, paidByAgentId: line.paidBy === "agent" ? line.agentId : null });
     }
-    if (!carryOver && !entries.some((e) => e.kind === "delivery") && !detail?.costs.some((c) => c.kind === "delivery")) return setError("Type what the delivery cost, then pick who paid it.");
+    if (!carryOver && !entries.some((e) => e.kind === "delivery") && !detail?.costs.some((c) => c.kind === "delivery")) return setError(popProblem("Type what the delivery cost, then pick who paid it."));
     setSaving(true);
     try {
       const r = await waybillCostsApi.save(waybill.id, entries);

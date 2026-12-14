@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bot, CheckCircle2, HelpCircle, MessageSquareReply, Send, UserRound } from "lucide-react";
 import { Modal } from "./WeeklyReportParts";
 import type { WeeklyReportQuestion } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Questions to the manager on one rep's weekly figures (Bright, 29 Oct 2026).
@@ -35,6 +36,7 @@ export function ReportQuestionsModal({ repName, questions, viewerRole, onAsk, on
   const [newText, setNewText] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const ordered = [...questions].sort((a, b) => {
     const rank = { open: 0, answered: 1, accepted: 2 };
     return rank[a.status] - rank[b.status] || a.createdAt.localeCompare(b.createdAt);

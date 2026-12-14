@@ -19,6 +19,7 @@ import { MenuItem, PopoverMenu, Sheet, categoryTone, cardShell, useProductsStock
 import { DateRangeButton, StockOverviewTab, csvDownload, useDateRange, type StockRow } from "./StockOverviewTab";
 import { UploadSheet } from "./UploadSheet";
 import { SubmitReviewWizard } from "./SubmitReviewWizard";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // ── Products & Stock (Bright's designs, 17 Oct 2026) ────────────────────────
 // Seven tabs laid out exactly as the supplied designs: Products, Stock
@@ -319,7 +320,7 @@ export function ProductsStockPage<P extends CatalogProduct>(props: ProductsStock
   };
   const remove = async (item: ProductMedia) => {
     if (!writable) { readOnly(); return; }
-    if (!window.confirm(item.status === "approved" ? "Delete this file from the gallery for everyone?" : "Delete this file?")) return;
+    if (!await askConfirm(item.status === "approved" ? "Delete this file from the gallery for everyone?" : "Delete this file?")) return;
     try {
       await productMediaApi.remove(item.id);
       setMedia((current) => current.filter((entry) => entry.id !== item.id));

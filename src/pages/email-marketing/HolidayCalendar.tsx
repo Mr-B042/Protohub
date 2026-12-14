@@ -6,6 +6,7 @@ import { buildHolidayDesign, type HolidayTier } from "../../lib/email-render";
 import { HOLIDAYS, TIERS, holidayCampaignName, upcomingHolidays } from "./holidays";
 import EmailPreviewGallery from "./EmailPreviewGallery";
 import { DEFAULT_OPTIONS, priceText } from "./wizard-model";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Holiday Calendar (Bright, 9 Nov 2026): every Nigerian holiday and festival
@@ -78,7 +79,7 @@ export default function HolidayCalendar({ campaigns, onClose, onDone, onToast }:
 
   const schedule = async () => {
     if (!designer) return;
-    if (!topId) { setError("The 'Top 20% Spenders' segment is missing, so VIPs can't be kept out of the other versions. Open Audience & Segments once and try again."); return; }
+    if (!topId) { setError(popProblem("The 'Top 20% Spenders' segment is missing, so VIPs can't be kept out of the other versions. Open Audience & Segments once and try again.")); return; }
     setBusy(true); setError("");
     let made = 0;
     try {
@@ -101,7 +102,7 @@ export default function HolidayCalendar({ campaigns, onClose, onDone, onToast }:
       onToast(`Scheduled ${made} holiday emails.`);
       onDone();
     } catch (err) {
-      setError(`${(err as Error).message || "Could not schedule."}${made ? ` (${made} were scheduled before this.)` : ""}`);
+      setError(popProblem(`${(err as Error).message || "Could not schedule."}${made ? ` (${made} were scheduled before this.)` : ""}`));
     } finally { setBusy(false); }
   };
 

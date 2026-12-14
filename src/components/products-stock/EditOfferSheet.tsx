@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { productsApi } from "../../lib/api";
 import type { CatalogProduct } from "./shared";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Edit Offer (Bright's design, 17 Oct 2026). An offer IS a product package:
 // everything marked working here saves to the live package the order form
@@ -131,7 +132,7 @@ export function EditOfferSheet({ product, pkg, products, states, gallery, stockO
     finally { setSaving(false); }
   };
   const remove = async () => {
-    if (!window.confirm(`Delete "${pkg.name}"? It disappears from the order form straight away. Past orders keep their details.`)) return;
+    if (!await askConfirm(`Delete "${pkg.name}"? It disappears from the order form straight away. Past orders keep their details.`)) return;
     setDeleting(true);
     try { await productsApi.deletePackage(product.id, pkg.id); onDeleted(); onToast("Offer deleted."); onClose(); }
     catch (error: any) { onToast(error?.message ?? "Could not delete the offer."); }

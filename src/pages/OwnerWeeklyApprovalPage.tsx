@@ -19,6 +19,7 @@ import WaybillCostsWeekCard from "../components/WaybillCostsWeekCard";
 import { bonusComponentsFull, bonusInitialFinal, buildCompanySnapshot, type CompanyWeeklySnapshot, type ManagerBonusPreview, type MonthlyIncentiveReport, type WeeklyReportSnapshot } from "./weekly-report-model";
 import type { HeadOfSalesReview, LogMissDispute, FineAppeal, WeeklyLogMissRow, ManagerFundTotals, WeeklyBonusQuery, WeeklyCompanyReport, WeeklyReportAuditEntry, WeeklyReportCorrection } from "../lib/api";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
+import { useProblemPopup } from "../lib/problem-popup";
 
 export type WeeklyFinancialSummary = {
   revenue: number;
@@ -102,6 +103,7 @@ export default function OwnerWeeklyApprovalPage({
   const [reopenReason, setReopenReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  useProblemPopup(actionError);
   const [flagsOpen, setFlagsOpen] = useState(true);
 
   useEffect(() => { setRequestChanges(""); setActionError(""); }, [weekStart, company?.status]);

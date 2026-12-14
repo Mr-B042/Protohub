@@ -4,6 +4,7 @@ import { BarChart3, Check, CheckCircle2, ChevronDown, Code2, Diamond, Filter, In
 import { emailMarketingApi, type EmCondition, type EmDesigner, type EmSegment, type EmSegmentPreview } from "../../lib/api";
 import SegmentBuilder, { ConditionRow, defaultValue } from "./SegmentBuilder";
 import { Card, Toggle, btn, count, input, naira } from "./em-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /** Create Segment, built to Bright's design (8 Nov 2026, "Create Segment" window). */
 
@@ -27,6 +28,7 @@ export default function SegmentEditor({ segment, designer, onClose, onDone }: {
   const [preview, setPreview] = useState<EmSegmentPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const options = { fields: designer.conditionFields, products: designer.products, states: designer.states, tags: designer.tags };
 
   useEffect(() => {

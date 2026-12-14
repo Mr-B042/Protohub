@@ -7,6 +7,7 @@ import { addMonths, adTotals, forecast, inRange, labelOf, logisticsBy, monthLabe
 import { useMonthData, useProductRows } from "./data";
 import { GROUP_COLOR, GROUP_LABEL } from "./OverviewTab";
 import { C, Card, Donut, Empty, Field, Kpi, Modal, Pill, btn, delta, downloadCsv, input, select, td, th } from "./ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v)));
 type Table = { title: string; head: string[]; rows: Array<Array<string | number>> };
@@ -160,7 +161,7 @@ export default function ReportsTab(p: TabProps & { picker: ReactNode }) {
               <ul className="m-0 mt-1 list-none space-y-1 p-0">{state.schedules.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-gray-700 dark:text-slate-300">
                   <span>{reports.find((r) => r.schedule === s.report)?.t ?? s.report} · {s.frequency} to {s.emails.join(", ")}{s.lastSentAt ? ` · last sent ${new Date(s.lastSentAt).toLocaleDateString("en-GB")}` : ""}</span>
-                  <button type="button" aria-label="Stop" className={btn.icon} onClick={() => { if (window.confirm("Stop this scheduled email?")) void expenseIntelApi.deleteSchedule(s.id).then(p.reload).catch((e: any) => ctx.toast(e?.message ?? "Could not stop.")); }}><Trash2 className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Stop" className={btn.icon} onClick={async () => { if (await askConfirm("Stop this scheduled email?")) void expenseIntelApi.deleteSchedule(s.id).then(p.reload).catch((e: any) => ctx.toast(e?.message ?? "Could not stop.")); }}><Trash2 className="h-4 w-4" /></button>
                 </li>
               ))}</ul>
             </div>

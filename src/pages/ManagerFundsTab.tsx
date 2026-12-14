@@ -7,6 +7,8 @@ import { Bar, CartesianGrid, Cell, ComposedChart, Pie, PieChart, ResponsiveConta
 import { Modal, Panel, dateTimeText, longDate, nf, shortDay } from "../components/WeeklyReportParts";
 import { expensesApi, managerFundsApi, type ManagerFundLogInput, type WaybillWeekPosition, type ManagerFundOrderCheck, type ManagerFundHeldOrder, type ManagerFundTxn, type ManagerFundWeek, type FundKindKey, waybillCostsApi, WAYBILL_COSTS_FROM } from "../lib/api";
 import { currencySymbol } from "../lib/money-privacy";
+import { askConfirm } from "../lib/ask-confirm";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Manager Funds & Expenses (Bright, 1 Oct 2026). His design called it
@@ -445,6 +447,7 @@ export default function ManagerFundsTab({
   const [formMode, setFormMode] = useState<"entry" | "proof">("entry");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  useProblemPopup(formError);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<ManagerFundTxn | null>(null);
   const [adjusting, setAdjusting] = useState<ManagerFundTxn | null>(null);
@@ -542,7 +545,7 @@ export default function ManagerFundsTab({
     const savedWeek = draft.occurredAt ? sundayOf(draft.occurredAt) : "";
     const otherWeek = !editing && !!data?.weekStart && !!savedWeek && savedWeek !== data.weekStart;
     if (otherWeek && !onGoToWeek
-      && !window.confirm(`This date is in the week of ${weekText(savedWeek)}, not the week you're viewing (${weekText(data!.weekStart)}). It will be recorded in ${weekText(savedWeek)}. Continue?`)) return;
+      && !await askConfirm(`This date is in the week of ${weekText(savedWeek)}, not the week you're viewing (${weekText(data!.weekStart)}). It will be recorded in ${weekText(savedWeek)}. Continue?`)) return;
     setSaving(true);
     setFormError("");
     try {

@@ -7,6 +7,7 @@ import { adTotals, forecast, inRange, lastMonths, logisticsTotals, monthEnd, mon
 import { useAlerts, useMonthData } from "./data";
 import { AlertRow, AlertsModal } from "./alerts";
 import { C, Card, Empty, Field, Kpi, Modal, Pill, btn, delta, downloadCsv, input, td, th } from "./ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 const compact = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v)));
 const PLAN_STATUS: Record<EiPlan["status"], { l: string; tone: "green" | "amber" | "grey" | "blue" }> = {
@@ -133,7 +134,7 @@ export default function OptimizationTab(p: TabProps & { picker: ReactNode }) {
                   <td className={td}><span className="inline-flex items-center gap-1.5"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-100 text-[10px] font-black text-violet-700">{initials(x.ownerName ?? x.ownerDepartment ?? "?")}</span>{x.ownerName ?? (x.ownerDepartment || "—")}</span></td>
                   <td className={`${td} whitespace-nowrap`}>{x.dueDate ? new Date(`${x.dueDate}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—"}</td>
                   <td className={td}><Pill tone={PLAN_STATUS[x.status].tone}>{PLAN_STATUS[x.status].l}</Pill></td>
-                  <td className={td}><span className="flex gap-1"><button type="button" aria-label="Edit" className={btn.icon} onClick={() => setPlanEdit(x)}><Pencil className="h-4 w-4" /></button><button type="button" aria-label="Delete" className={btn.icon} onClick={() => { if (window.confirm(`Delete "${x.title}"?`)) void expenseIntelApi.deletePlan(x.id).then(p.reload).catch((e: any) => ctx.toast(e?.message ?? "Could not delete.")); }}><Trash2 className="h-4 w-4" /></button></span></td>
+                  <td className={td}><span className="flex gap-1"><button type="button" aria-label="Edit" className={btn.icon} onClick={() => setPlanEdit(x)}><Pencil className="h-4 w-4" /></button><button type="button" aria-label="Delete" className={btn.icon} onClick={async () => { if (await askConfirm(`Delete "${x.title}"?`)) void expenseIntelApi.deletePlan(x.id).then(p.reload).catch((e: any) => ctx.toast(e?.message ?? "Could not delete.")); }}><Trash2 className="h-4 w-4" /></button></span></td>
                 </tr>
               ))}</tbody>
             </table></div>

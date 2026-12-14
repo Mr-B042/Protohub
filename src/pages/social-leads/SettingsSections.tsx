@@ -14,6 +14,7 @@ import { LogsModal } from "./AutomationsTab";
 import { Box, DAYS, DayChecks, KpiTile, NotYet, SectionHeader, SetupGuide, TIME_OPTIONS, ToggleRow, copyText, daysLabel, minuteLabel, openAppPage, type Ctx } from "./SettingsTab";
 import { fillTemplate } from "./InboxTab";
 import { CopyPhoneButton } from "../../components/CopyPhoneButton";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // ── Response & SLA ────────────────────────────────────────────────────────
 
@@ -756,7 +757,7 @@ export function AdvancedSection({ ctx }: { ctx: Ctx }) {
   const [testing, setTesting] = useState(false);
   const a = data.data;
   const test = async () => { setTesting(true); try { const r = await socialLeadsApi.testWebhook(); shared.onToast(`The address works (${r.ms} ms).`); data.reload(); } catch (e) { shared.onToast((e as Error).message); } finally { setTesting(false); } };
-  const reset = () => { if (!window.confirm("Put every Social Leads setting back to the starting values? Your templates and holidays are reset too.")) return; ctx.set((x) => ({ ...x, prefs: { ...x.prefs, ...DEFAULT_RESET } as any, sla: { yellow: 2, red: 5, renotify: 10, escalate: 15, reassign: 20 }, autoAssign: true, maxOpenPerRep: 0 })); shared.onToast("Back to the starting values. Save Changes to apply."); };
+  const reset = async () => { if (!await askConfirm("Put every Social Leads setting back to the starting values? Your templates and holidays are reset too.")) return; ctx.set((x) => ({ ...x, prefs: { ...x.prefs, ...DEFAULT_RESET } as any, sla: { yellow: 2, red: 5, renotify: 10, escalate: 15, reassign: 20 }, autoAssign: true, maxOpenPerRep: 0 })); shared.onToast("Back to the starting values. Save Changes to apply."); };
   return (
     <>
       <SectionHeader icon={Settings2} title="Advanced" sub="Advanced configurations for integrations, automations, data, and system performance." right={<>
@@ -777,7 +778,7 @@ export function AdvancedSection({ ctx }: { ctx: Ctx }) {
           <div className="mt-1 flex items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg border border-gray-200 px-2 py-2 text-[12px] dark:border-slate-700">{s.webhookUrl}</code><button type="button" aria-label="Copy" onClick={() => copyText(shared, s.webhookUrl)} className={`${btn.icon} !h-9 !w-9`}><Copy className="h-4 w-4" /></button></div>
           <span className="mt-3 block text-[13px] font-semibold">Webhook Events (seen this week)</span>
           <div className="mt-1 flex flex-wrap gap-1.5">{(a?.eventsSeen ?? []).length ? a!.eventsSeen.map((e) => <span key={e} className="rounded-lg bg-[#F1EEFD] px-2 py-1 text-[12px] font-semibold text-[#5B3FD9]">{EVENT_LABEL[e] ?? e}</span>) : <span className="text-[12.5px] text-gray-500">None yet.</span>}</div>
-          <button type="button" onClick={async () => { if (!window.confirm("Make a new address? The old one stops working.")) return; ctx.replace(await socialLeadsApi.newAddress()); data.reload(); shared.onToast("New address made. Paste it into ManyChat."); }} className={`${btn.ghost} mt-3 !py-2 !text-[13px]`}><RotateCcw className="h-4 w-4" />Make a new address</button>
+          <button type="button" onClick={async () => { if (!await askConfirm("Make a new address? The old one stops working.")) return; ctx.replace(await socialLeadsApi.newAddress()); data.reload(); shared.onToast("New address made. Paste it into ManyChat."); }} className={`${btn.ghost} mt-3 !py-2 !text-[13px]`}><RotateCcw className="h-4 w-4" />Make a new address</button>
         </Box>
         <Box icon={RefreshCw} title="Data Sync & Import" sub="Control how data is synchronized between platforms.">
           <ToggleRow label="Auto-sync with Manychat" on={d.prefs.autoCreate} onChange={(v) => setPrefs({ autoCreate: v })} />

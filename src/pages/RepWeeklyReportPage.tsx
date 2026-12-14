@@ -16,6 +16,7 @@ import { MyFinesPanel } from "../components/FineAppealParts";
 import { HeadOfSalesBadge } from "../components/HeadOfSalesParts";
 import { CheckCircle2, Info, SearchCheck } from "lucide-react";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Sales Rep -> Send Weekly Report (Bright's image 1, 1 Oct 2026).
@@ -96,6 +97,7 @@ export default function RepWeeklyReportPage({
   const [responses, setResponses] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  useProblemPopup(submitError);
   const [search, setSearch] = useState("");
   const [productFilter, setProductFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -662,6 +664,7 @@ function BonusCheckModal({ weekStart, weekEnd, finalBonus, onClose, onRun, onSen
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [disagree, setDisagree] = useState("");
   const refs = refsText.split(/[\s,]+/).map((ref) => ref.replace(/^#/, "").trim()).filter(Boolean).slice(0, 20);
   const field = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-[13px] text-gray-800 outline-none focus:border-[#1F8FE0] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";

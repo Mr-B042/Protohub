@@ -6,6 +6,7 @@ import { CountdownStrip } from "../../components/FineCountdown";
 import { logsCountdown, stockCheckCountdown, waybillNoticeCountdown, waybillSessionCountdown } from "../../lib/inventory-deadlines";
 import { useLiveNow } from "../waybill-follow-up/Timers";
 import { Banner, Chips, Empty, ErrorCard, Kpi, PageHeader, RangeBar, TabBar, SearchBox, Select, addDays, countdown, dayLabel, lagosToday, naira, sundayOf, surface, timeAt, type DateWindow } from "../stock-check/dash-ui";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Logistics Weekly Bonus (Bright, 2 Dec 2026), as a clean dashboard:
@@ -361,7 +362,7 @@ function CancelModal({ row, onClose, onDone }: { row: ChargeRow; onClose: () => 
   const submit = async () => {
     setSaving(true);
     try { await logisticsBonusApi.cancelCharge(row.charge!.id, note.trim(), row.charge!.kind); onDone(); }
-    catch (saveError: any) { setError(String(saveError?.message ?? "Could not cancel the charge. Try again.")); }
+    catch (saveError: any) { setError(popProblem(String(saveError?.message ?? "Could not cancel the charge. Try again."))); }
     finally { setSaving(false); }
   };
   return (
@@ -468,18 +469,18 @@ function SettingsForm({ data, onSaved }: { data: LbPage; onSaved: () => void }) 
   const save = async () => {
     const off = form.daysOff.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean);
     const bad = off.find((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d));
-    if (bad) { setError(`"${bad}" is not a date. Write days off like 2026-12-25.`); return; }
+    if (bad) { setError(popProblem(`"${bad}" is not a date. Write days off like 2026-12-25.`)); return; }
     const values = [num(form.weekly), num(form.perPiece), num(form.stockAmount), num(form.stockHour), num(form.fix), num(form.review), num(form.check)];
-    if (values.some((v) => !Number.isFinite(v) || v < 0)) { setError("Amounts and hours must be numbers."); return; }
-    if (num(form.due) > 23 || num(form.charge) > 23 || !Number.isFinite(num(form.due)) || !Number.isFinite(num(form.charge))) { setError("Hours must be 0 to 23 (9 = 9 AM)."); return; }
-    if (num(form.charge) < num(form.due)) { setError("The charge hour can't be before the due hour."); return; }
-    if (num(form.stockHour) > 23) { setError("The stock check hour must be 0 to 23 (12 = noon)."); return; }
-    if (num(form.fix) < 5 || num(form.fix) > 240) { setError("Minutes to fix must be between 5 and 240."); return; }
+    if (values.some((v) => !Number.isFinite(v) || v < 0)) { setError(popProblem("Amounts and hours must be numbers.")); return; }
+    if (num(form.due) > 23 || num(form.charge) > 23 || !Number.isFinite(num(form.due)) || !Number.isFinite(num(form.charge))) { setError(popProblem("Hours must be 0 to 23 (9 = 9 AM).")); return; }
+    if (num(form.charge) < num(form.due)) { setError(popProblem("The charge hour can't be before the due hour.")); return; }
+    if (num(form.stockHour) > 23) { setError(popProblem("The stock check hour must be 0 to 23 (12 = noon).")); return; }
+    if (num(form.fix) < 5 || num(form.fix) > 240) { setError(popProblem("Minutes to fix must be between 5 and 240.")); return; }
     setSaving(true); setError("");
     try {
       await logisticsBonusApi.saveSettings({ deadlineHour: Math.round(num(form.due)), chargeHour: Math.round(num(form.charge)), weeklyAmount: Math.round(values[0]), perPiece: Math.round(values[1]), stockCheckAmount: Math.round(values[2]), stockCheckHour: Math.round(values[3]), stockCheckFixMinutes: Math.round(values[4]), reviewDeduction: Math.round(values[5]), waybillCheckAmount: Math.round(values[6]), daysOff: off });
       onSaved();
-    } catch (saveError: any) { setError(String(saveError?.message ?? "Could not save. Try again.")); }
+    } catch (saveError: any) { setError(popProblem(String(saveError?.message ?? "Could not save. Try again."))); }
     finally { setSaving(false); }
   };
   const field = "mt-1 h-10 w-full rounded-xl border border-gray-200 px-3 text-[14px] font-normal dark:border-slate-700 dark:bg-slate-800";

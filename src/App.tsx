@@ -191,6 +191,7 @@ import {
 import { isRecentErrorMessage } from "./lib/api";
 import { SuccessToast } from "./components/SuccessToast";
 import { ErrorPopup } from "./components/ErrorPopup";
+import { ConfirmHost, ConfirmPopup } from "./components/ConfirmPopup";
 import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
 import { NIGERIA_STATES, canonicalOrderState, UNPLACED_ORDER_STATE } from "./lib/nigeria";
@@ -325,6 +326,8 @@ const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingP
 const LoanTurnoverPage = lazyPage(() => import("./pages/loans/LoanTurnoverPage"));
 import { WaybillCostsModal } from "./components/WaybillCostsModal";
 import { usesWaybillCosts as waybillUsesCosts } from "./lib/api";
+import { askConfirm } from "./lib/ask-confirm";
+import { popProblem, useProblemListener, useProblemPopup } from "./lib/problem-popup";
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -9702,6 +9705,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [salesCloserSection, setSalesCloserSection] = useState<SalesCloserSection>("overview");
   const [salesLeadSaving, setSalesLeadSaving] = useState(false);
   const [salesLeadError, setSalesLeadError] = useState("");
+  useProblemPopup(salesLeadError);
   const [salesLeads, setSalesLeads] = useState<SalesLead[]>([]);
   const [salesLeadsLoading, setSalesLeadsLoading] = useState(false);
   const [salesLeadsListError, setSalesLeadsListError] = useState("");
@@ -10543,7 +10547,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       showToast(targetEditingId ? "Target updated." : "Target period created.");
       setTargetEditingId(null);
     } catch (err: any) {
-      setTargetsError(err?.message ?? "Could not save that target.");
+      setTargetsError(popProblem(err?.message ?? "Could not save that target."));
     } finally {
       setTargetSaving(false);
     }
@@ -10590,7 +10594,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const deleteTargetPeriod = async (target: TargetPeriod) => {
     // Deleting cascades to the daily trail, the incentive and any assigned
     // recovery work, so this asks before it does it.
-    if (!window.confirm(
+    if (!await askConfirm(
       `Delete the ${target.productName ?? "product"} target for ${target.periodStart.slice(0, 7)}?\n\n`
       + "Its daily snapshot trail, incentive and recovery actions go with it. This cannot be undone."
     )) return;
@@ -10603,7 +10607,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       setTargetProgress(next ? await targetPeriodsApi.progress(next.id) : null);
       showToast(`Target deleted${result.snapshotsRemoved > 0 ? ` with ${result.snapshotsRemoved} daily snapshot(s)` : ""}.`);
     } catch (err: any) {
-      setTargetsError(err?.message ?? "Could not delete that target.");
+      setTargetsError(popProblem(err?.message ?? "Could not delete that target."));
     }
   };
 
@@ -10635,7 +10639,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         adSpendCeiling: String(s.adSpendCeiling)
       }));
     } catch (err: any) {
-      setTargetsError(err?.message ?? "Could not build a suggestion.");
+      setTargetsError(popProblem(err?.message ?? "Could not build a suggestion."));
     } finally {
       setTargetSuggesting(false);
     }
@@ -10648,7 +10652,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     try {
       setTargetProgress(await targetPeriodsApi.progress(id));
     } catch (err: any) {
-      setTargetsError(err?.message ?? "Could not load that target.");
+      setTargetsError(popProblem(err?.message ?? "Could not load that target."));
       setTargetProgress(null);
     } finally {
       setTargetsLoading(false);
@@ -11557,6 +11561,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [weeklyAcctReportPay, setWeeklyAcctReportPay] = useState<{ weekStart: string; byRep: Record<string, number> } | null>(null);
   const [weeklyAccountingLoading, setWeeklyAccountingLoading] = useState(false);
   const [weeklyAccountingError, setWeeklyAccountingError] = useState("");
+  useProblemPopup(weeklyAccountingError);
   const [financeSummaryData, setFinanceSummaryData] = useState<FinanceSummaryDataset | null>(null);
   const [financeSummaryLoading, setFinanceSummaryLoading] = useState(false);
   const [financeSummaryError, setFinanceSummaryError] = useState("");
@@ -14273,12 +14278,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [headOfSalesCallReviewFormOpen, setHeadOfSalesCallReviewFormOpen] = useState(false);
   const [headOfSalesCallReviewSaving, setHeadOfSalesCallReviewSaving] = useState(false);
   const [headOfSalesCallReviewError, setHeadOfSalesCallReviewError] = useState("");
+  useProblemPopup(headOfSalesCallReviewError);
   const [headOfSalesCallReviewForm, setHeadOfSalesCallReviewForm] = useState({
     customerName: "", calledAt: "", durationMinutes: "", outcome: "", starScore: "", reviewerNotes: ""
   });
   const [headOfSalesActionItemFormOpen, setHeadOfSalesActionItemFormOpen] = useState(false);
   const [headOfSalesActionItemSaving, setHeadOfSalesActionItemSaving] = useState(false);
   const [headOfSalesActionItemError, setHeadOfSalesActionItemError] = useState("");
+  useProblemPopup(headOfSalesActionItemError);
   const [headOfSalesActionItemForm, setHeadOfSalesActionItemForm] = useState({ description: "", targetCount: "", targetIsPercentage: false, dueDate: "" });
   const [headOfSalesInitiatives, setHeadOfSalesInitiatives] = useState<any[]>([]);
   const [headOfSalesInitiativeStats, setHeadOfSalesInitiativeStats] = useState({ activeCount: 0, completedThisWeekCount: 0, totalIncrementalRevenue: 0, customersImpacted: 0, upgradesGenerated: 0 });
@@ -14335,6 +14342,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [headOfSalesBonusSettingsDraft, setHeadOfSalesBonusSettingsDraft] = useState<any[]>([]);
   const [headOfSalesBonusSettingsSaving, setHeadOfSalesBonusSettingsSaving] = useState(false);
   const [headOfSalesBonusSettingsError, setHeadOfSalesBonusSettingsError] = useState("");
+  useProblemPopup(headOfSalesBonusSettingsError);
   const [pdaSubPage, setPdaSubPage] = useState<PdaSubPage>("Overview");
   const [pdaAgents, setPdaAgents] = useState<PersonalDeliveryAgentRow[]>([]);
   const [pdaOverview, setPdaOverview] = useState<PersonalDeliveryAgentOverview | null>(null);
@@ -14460,6 +14468,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [pdaMediaUrl, setPdaMediaUrl] = useState("");
   const [pdaMediaLoading, setPdaMediaLoading] = useState(false);
   const [pdaMediaError, setPdaMediaError] = useState("");
+  useProblemPopup(pdaMediaError);
   // Image zoom/pan. 1 = fit to the stage. Panning is only meaningful once
   // zoomed past fit, so it resets whenever zoom returns to 1.
   const [pdaMediaZoom, setPdaMediaZoom] = useState(1);
@@ -17079,6 +17088,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   }>>([]);
   const [extraItemsSaving, setExtraItemsSaving] = useState(false);
   const [extraItemsError, setExtraItemsError] = useState("");
+  useProblemPopup(extraItemsError);
   const [extraItemsAdjustTotal, setExtraItemsAdjustTotal] = useState(true);
 
   const openExtraItemsModal = (order: TrackedOrder) => {
@@ -31736,6 +31746,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const showProblem = (message: string) => { setToast(message); setToastIsProblem(true); setToastNonce((n) => n + 1); };
   // Empty required boxes and taps on greyed-out buttons explain themselves (audit, 14 Dec 2026).
   useFormProblemExplainer(showProblem);
+  // Screens with their own red error line pop it up too (lib/problem-popup.ts).
+  useProblemListener(showProblem);
   const loadDeliveryGoals = useCallback(async () => {
     if (!(currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager")) return;
     try {
@@ -31833,7 +31845,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
   };
   const undoChallengeIncentivePaid = async (challengeId: string, line: { kind: string; personId: string | null; personName: string }) => {
-    if (!window.confirm(`Undo the payment record for ${line.personName}?`)) return;
+    if (!await askConfirm(`Undo the payment record for ${line.personName}?`)) return;
     try {
       await managerProductChallengesApi.undoIncentivePaid(challengeId, { kind: line.kind, personId: line.personId });
       await reloadChallengesInPlace();
@@ -47173,7 +47185,7 @@ ${waybillLineItems(w).length > 1
       return cart && cart.status !== "Converted";
     });
     if (ids.length === 0) { showToast("Those carts are already converted."); return; }
-    if (!window.confirm(`Assign ${ids.length} cart${ids.length === 1 ? "" : "s"} to ${repName}? They will appear on that rep's dashboard.`)) return;
+    if (!await askConfirm(`Assign ${ids.length} cart${ids.length === 1 ? "" : "s"} to ${repName}? They will appear on that rep's dashboard.`)) return;
 
     const snapshots = new Map(abandonedCarts.filter((c) => ids.includes(c.id)).map((c) => [c.id, c]));
     setAbandonedCarts((value) =>
@@ -52002,7 +52014,7 @@ ${waybillLineItems(w).length > 1
     const voidAttemptForCorrection = async (attempt: any) => {
       const reason = (salesExpansionAuditNote[attempt.id] ?? "").trim();
       if (reason.length < 5) { showToast("Add a clear correction reason first."); return; }
-      if (!window.confirm(`Void the active sales log for ${attempt.orderId}? Order items will stay unchanged until reviewed.`)) return;
+      if (!await askConfirm(`Void the active sales log for ${attempt.orderId}? Order items will stay unchanged until reviewed.`)) return;
       try {
         await salesExpansionApi.voidForCorrection(attempt.id, reason);
         setSalesExpansionAuditNote((value) => ({ ...value, [attempt.id]: "" }));
@@ -52753,7 +52765,7 @@ ${waybillLineItems(w).length > 1
       await headOfSalesApi.saveWeeklyReport(buildWeeklyReportSavePayload());
       await loadHeadOfSalesWeeklyReport();
     } catch (error: any) {
-      setHeadOfSalesWeeklyReportError(error?.message ?? "Could not save the draft.");
+      setHeadOfSalesWeeklyReportError(popProblem(error?.message ?? "Could not save the draft."));
     } finally {
       setHeadOfSalesWeeklyReportSaving(false);
     }
@@ -52770,7 +52782,7 @@ ${waybillLineItems(w).length > 1
       await headOfSalesApi.submitWeeklyReport({ repId: headOfSalesViewingId, weekStart: headOfSalesResolvedWeekStart });
       await loadHeadOfSalesWeeklyReport();
     } catch (error: any) {
-      setHeadOfSalesWeeklyReportError(error?.message ?? "Could not submit the report.");
+      setHeadOfSalesWeeklyReportError(popProblem(error?.message ?? "Could not submit the report."));
     } finally {
       setHeadOfSalesWeeklyReportSubmitting(false);
     }
@@ -52814,7 +52826,7 @@ ${waybillLineItems(w).length > 1
       });
       await loadHeadOfSalesBonus();
     } catch (error: any) {
-      setHeadOfSalesBonusError(error?.message ?? "Could not save the bonus.");
+      setHeadOfSalesBonusError(popProblem(error?.message ?? "Could not save the bonus."));
     } finally {
       setHeadOfSalesBonusSaving(false);
     }
@@ -52828,7 +52840,7 @@ ${waybillLineItems(w).length > 1
       await headOfSalesApi.markBonusPaid({ repId: headOfSalesViewingId, weekStart: headOfSalesResolvedWeekStart });
       await loadHeadOfSalesBonus();
     } catch (error: any) {
-      setHeadOfSalesBonusError(error?.message ?? "Could not mark the bonus paid.");
+      setHeadOfSalesBonusError(popProblem(error?.message ?? "Could not mark the bonus paid."));
     } finally {
       setHeadOfSalesBonusMarkingPaid(false);
     }
@@ -52872,7 +52884,7 @@ ${waybillLineItems(w).length > 1
       void loadHeadOfSalesOverview();
       void loadHeadOfSalesScorecard();
     } catch (error: any) {
-      setHeadOfSalesScorecardSettingsError(error?.message ?? "Could not save scorecard settings.");
+      setHeadOfSalesScorecardSettingsError(popProblem(error?.message ?? "Could not save scorecard settings."));
     } finally {
       setHeadOfSalesScorecardSaving(false);
     }
@@ -53629,7 +53641,7 @@ ${waybillLineItems(w).length > 1
 
   const pdaLinkPortalLogin = async (agentId: string, agentName: string, currentlyLinked: boolean) => {
     if (currentlyLinked) {
-      if (!window.confirm(`Remove portal access for ${agentName}? They will not be able to sign in or update deliveries.`)) return;
+      if (!await askConfirm(`Remove portal access for ${agentName}? They will not be able to sign in or update deliveries.`)) return;
       try {
         await personalDeliveryAgentsApi.linkPortalLogin(agentId, null);
         showToast("Portal access removed.");
@@ -54100,7 +54112,7 @@ ${waybillLineItems(w).length > 1
   const pdaAgentAccessReset = async (agentId: string, options: PortalSendOptions) => {
     const row = pdaAgentAccess?.rows.find((entry) => entry.id === agentId);
     const agentName = row?.fullName ?? "this agent";
-    if (!window.confirm(`Reset ${agentName}'s portal password? Their current one stops working immediately and any open session is signed out.`)) return;
+    if (!await askConfirm(`Reset ${agentName}'s portal password? Their current one stops working immediately and any open session is signed out.`)) return;
     setPdaSaving(true);
     try {
       const result = await personalDeliveryAgentsApi.resetPortalPassword(agentId, options);
@@ -54160,7 +54172,7 @@ ${waybillLineItems(w).length > 1
 
   const pdaAgentAccessSignOutAll = async (agentId: string) => {
     const agentName = pdaAgentAccess?.rows.find((entry) => entry.id === agentId)?.fullName ?? "this agent";
-    if (!window.confirm(`Sign ${agentName} out of every device? They will need their password to get back in.`)) return;
+    if (!await askConfirm(`Sign ${agentName} out of every device? They will need their password to get back in.`)) return;
     setPdaSaving(true);
     try {
       const result = await personalDeliveryAgentsApi.signOutAllDevices(agentId);
@@ -54195,7 +54207,7 @@ ${waybillLineItems(w).length > 1
   };
 
   const pdaResetPortalPassword = async (agentId: string, agentName: string) => {
-    if (!window.confirm(`Reset ${agentName}'s portal password? Their current one stops working immediately.`)) return;
+    if (!await askConfirm(`Reset ${agentName}'s portal password? Their current one stops working immediately.`)) return;
     setPdaSaving(true);
     try {
       const result = await personalDeliveryAgentsApi.resetPortalPassword(agentId);
@@ -61743,7 +61755,7 @@ ${waybillLineItems(w).length > 1
       const warning = accountStatus === "Terminated"
         ? `Terminate ${agentName}? This is the end of the relationship - their record and history stay for audit, but they stop being assignable.`
         : `Suspend ${agentName}? They go offline immediately and cannot be assigned new deliveries.`;
-      if (!window.confirm(warning)) return;
+      if (!await askConfirm(warning)) return;
     }
     const reason = verb === "Reactivate"
       ? "Reactivated"
@@ -74761,7 +74773,7 @@ ${waybillLineItems(w).length > 1
                             <div className="flex shrink-0 gap-1">
                               <button type="button" onClick={() => setTemplateEditing(t)} className="!min-h-0 rounded-md border border-slate-200/80 px-2 py-1 text-[11px] font-bold text-gray-600 hover:bg-slate-50">Edit</button>
                               <button type="button" onClick={async () => {
-                                if (!window.confirm(`Deactivate "${t.name}"? Past sends keep showing what was actually sent.`)) return;
+                                if (!await askConfirm(`Deactivate "${t.name}"? Past sends keep showing what was actually sent.`)) return;
                                 try { await recoveryTemplatesApi.deactivate(t.id); showToast("Template deactivated."); reloadRecoveryTemplates(); }
                                 catch (err: any) { showToast(err?.message ?? "Could not deactivate."); }
                               }} className="!min-h-0 rounded-md border border-slate-200/80 px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50">Remove</button>
@@ -74918,7 +74930,7 @@ ${waybillLineItems(w).length > 1
                     className="!min-h-0 rounded-lg bg-[#1F8FE0] px-4 py-2 text-sm font-black text-white disabled:opacity-60"
                     onClick={async () => {
                       if (!template) return;
-                      if (!window.confirm(`Send "${template.name}" to ${willSend.length} customer${willSend.length === 1 ? "" : "s"} on WhatsApp? This cannot be undone.`)) return;
+                      if (!await askConfirm(`Send "${template.name}" to ${willSend.length} customer${willSend.length === 1 ? "" : "s"} on WhatsApp? This cannot be undone.`)) return;
                       setBroadcastSending(true);
                       setBroadcastProgress({ done: 0, total: willSend.length, failed: 0 });
                       const delivered: Array<{ templateId: string; orderId: string | null; customerName: string; customerPhone: string; channel: "whatsapp" }> = [];
@@ -90123,7 +90135,7 @@ ${waybillLineItems(w).length > 1
                       // The server refuses once anything has moved through the
                       // account and says what blocked it; this only stops an
                       // accidental click on an empty one.
-                      if (!window.confirm(`Remove ${name}? This is only possible while nothing has moved through it.`)) return;
+                      if (!await askConfirm(`Remove ${name}? This is only possible while nothing has moved through it.`)) return;
                       await runBankAction(() => cashFlowApi.deleteAccount(id), `${name} removed.`);
                     },
                     onRefresh: () => void loadBankAccounts()
@@ -103040,27 +103052,11 @@ ${waybillLineItems(w).length > 1
 
       {/* Premium in-app confirm dialog - replaces all window.confirm() popups */}
       {confirmDialog && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 dark:bg-[rgba(3,7,18,0.82)] p-4" onClick={() => setConfirmDialog(null)}>
-          <div className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#0f1822] p-6 flex flex-col gap-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start gap-3">
-              <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg ${confirmDialog.danger ? "bg-red-100 dark:bg-red-500/15" : "bg-amber-100 dark:bg-amber-500/15"}`}>
-                {confirmDialog.danger ? "⚠️" : "❓"}
-              </span>
-              <div className="min-w-0">
-                <p className="m-0 text-sm font-bold text-gray-900 dark:text-slate-100 leading-snug">{confirmDialog.message}</p>
-                {confirmDialog.detail && <p className="m-0 mt-1 text-xs text-gray-500 dark:text-slate-400 leading-relaxed">{confirmDialog.detail}</p>}
-              </div>
-            </div>
-            <div className="flex gap-2 justify-end">
-              <button className="!min-h-0 px-4 py-2 rounded-lg border border-gray-200 dark:border-slate-700 text-sm font-semibold text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-800/60 transition-colors" onClick={() => setConfirmDialog(null)}>Cancel</button>
-              <button
-                className={`!min-h-0 px-4 py-2 rounded-lg text-sm font-bold text-white transition-colors ${confirmDialog.danger ? "bg-red-600 hover:bg-red-700" : "bg-[#1F8FE0] hover:bg-blue-700"}`}
-                onClick={() => { confirmDialog.onConfirm(); setConfirmDialog(null); }}
-              >{confirmDialog.confirmLabel ?? "Confirm"}</button>
-            </div>
-          </div>
-        </div>
+        <ConfirmPopup message={confirmDialog.message} detail={confirmDialog.detail} confirmLabel={confirmDialog.confirmLabel} danger={confirmDialog.danger}
+          onConfirm={() => { const run = confirmDialog.onConfirm; setConfirmDialog(null); run(); }} onCancel={() => setConfirmDialog(null)} />
       )}
+      {/* askConfirm() questions from any screen (lib/ask-confirm.ts). */}
+      <ConfirmHost />
 
       {managerActionDialog && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 dark:bg-[rgba(3,7,18,0.86)] p-4">

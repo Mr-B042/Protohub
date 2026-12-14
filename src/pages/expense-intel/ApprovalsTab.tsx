@@ -7,6 +7,7 @@ import type { TabProps } from "./context";
 import { labelOf, sum } from "./model";
 import { CategoryPill } from "./rows";
 import { C, Card, Donut, Empty, Field, Kpi, Modal, Pill, SERIES, btn, delta, downloadCsv, input, select, td, th } from "./ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 const lagosDay = (iso: string) => new Date(new Date(iso).getTime() + 3600_000).toISOString().slice(0, 10);
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
@@ -226,7 +227,7 @@ function RequestDetails({ p, r, productName, canDecide, needs }: { p: TabProps; 
         </>
       )}
       {r.status === "pending" && r.requestedBy === p.state.me.id && (
-        <button type="button" disabled={busy} className={`${btn.outline} mt-3 w-full justify-center !text-rose-600`} onClick={() => { if (window.confirm(`Withdraw ${r.code}?`)) { setBusy(true); void expenseIntelApi.withdraw(r.id).then(() => { p.ctx.toast("Request withdrawn."); p.reload(); }).catch((e: any) => p.ctx.toast(e?.message ?? "Could not withdraw.")).finally(() => setBusy(false)); } }}><Trash2 className="h-4 w-4" />Withdraw request</button>
+        <button type="button" disabled={busy} className={`${btn.outline} mt-3 w-full justify-center !text-rose-600`} onClick={async () => { if (await askConfirm(`Withdraw ${r.code}?`)) { setBusy(true); void expenseIntelApi.withdraw(r.id).then(() => { p.ctx.toast("Request withdrawn."); p.reload(); }).catch((e: any) => p.ctx.toast(e?.message ?? "Could not withdraw.")).finally(() => setBusy(false)); } }}><Trash2 className="h-4 w-4" />Withdraw request</button>
       )}
     </Card>
   );

@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Info, Landmark, Layers, Lock, Truck, X } from "lucide-react";
 import { stockBuyingApi, type StockAutoFund, type StockFundData } from "../../lib/api";
 import { currencySymbol, money } from "../../lib/money-privacy";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 // Stock Fund (Bright, 5 Dec 2026, design 2). Money kept only for buying stock.
 // Each finished week: move the stock money (product cost inside the agents'
@@ -110,7 +112,7 @@ export function StockFundTab({ onToast, onChanged }: { onToast: (m: string) => v
 
   const undo = async () => {
     if (!data?.week.move) return;
-    if (!window.confirm("Undo \"I have moved it\" for this week? Only do this if it was ticked by mistake.")) return;
+    if (!await askConfirm("Undo \"I have moved it\" for this week? Only do this if it was ticked by mistake.")) return;
     setBusy(true);
     try { await stockBuyingApi.undoMove(data.week.weekStart); onToast("Move undone."); refresh(); }
     catch (err) { onToast((err as Error).message || "Could not undo the move. Try again."); }
@@ -294,7 +296,7 @@ function SetupDialog({ data, onClose, onSaved }: { data: StockFundData; onClose:
   const [saving, setSaving] = useState(false);
   const save = async () => {
     const value = parseMoney(amount);
-    if (!Number.isFinite(value)) return setError("Type how much is in the Stock account today, like 2500000. Type 0 if it is empty.");
+    if (!Number.isFinite(value)) return setError(popProblem("Type how much is in the Stock account today, like 2500000. Type 0 if it is empty."));
     setSaving(true); setError(null);
     try { await stockBuyingApi.setupFund({ bankAccountId: accountId || null, openingAmount: value, startedOn }); onSaved(); }
     catch (err) { setError((err as Error).message || "The Stock Fund was not saved. Try again."); }
@@ -337,8 +339,8 @@ function MoveDialog({ data, onClose, onSaved }: { data: StockFundData; onClose: 
   const value = parseMoney(amount);
   const short = Number.isFinite(value) && value < w.stockMoney - 0.5;
   const save = async () => {
-    if (!Number.isFinite(value)) return setError("Type how much you moved, like 1920000.");
-    if (short && !note.trim()) return setError("You moved less than the stock money. Type why, so it is on record.");
+    if (!Number.isFinite(value)) return setError(popProblem("Type how much you moved, like 1920000."));
+    if (short && !note.trim()) return setError(popProblem("You moved less than the stock money. Type why, so it is on record."));
     setSaving(true); setError(null);
     try { await stockBuyingApi.markMoved({ weekStart: w.weekStart, amount: value, note: note.trim() || null }); onSaved(); }
     catch (err) { setError((err as Error).message || "The move was not saved. Try again."); }

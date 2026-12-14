@@ -9,6 +9,7 @@ import EmailFrame, { DRAG_TYPE } from "./EmailFrame";
 import { ModalShell } from "./AudiencePage";
 import { Card, btn, input, select } from "./em-ui";
 import { fieldsFor, priceText, type Draft } from "./wizard-model";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /** Step 3, Design Email (image 46): blocks on the left, the email in the middle, the picked block's settings on the right. */
 
@@ -115,8 +116,8 @@ export default function StepDesign({ draft, designer, onChange, onSendTest, onDe
     setSelectedId(blocks[Math.min(at, blocks.length - 1)]?.id ?? null);
   };
   const duplicate = () => { if (selected) insert({ ...selected, id: blockId() } as EmailBlock, selected.id, "after"); };
-  const applyTemplate = (key: string, saved?: EmailDesign) => {
-    if (design.touched && !window.confirm("Start again from this template? Your changes to the email will be replaced (Undo brings them back).")) return;
+  const applyTemplate = async (key: string, saved?: EmailDesign) => {
+    if (design.touched && !await askConfirm("Start again from this template? Your changes to the email will be replaced (Undo brings them back).")) return;
     const next = saved ? { ...normalizeDesign(saved)!, blocks: normalizeDesign(saved)!.blocks.map((block) => ({ ...block, id: blockId() })) } : buildTemplateDesign(key, fields);
     commit({ ...next, touched: true });
     setSelectedId(next.blocks[0]?.id ?? null);
@@ -173,7 +174,7 @@ export default function StepDesign({ draft, designer, onChange, onSendTest, onDe
                 {savedBlocks.length ? savedBlocks.map((row) => (
                   <div key={row.id} draggable onDragStart={(event) => event.dataTransfer.setData(DRAG_TYPE, `saved:${row.id}`)} className="flex items-center gap-2 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[12.5px] dark:border-slate-700">
                     <button type="button" onClick={() => addType(`saved:${row.id}`, selectedId, "after")} className="!min-h-0 min-w-0 flex-1 truncate text-left font-semibold text-gray-800 dark:text-slate-200">{row.name}</button>
-                    <button type="button" aria-label="Delete saved block" onClick={async () => { if (!window.confirm(`Delete "${row.name}"?`)) return; await emailMarketingApi.deleteItem(row.id); await onDesignerChanged(); }} className="!min-h-0 text-gray-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button type="button" aria-label="Delete saved block" onClick={async () => { if (!await askConfirm(`Delete "${row.name}"?`)) return; await emailMarketingApi.deleteItem(row.id); await onDesignerChanged(); }} className="!min-h-0 text-gray-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 )) : <p className="m-0 text-[12px] text-gray-500">Pick a block, then Settings › Save for reuse.</p>}
               </div>
@@ -279,7 +280,7 @@ export default function StepDesign({ draft, designer, onChange, onSendTest, onDe
                 </button>
                 <div className="flex items-center justify-between px-2 py-1.5 text-[12.5px] font-semibold text-gray-800 dark:text-slate-200">
                   <span className="truncate">{row.name}</span>
-                  <button type="button" aria-label="Delete template" onClick={async () => { if (!window.confirm(`Delete "${row.name}"?`)) return; await emailMarketingApi.deleteItem(row.id); await onDesignerChanged(); }} className="!min-h-0 text-gray-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button type="button" aria-label="Delete template" onClick={async () => { if (!await askConfirm(`Delete "${row.name}"?`)) return; await emailMarketingApi.deleteItem(row.id); await onDesignerChanged(); }} className="!min-h-0 text-gray-400 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}

@@ -8,6 +8,7 @@ import StepDesign from "./StepDesign";
 import { DEFAULT_OPTIONS, type Draft } from "./wizard-model";
 import { CHECK_OPTIONS, checkQuestion, waitText, type ActionKey } from "./automation-model";
 import { ErrorNote, btn, input, select } from "./em-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /** Editing one step of an automation, choosing a new step, and Test Flow. */
 
@@ -124,6 +125,7 @@ export function EmailStepEditor({ node, goal, designer, onSave, onClose, onToast
   const [step, setStep] = useState(node);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const draft: Draft = useMemo(() => ({
     id: null, name: step.name, goal, subject: step.email.subject, subjectB: "", preheader: step.email.preheader, offerType: "custom", productId: step.email.productId,
     offer: { on: false, title: "", benefit: "" }, audience: { source: "all" },
@@ -192,6 +194,7 @@ export function TestFlowModal({ name, flow, designer, onClose, onToast }: { name
   const [to, setTo] = useState(designer?.userEmail ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const rows: Array<{ depth: number; at: number; text: string; tone?: "yes" | "no" }> = [];
   const walk = (nodes: EmFlowNode[], depth: number, start: number): number => {
     let day = start;

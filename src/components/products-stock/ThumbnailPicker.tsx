@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ImagePlus } from "lucide-react";
 import type { ProductMedia } from "../../lib/api";
 import { Sheet } from "./shared";
+import { popProblem } from "../../lib/problem-popup";
 
 // Change a video's thumbnail (Bright, 24 Oct 2026). The one made at upload is a
 // frame about 1 second in, which is black when the clip fades in. Here the
@@ -77,21 +78,21 @@ export function ThumbnailPicker({ item, onClose, onSave }: {
 
   const pickPicture = (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) { setError("That is not a picture. Pick a JPG, PNG or WebP photo."); return; }
+    if (!file.type.startsWith("image/")) { setError(popProblem("That is not a picture. Pick a JPG, PNG or WebP photo.")); return; }
     setError("");
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => { setChosen(toJpeg(img, img.naturalWidth, img.naturalHeight)); URL.revokeObjectURL(url); };
-    img.onerror = () => { setError("That picture could not be opened. Try another one."); URL.revokeObjectURL(url); };
+    img.onerror = () => { setError(popProblem("That picture could not be opened. Try another one.")); URL.revokeObjectURL(url); };
     img.src = url;
   };
 
   const save = async () => {
-    if (!chosen) { setError("Pick a picture first, then save."); return; }
+    if (!chosen) { setError(popProblem("Pick a picture first, then save.")); return; }
     setSaving(true);
     setError("");
     try { await onSave(chosen); onClose(); }
-    catch (err: any) { setError(err?.message ?? "Could not save the thumbnail."); }
+    catch (err: any) { setError(popProblem(err?.message ?? "Could not save the thumbnail.")); }
     finally { setSaving(false); }
   };
 

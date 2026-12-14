@@ -11,6 +11,7 @@ import {
   AUTOSTART_HOW, BRAND_NAMES, CallRecorder, autoRecordDone, autoRecordHow, autostartDone, callRecorderAvailable, inAndroidApp, setAutoRecordDone, setAutostartDone,
   type CallRecorderStatus
 } from "../lib/call-recorder";
+import { useProblemPopup } from "../lib/problem-popup";
 
 type Me = Awaited<ReturnType<typeof callRecordingsApi.me>>;
 type Step = { key: string; title: string; why: string; done: boolean; button: string; act: () => Promise<unknown> };
@@ -74,6 +75,7 @@ export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callReco
   const [openedCallSettings, setOpenedCallSettings] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const meAt = useRef(0);
 
   const loadMe = useCallback(async () => {

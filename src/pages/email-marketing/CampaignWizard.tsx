@@ -11,6 +11,8 @@ import StepSchedule from "./StepSchedule";
 import StepSetup from "./StepSetup";
 import { ErrorNote, Loading, btn } from "./em-ui";
 import { audienceSummary, draftFromCampaign, goalLabel, newDraft, sendSummary, syncDesign, toInput, type Draft } from "./wizard-model";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Create Next Campaign (Bright's designs 44–48, 8 Nov 2026): five steps in
@@ -156,7 +158,7 @@ export default function CampaignWizard({ campaignId, preset, segmentId, template
 
   const launch = async () => {
     if (!draft) return;
-    if (blocking.length) { setError(blocking.map((check) => check.note ?? check.label).join(" ")); return; }
+    if (blocking.length) { setError(popProblem(blocking.map((check) => check.note ?? check.label).join(" "))); return; }
     setBusy("launch");
     try {
       const id = await save();
@@ -182,8 +184,8 @@ export default function CampaignWizard({ campaignId, preset, segmentId, template
     setBusy("");
     if (id) setTestOpen(true);
   };
-  const close = () => {
-    if (dirty && !window.confirm("Close without saving? Your changes will be lost.")) return;
+  const close = async () => {
+    if (dirty && !await askConfirm("Close without saving? Your changes will be lost.")) return;
     onClose();
   };
 

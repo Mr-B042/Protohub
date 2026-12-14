@@ -10,6 +10,8 @@ import {
   STRATEGY_LABEL, tableCls, timeOf, useLoad, darkButton, type HubTab, type Toast
 } from "./HubParts";
 import { auditLabel } from "./DataSourcesTab";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Settings tab - built to Bright's image (2 Oct 2026). One settings record per
 // branch (tracking_settings); the top tabs and the left list open the same
@@ -347,6 +349,7 @@ function PlatformSection({ data, onToast, onChanged, onTab }: { data: HubSetting
 function ProfileForm({ profile, data, onClose, onSaved }: { profile: HubProfile | null; data: HubSettingsResponse; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({ name: profile?.name ?? "", dataSourceId: profile?.dataSourceId ?? "", defaultWebsiteId: profile?.defaultWebsiteId ?? "", strategy: profile?.strategy ?? "browser_capi", adAccountLabel: profile?.adAccountLabel ?? "", status: profile?.status ?? "production" });
   const [error, setError] = useState("");
+  useProblemPopup(error);
   return (
     <Modal title={profile ? `Edit ${profile.name}` : "New tracking profile"} onClose={onClose}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -359,7 +362,7 @@ function ProfileForm({ profile, data, onClose, onSaved }: { profile: HubProfile 
       </div>
       {error ? <p className="m-0 mt-3 text-[13px] font-semibold text-rose-700">{error}</p> : null}
       <div className="mt-4 flex justify-between gap-2">
-        {profile ? <button type="button" className={`${smallButton} !text-rose-700`} onClick={async () => { if (!window.confirm("Delete this profile?")) return; await trackingHubApi.deleteProfile(profile.id); onSaved(); }}>Delete</button> : <span />}
+        {profile ? <button type="button" className={`${smallButton} !text-rose-700`} onClick={async () => { if (!await askConfirm("Delete this profile?")) return; await trackingHubApi.deleteProfile(profile.id); onSaved(); }}>Delete</button> : <span />}
         <span className="flex gap-2"><button type="button" className={smallButton} onClick={onClose}>Cancel</button>
           <button type="button" className={`${darkButton} !rounded-lg !px-4 !py-2 !text-[13px]`} onClick={async () => { try { await trackingHubApi.saveProfile(profile?.id ?? null, { ...form, dataSourceId: form.dataSourceId || null, defaultWebsiteId: form.defaultWebsiteId || null }); onSaved(); } catch (err: any) { setError(err?.message ?? "Could not save."); } }}>Save</button></span>
       </div>

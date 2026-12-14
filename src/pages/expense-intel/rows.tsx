@@ -6,6 +6,7 @@ import { expenseIntelApi } from "../../lib/api";
 import type { EiCtx } from "./context";
 import { STATUS_LABEL, labelOf, orderIdOf, paymentSourceOf, type EExpense } from "./model";
 import { Drawer, Field, Pill, btn, input, type Icon } from "./ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /** Pills, dates and the details drawer shared by Overview and All Expenses. */
 
@@ -86,7 +87,7 @@ export function ExpenseDrawer({ ctx, row, onClose, onChanged }: { ctx: EiCtx; ro
       <>
         {approver && row.checkStatus === "unchecked" && <button type="button" disabled={busy} className={btn.primary} onClick={() => act(() => expenseIntelApi.checkExpenses(row.partIds ?? [row.id]), "Marked as verified.")}><ShieldCheck className="h-4 w-4" />Mark verified</button>}
         {full && canEdit(row) && !editing && <button type="button" className={btn.outline} onClick={() => setEditing(true)}><Pencil className="h-4 w-4" />Edit Expense</button>}
-        {full && canEdit(row) && <button type="button" disabled={busy} className={`${btn.outline} !text-rose-600`} onClick={() => { if (window.confirm(`Delete ${row.id} (${ctx.money(row.amount)})? This can't be undone.`)) void act(() => expenseIntelApi.deleteExpense(row.id).then(onClose), "Expense deleted."); }}><Trash2 className="h-4 w-4" />Delete</button>}
+        {full && canEdit(row) && <button type="button" disabled={busy} className={`${btn.outline} !text-rose-600`} onClick={async () => { if (await askConfirm(`Delete ${row.id} (${ctx.money(row.amount)})? This can't be undone.`)) void act(() => expenseIntelApi.deleteExpense(row.id).then(onClose), "Expense deleted."); }}><Trash2 className="h-4 w-4" />Delete</button>}
       </>
     }>
       <p className="m-0 break-all text-[12px] font-semibold text-gray-500">{row.id}</p>

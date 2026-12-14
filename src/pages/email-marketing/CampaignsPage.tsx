@@ -12,6 +12,8 @@ import CampaignReport from "./CampaignReport";
 import EmailPreviewGallery from "./EmailPreviewGallery";
 import HolidayCalendar from "./HolidayCalendar";
 import MonthlyPlan from "./MonthlyPlan";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 /** Campaigns page, built to Bright's design (image 49, 8 Nov 2026). */
 
@@ -117,7 +119,7 @@ export default function CampaignsPage({ onNavigate, onCreate, onEdit, onToast, r
     try {
       if (action === "duplicate") { const created = await emailMarketingApi.duplicateCampaign(row.id); onToast("Copied. The copy is a draft."); await load(); onEdit(created.id); return; }
       if (action === "delete") {
-        if (!window.confirm(`Delete the draft "${row.name}"? This cannot be undone.`)) return;
+        if (!await askConfirm(`Delete the draft "${row.name}"? This cannot be undone.`)) return;
         await emailMarketingApi.deleteCampaign(row.id); onToast("Draft deleted."); await load(); return;
       }
       await emailMarketingApi.act(row.id, action);
@@ -377,13 +379,13 @@ export function TestSendModal({ campaign, defaultEmail = "", onClose, onToast, s
   useEffect(() => { box.current?.focus(); }, []);
   const send = async () => {
     const emails = text.split(/[\s,;]+/).map((row) => row.trim()).filter(Boolean);
-    if (!emails.length) { setError("Add an email address."); return; }
+    if (!emails.length) { setError(popProblem("Add an email address.")); return; }
     setBusy(true);
     setError("");
     try {
       const results = sendTest ? await sendTest(emails) : (await emailMarketingApi.sendTest(campaign.id, emails)).results;
       const failed = results.filter((row) => !row.ok);
-      if (failed.length) setError(`Not sent to ${failed.map((row) => row.email).join(", ")}: ${failed[0].error ?? "the email service refused it"}`);
+      if (failed.length) setError(popProblem(`Not sent to ${failed.map((row) => row.email).join(", ")}: ${failed[0].error ?? "the email service refused it"}`));
       else { onToast(`Test email sent to ${emails.join(", ")}. Links in a test go straight to their pages.`); onClose(); }
     } catch (err) {
       setError((err as Error).message || "Could not send the test.");

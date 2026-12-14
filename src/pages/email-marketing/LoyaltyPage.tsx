@@ -11,6 +11,7 @@ import { ModalShell } from "./AudiencePage";
 import { Card, Delta, ErrorNote, IconTile, Loading, Pill, btn, count, downloadCsv, input, lagosDate, naira, pct } from "./em-ui";
 import { LevelBadge, LevelsEditor, MonthChart, RowMenu, Tile, levelLook } from "./loyalty-ui";
 import { AnalyticsTab, MembersTab, ReferralsTab, RewardsTab, TiersTab, TransactionsTab } from "./LoyaltyTabs";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Loyalty & Rewards, built to Bright's design 55 (8 Nov 2026), part 1:
@@ -77,9 +78,9 @@ export default function LoyaltyPage({ onToast, refreshKey, onCreateAutomation }:
       const sure = row.type === "tier"
         ? `Turn on "${row.name}"? Members' levels count from now. A level's welcome voucher goes to members who reach it from today, and monthly vouchers start this month. Vouchers come off members' next orders by themselves.`
         : `Turn on "${row.name}"? Orders delivered from today earn points, and a member's reward comes off their next order by itself once they have enough points.`;
-      if (!row.startsAt && !window.confirm(sure)) return;
+      if (!row.startsAt && !await askConfirm(sure)) return;
     }
-    if (action === "delete" && !window.confirm(`Delete "${row.name}"? This can't be undone.`)) return;
+    if (action === "delete" && !await askConfirm(`Delete "${row.name}"? This can't be undone.`)) return;
     setBusy(true);
     try {
       if (action === "delete") { await emailMarketingApi.deleteLoyaltyProgram(row.id); onToast("Program deleted."); }
@@ -321,7 +322,7 @@ function ProgramModal({ id, initial, designer, hasTier, hasPoints, defaultLevels
   const label = "block text-[13px] font-semibold text-gray-800 dark:text-slate-200";
   const save = async (status: "draft" | "active") => {
     if (!form) return;
-    if (status === "active" && !id && !window.confirm(form.type === "tier"
+    if (status === "active" && !id && !await askConfirm(form.type === "tier"
       ? "Save and turn on? Members' levels count from now, and vouchers come off their next orders by themselves."
       : "Save and turn on? Orders delivered from today earn points, and rewards come off orders by themselves.")) return;
     setBusy(true); setError("");

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Moon, RefreshCw, Send, ShieldCheck, Unplug } from "lucide-react";
 import { telegramApi, type TelegramQuiet } from "../../lib/api";
 import { Card, CardHead, HOURS, TgLogo, Toggle, btn, dateTime, pct, sinceText } from "./tg-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /** Quiet hours: night messages arrive without a sound, still there in the morning. */
 function QuietHoursCard({ initial, onToast }: { initial: TelegramQuiet; onToast: (message: string) => void }) {
@@ -154,8 +155,8 @@ export default function TabBotConfig({ onToast, onChanged }: { onToast: (message
             {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}Send me a test
           </button>
           <button type="button" className={btn.ghost} onClick={() => setReplacing(!replacing)}><KeyRound className="h-4 w-4" />Replace token</button>
-          <button type="button" className={btn.danger} disabled={busy === "disconnect"} onClick={() => {
-            if (window.confirm("Disconnect the bot? Staff stop getting Telegram messages until a bot is connected again.")) void run("disconnect", () => telegramApi.disconnect(), "Bot disconnected.");
+          <button type="button" className={btn.danger} disabled={busy === "disconnect"} onClick={async () => {
+            if (await askConfirm("Disconnect the bot? Staff stop getting Telegram messages until a bot is connected again.")) void run("disconnect", () => telegramApi.disconnect(), "Bot disconnected.");
           }}><Unplug className="h-4 w-4" />Disconnect bot</button>
         </div>
         {replacing && <div className="mt-4 border-t border-gray-100 pt-4 dark:border-slate-800">{tokenForm}<p className="m-0 mt-2 text-[12.5px] text-gray-500">Same bot, new token: staff stay connected. A different bot: everyone connects again.</p></div>}

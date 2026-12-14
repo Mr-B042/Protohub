@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { cartsApi, type CartIntegrityRep, type CartIntegrityView, type CartInterestedRow, type CartSpotCheck } from "../../lib/api";
 import { CopyPhoneButton } from "../../components/CopyPhoneButton";
+import { popProblem } from "../../lib/problem-popup";
 
 // ── Cart follow-up "Check this" panel (Bright, 24 Nov 2026 audit) ───────────
 // Shown above the cart charges so the Owner sees HOW the logs were made before
@@ -244,7 +245,7 @@ function SpotChecks() {
     try {
       const { row: saved } = await cartsApi.saveSpotCheck(row.id, { status, note: notes[row.id] ?? row.resultNote ?? "" });
       setRows((list) => (list ?? []).map((r) => (r.id === row.id ? saved : r)));
-    } catch (e: any) { setError(e?.message ?? "Could not save."); } finally { setSaving(null); }
+    } catch (e: any) { setError(popProblem(e?.message ?? "Could not save.")); } finally { setSaving(null); }
   };
   const byRep = useMemo(() => {
     const m = new Map<string, CartSpotCheck[]>();

@@ -15,6 +15,7 @@ import { AccountMark } from "./BankAccountsTab";
 // pages kept showing real figures with privacy mode on.
 import { money, signedMoney, currencySymbol } from "../lib/money-privacy";
 import { LoadingState } from "../components/ui/loading-state";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Reconciling ONE account against its bank statement.
 //
@@ -424,6 +425,7 @@ function WorkspaceModal({ workspace, loading, saving, onClose, onSave, onAddAdju
   const [matched, setMatched] = useState<Set<string>>(new Set());
   const [pane, setPane] = useState<"unmatched" | "all" | "adjustments">("unmatched");
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [draft, setDraft] = useState({ description: "", amount: "", direction: "out" as "in" | "out", kind: "bank_charge" as ReconAdjustment["kind"], occurredOn: "" });
 
   useEffect(() => {

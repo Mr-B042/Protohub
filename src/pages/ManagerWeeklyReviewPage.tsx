@@ -26,6 +26,7 @@ import type {
   LogMissDispute, FineAppeal, ManagerFundTotals, WeeklyBonusQuery, WeeklyPayoutChange, WeeklyCompanyReport, WeeklyRepReport, WeeklyReportAuditEntry, WeeklyReportCorrection, WeeklyReportResponseInput, WeeklyReportQuestion
 } from "../lib/api";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
+import { useProblemPopup } from "../lib/problem-popup";
 
 type RepFilter = "all" | "pending" | "sent" | "awaiting" | "approved" | "returned";
 
@@ -172,6 +173,7 @@ export default function ManagerWeeklyReviewPage({
   const [approving, setApproving] = useState<string | null>(null);
   const [approveBusy, setApproveBusy] = useState(false);
   const [approveError, setApproveError] = useState("");
+  useProblemPopup(approveError);
   // Came to the payout change from that window: go back to it after saving.
   const [backToApprove, setBackToApprove] = useState(false);
   const [repFilter, setRepFilter] = useState<RepFilter>("all");
@@ -181,6 +183,7 @@ export default function ManagerWeeklyReviewPage({
   const [ownerResponses, setOwnerResponses] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  useProblemPopup(submitError);
   const [chartMode, setChartMode] = useState<"bar" | "rate">("bar");
   const [donutMetric, setDonutMetric] = useState<"orders" | "delivered">("orders");
   const [orderSearch, setOrderSearch] = useState("");
@@ -1284,6 +1287,7 @@ function ResolveQueryModal({ query, repName, sym, onCancel, onSubmit }: {
   const [response, setResponse] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const value = Number(amount.replace(/[^0-9.]/g, ""));
   const ready = response.trim().length >= 3 && (outcome === "no_change" || value > 0);
   const field = "w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-[13px] text-gray-800 outline-none focus:border-[#1F8FE0] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";

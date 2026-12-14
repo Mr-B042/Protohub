@@ -11,6 +11,7 @@ import { EXTRA_MODULES, partsFor } from "../lib/issue-modules";
 import { captureEnvironment } from "../lib/report-environment";
 import { recentErrorContext } from "../lib/error-recorder";
 import ScreenshotAnnotator from "../components/ScreenshotAnnotator";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Report a Bug / Send Feedback (Bright, 9 Oct 2026). Layout is Bright's
@@ -102,6 +103,7 @@ export default function ReportBugPage({ currentRole, userName, workspace, module
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [annotating, setAnnotating] = useState<Picked | null>(null);
   const [recording, setRecording] = useState<{ recorder: MediaRecorder; stream: MediaStream; started: number } | null>(null);
   const [elapsed, setElapsed] = useState(0);

@@ -9,6 +9,7 @@ import type { BankAccountRow, ReserveCategoryKey, ReserveRow, ReservesView } fro
 // ignores the topbar "hide money" toggle - which is exactly how these
 // pages kept showing real figures with privacy mode on.
 import { maskMoneyText, money, signedMoney, currencySymbol } from "../lib/money-privacy";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Restricted cash: money still in the account but already spoken for.
 //
@@ -459,6 +460,7 @@ function ReserveFormModal({ reserve, accounts, saving, onClose, onSubmit }: {
   const [availableToUse, setAvailableToUse] = useState(reserve?.availableToUse ?? false);
   const [releaseDate, setReleaseDate] = useState(reserve?.expectedReleaseDate ?? "");
   const [error, setError] = useState("");
+  useProblemPopup(error);
 
   const submit = async () => {
     setError("");
@@ -573,6 +575,7 @@ function ReleaseModal({ reserve, saving, onClose, onSubmit }: {
   const [amount, setAmount] = useState(String(reserve.outstanding));
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  useProblemPopup(error);
 
   const parsed = Number(String(amount).replace(/,/g, ""));
   const valid = Number.isFinite(parsed) && parsed > 0 && parsed <= reserve.outstanding;

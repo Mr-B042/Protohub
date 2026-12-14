@@ -7,6 +7,8 @@ import {
   SiteIcon, SplitLayout, STRATEGY_LABEL, StatusPill, UnderlineTabs, ago, darkButton, input, labelCls, nf, outlineButton, primaryButton, rowCls, smallButton,
   listTableCls, tableCls, useLoad, type Toast
 } from "./HubParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Websites tab - built to Bright's image (2 Oct 2026).
 
@@ -103,7 +105,7 @@ export default function WebsitesTab({ tabBar, onToast }: { tabBar: ReactNode; on
                           { label: "Open", onClick: () => { setSelected(site.id); setClosed(false); } },
                           { label: "Scan website", onClick: () => scan(site) },
                           { label: "Edit", onClick: () => setEditing(site) },
-                          { label: "Delete", danger: true, onClick: async () => { if (!window.confirm(`Delete ${site.domain}?`)) return; await trackingHubApi.deleteWebsite(site.id); if (selected === site.id) setSelected(null); reload(); } }
+                          { label: "Delete", danger: true, onClick: async () => { if (!await askConfirm(`Delete ${site.domain}?`)) return; await trackingHubApi.deleteWebsite(site.id); if (selected === site.id) setSelected(null); reload(); } }
                         ]} /></td>
                       </tr>
                     );
@@ -157,7 +159,7 @@ function WebsitePanel({ id, scanTick, onClose, onToast, onChanged, onEdit, onDel
           <p className="m-0 line-clamp-1 text-[11.5px] text-gray-400">{data.notes || data.label || ""}</p>
         </div>
         <a href={data.siteUrl} target="_blank" rel="noreferrer" className={`${smallButton} !border-blue-200 !text-blue-600`}>Open Site <ExternalLink className="h-3.5 w-3.5" /></a>
-        <ActionMenu items={[{ label: "Edit", onClick: onEdit }, { label: "Scan website", onClick: () => void scan() }, { label: "Delete", danger: true, onClick: async () => { if (!window.confirm(`Delete ${data.domain}?`)) return; await trackingHubApi.deleteWebsite(data.id); onDeleted(); } }]} />
+        <ActionMenu items={[{ label: "Edit", onClick: onEdit }, { label: "Scan website", onClick: () => void scan() }, { label: "Delete", danger: true, onClick: async () => { if (!await askConfirm(`Delete ${data.domain}?`)) return; await trackingHubApi.deleteWebsite(data.id); onDeleted(); } }]} />
         <PanelClose onClose={onClose} />
       </div>
       <UnderlineTabs className="mt-3" value={tab} onChange={setTab} tabs={[{ key: "overview", label: "Overview" }, { key: "pages", label: "Landing Pages" }, { key: "forms", label: "Forms" }, { key: "tracking", label: "Tracking" }, { key: "diagnostics", label: "Diagnostics" }, { key: "settings", label: "Settings" }]} />
@@ -276,6 +278,7 @@ export function WebsiteForm({ site, sources, detected, onCancel, onSaved }: { si
   const existing = "id" in site ? site : null;
   const [form, setForm] = useState({ domain: site.domain, label: existing?.label ?? "", platform: existing?.platform ?? "WordPress", dataSourceId: existing?.dataSourceId ?? "", notes: existing?.notes ?? "" });
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [busy, setBusy] = useState(false);
   return (
     <div>

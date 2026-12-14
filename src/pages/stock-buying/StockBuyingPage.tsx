@@ -5,6 +5,7 @@ import { money, shortMoney } from "../../lib/money-privacy";
 import { EXTRA_REASON_LABEL, RecordBuyModal } from "./RecordBuyModal";
 import { StockFundTab } from "./StockFundTab";
 import { StockHealthTab } from "./StockHealthTab";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Stock Buying (Bright, 5 Dec 2026, designs 1a + 1b). Part 1: buy only what
 // you will sell. Need − what you already have = what to buy.
@@ -66,7 +67,7 @@ export default function StockBuyingPage({ onToast }: { onToast: (message: string
     finally { setBusyId(null); }
   };
   const remove = async (buy: StockBuy) => {
-    if (!window.confirm(`Remove the buy of ${pcs(buy.pieces)} ${buy.productName} from ${buy.supplier}? Only do this if it was typed by mistake.`)) return;
+    if (!await askConfirm(`Remove the buy of ${pcs(buy.pieces)} ${buy.productName} from ${buy.supplier}? Only do this if it was typed by mistake.`)) return;
     setBusyId(buy.id);
     try { await stockBuyingApi.remove(buy.id); onToast("Buy removed."); load(); }
     catch (err) { onToast((err as Error).message || "Could not remove the buy. Try again."); }

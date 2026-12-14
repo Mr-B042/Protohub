@@ -6,6 +6,7 @@ import {
 import { WhatsAppIcon } from "../../components/WhatsAppIcon";
 import { waybillFollowUpApi, type WfActiveRow, type WfDashboard } from "../../lib/api";
 import { Pill, STATUS_LOOK } from "./wf-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 type Props = {
   waybills: WfActiveRow[];
@@ -136,6 +137,7 @@ export default function LogFollowUpModal({ waybills, preselected, options, grace
   const [file, setFile] = useState<{ name: string; dataUrl: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [copied, setCopied] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
 

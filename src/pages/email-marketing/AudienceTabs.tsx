@@ -10,6 +10,8 @@ import { ModalShell } from "./AudiencePage";
 import {
   Avatar, Card, EngagementBars, Pill, SegmentIcon, TAG_LOOK, TagPill, Toggle, btn, count, downloadCsv, input, lagosDate, naira, pct, phoneText, select
 } from "./em-ui";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /** All Audience, Lists, Tags and Custom Fields tabs (Bright's designs, 8 Nov 2026). */
 
@@ -142,7 +144,7 @@ export function AllAudienceTab({ data, contacts, designer, onAdd, onChanged, onT
   const show = (column: string) => !hidden.has(column);
 
   const act = async (row: EmContact, action: "unsubscribe" | "remove") => {
-    if (!window.confirm(action === "unsubscribe" ? `Unsubscribe ${row.email}? They will not get campaign emails again.` : `Remove ${row.email} from the list?`)) return;
+    if (!await askConfirm(action === "unsubscribe" ? `Unsubscribe ${row.email}? They will not get campaign emails again.` : `Remove ${row.email} from the list?`)) return;
     try {
       if (action === "unsubscribe") await emailMarketingApi.unsubscribe(row.id); else await emailMarketingApi.removeContact(row.id);
       onToast(action === "unsubscribe" ? "Unsubscribed." : "Removed from the list.");
@@ -286,6 +288,7 @@ function ContactEditor({ contact, data, designer, onClose, onSaved }: { contact:
   const systemValue = (key: string) => contact.system.find((row) => row.key === key)?.value ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const custom = data.fields.filter((row) => !row.systemKey && row.status === "active");
   const system = data.fields.filter((row) => row.systemKey && row.status === "active");
   const save = async () => {
@@ -352,6 +355,7 @@ function BulkTagModal({ tags, contactIds, onClose, onDone }: { tags: EmTag[]; co
   const [tagId, setTagId] = useState(tags[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const run = async (add: boolean) => {
     if (!tagId) { setError("Create a custom tag first (Tags tab)."); return; }
     setBusy(true);
@@ -393,7 +397,7 @@ export function ListsTab({ lists, onChanged, onToast, onUse, onImport }: { lists
   const act = async (row: EmSegment, action: "archive" | "unarchive" | "delete") => {
     try {
       if (action === "delete") {
-        if (!window.confirm(`Delete the list "${row.name}"? The people stay on the email list.`)) return;
+        if (!await askConfirm(`Delete the list "${row.name}"? The people stay on the email list.`)) return;
         await emailMarketingApi.deleteSegment(row.id); onToast("List deleted.");
       } else {
         await emailMarketingApi.updateSegment(row.id, { status: action === "archive" ? "archived" : "active" });
@@ -470,6 +474,7 @@ function RenameModal({ title, name: start, description: startDescription, onClos
   const [name, setName] = useState(start);
   const [description, setDescription] = useState(startDescription);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   return (
     <ModalShell title={title} onClose={onClose} footer={<><button type="button" onClick={onClose} className={btn.ghost}>Cancel</button><button type="button" onClick={() => void onSave(name.trim(), description.trim()).catch((err) => setError((err as Error).message))} disabled={!name.trim()} data-why="Type a name first, then save." className={btn.primary}>Save</button></>}>
       <div className="space-y-3">
@@ -502,7 +507,7 @@ export function TagsTab({ tags, onChanged, onToast }: { tags: EmTag[]; onChanged
   const act = async (tag: EmTag, action: "archive" | "unarchive" | "delete") => {
     try {
       if (action === "delete") {
-        if (!window.confirm(`Delete the tag "${tag.name}"? It comes off everyone who has it.`)) return;
+        if (!await askConfirm(`Delete the tag "${tag.name}"? It comes off everyone who has it.`)) return;
         await emailMarketingApi.deleteTag(tag.id); onToast("Tag deleted.");
       } else { await emailMarketingApi.updateTag(tag.id, { status: action === "archive" ? "archived" : "active" }); onToast(action === "archive" ? "Tag archived." : "Tag is active again."); }
       await onChanged();
@@ -576,6 +581,7 @@ function TagModal({ tag, onClose, onDone }: { tag: EmTag | null; onClose: () => 
   const [icon, setIcon] = useState(tag?.icon ?? "tag");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const system = tag?.kind === "system";
   const save = async () => {
     if (!name.trim()) { setError("Give the tag a name."); return; }
@@ -620,7 +626,7 @@ export function FieldsTab({ fields, onChanged, onToast }: { fields: EmField[]; o
     try { await emailMarketingApi.updateField(field.id, body); onToast(message); await onChanged(); } catch (err) { onToast((err as Error).message || "That did not work."); }
   };
   const remove = async (field: EmField) => {
-    if (!window.confirm(`Delete the field "${field.name}"? Answers saved in it are no longer shown.`)) return;
+    if (!await askConfirm(`Delete the field "${field.name}"? Answers saved in it are no longer shown.`)) return;
     try { await emailMarketingApi.deleteField(field.id); onToast("Field deleted."); await onChanged(); } catch (err) { onToast((err as Error).message || "That did not work."); }
   };
   return (
@@ -693,6 +699,7 @@ function FieldModal({ field, onClose, onDone }: { field: EmField | null; onClose
   const [useInForms, setUseInForms] = useState(field?.useInForms ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const system = !!field?.systemKey;
   const save = async () => {
     const list = options.split(",").map((item) => item.trim()).filter(Boolean);
@@ -776,7 +783,7 @@ export function ImportSyncTab({ lists, fields, onImported, onToast, onOpenCsv, r
       const picked = await nav.contacts.select(["name", "email", "tel"], { multiple: true });
       const found = picked.flatMap((row) => (row.email ?? []).map((email) => ({ email, name: row.name?.[0] ?? "", phone: row.tel?.[0] ?? "" })));
       if (!found.length) { onToast("None of the picked contacts has an email."); return; }
-      if (!window.confirm(`Add ${found.length} people from your contacts? Only add people who agreed to get emails from you.`)) return;
+      if (!await askConfirm(`Add ${found.length} people from your contacts? Only add people who agreed to get emails from you.`)) return;
       const result = await emailMarketingApi.importContacts({ rows: found, consent: true, source: "device", details: "Phone contacts" });
       onToast(`Added ${count(result.added)} from your contacts.`);
       await Promise.all([load(), onImported()]);
@@ -919,6 +926,7 @@ function PasteModal({ fields, onClose, onDone }: { fields: EmField[]; onClose: (
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   // One person per line: "email", "name, email" or "name, email, phone".
   const rows = useMemo(() => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
     const parts = line.split(/[,;\t]/).map((part) => part.trim()).filter(Boolean);

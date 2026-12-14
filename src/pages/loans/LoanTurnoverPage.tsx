@@ -14,6 +14,7 @@ import { ProductCostsModal } from "./ProductCostsModal";
 import { LoanPrediction } from "./LoanPrediction";
 import { RestockAdvice } from "./RestockAdvice";
 import { TurnForecast, turnForecastLine } from "./TurnForecast";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -217,7 +218,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
                 <button type="button" onClick={() => { setMenu(false); onCosts(); }} className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><IconStock className="h-4 w-4" />Product costs</button>
                 <button type="button" onClick={() => run(() => loansApi.setStatus(loan.id, loan.status === "active" ? "closed" : "active"), loan.status === "active" ? "Loan closed." : "Loan reopened.")}
                   className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"><RefreshCw className="h-4 w-4" />{loan.status === "active" ? "Close loan" : "Reopen loan"}</button>
-                <button type="button" onClick={() => { if (window.confirm(`Remove the loan from ${loan.lender}? Its payments and ticked waybills go with it. Only do this if it was added by mistake.`)) void run(() => loansApi.remove(loan.id), "Loan removed.", true); }}
+                <button type="button" onClick={async () => { if (await askConfirm(`Remove the loan from ${loan.lender}? Its payments and ticked waybills go with it. Only do this if it was added by mistake.`)) void run(() => loansApi.remove(loan.id), "Loan removed.", true); }}
                   className="!min-h-0 flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold text-rose-700 hover:bg-rose-50"><Trash2 className="h-4 w-4" />Remove loan</button>
               </span>
             )}
@@ -441,7 +442,7 @@ function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged:
                   {Array.from({ length: Math.min(12, maxRound + 1) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Round {n}</option>)}
                 </select>
                 <button type="button" disabled={busy === w.waybillId} aria-label={`Untick ${w.waybillId}`}
-                  onClick={() => { if (window.confirm(`Untick ${w.waybillId}? Its stock stops counting for this loan.`)) void act(w.waybillId, () => loansApi.untick(entry.loan.id, w.waybillId), `${w.waybillId} unticked.`); }}
+                  onClick={async () => { if (await askConfirm(`Untick ${w.waybillId}? Its stock stops counting for this loan.`)) void act(w.waybillId, () => loansApi.untick(entry.loan.id, w.waybillId), `${w.waybillId} unticked.`); }}
                   className="!min-h-0 rounded-lg p-2 text-gray-400 hover:bg-rose-50 hover:text-rose-600"><X className="h-4 w-4" /></button>
               </div>
             ))}
@@ -651,7 +652,7 @@ function PaybackTab({ entry, today, onRepay, onChanged }: { entry: LoanEntry; to
                 </span>
                 <button type="button" disabled={busy === p.id} aria-label="Remove payment"
                   onClick={async () => {
-                    if (!window.confirm(`Remove the ${money(p.amount)} payment of ${dayLabel(p.paidOn)}? Only if it was typed by mistake.`)) return;
+                    if (!await askConfirm(`Remove the ${money(p.amount)} payment of ${dayLabel(p.paidOn)}? Only if it was typed by mistake.`)) return;
                     setBusy(p.id);
                     try { await loansApi.removeRepayment(entry.loan.id, p.id); onChanged("Payment removed."); } catch (err) { onChanged((err as Error).message || "The payment was not removed. Try again."); } finally { setBusy(null); }
                   }}
