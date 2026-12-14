@@ -115634,27 +115634,6 @@ ${waybillLineItems(w).length > 1
               );
             })()}
 
-            {waybillReceiveCostsFor && (
-              <WaybillCostsModal mode="receive"
-                waybill={{ id: waybillReceiveCostsFor.id, label: `${waybillReceiveCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillReceiveCostsFor)}`, products: waybillLineItems(waybillReceiveCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
-                onClose={() => setWaybillReceiveCostsFor(null)}
-                onSaved={(message) => {
-                  const record = waybillReceiveCostsFor;
-                  setWaybillReceiveCostsFor(null);
-                  showToast(message);
-                  openReceiveWaybill(record, true);
-                }} />
-            )}
-            {waybillCostsFor && (
-              <WaybillCostsModal
-                waybill={{ id: waybillCostsFor.id, label: `${waybillCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillCostsFor)}`, products: waybillLineItems(waybillCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
-                onClose={() => setWaybillCostsFor(null)}
-                onSaved={(message) => {
-                  setWaybillCostsFor(null);
-                  showToast(message);
-                  waybillsApi.list().then((rows) => setWaybillRecords(rows.map(normalizeWaybillRecord))).catch(() => {});
-                }} />
-            )}
             {modal === "createWaybill" && (() => {
               const wbFromAgent = waybillFromType === "Agent" ? agents.find((a) => a.id === waybillFromAgentId) : null;
               const wbFromLocationOptions = selectableAgentLocationRows(wbFromAgent);
@@ -116244,6 +116223,28 @@ ${waybillLineItems(w).length > 1
         </div>
         );
       })()}
+      {/* Waybill cost popups sit OUTSIDE the {modal && ...} block, so Mark Received and Costs in the waybill list open them with no other window up (14 Dec 2026). */}
+      {waybillReceiveCostsFor && (
+        <WaybillCostsModal mode="receive"
+          waybill={{ id: waybillReceiveCostsFor.id, label: `${waybillReceiveCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillReceiveCostsFor)}`, products: waybillLineItems(waybillReceiveCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
+          onClose={() => setWaybillReceiveCostsFor(null)}
+          onSaved={(message) => {
+            const record = waybillReceiveCostsFor;
+            setWaybillReceiveCostsFor(null);
+            showToast(message);
+            openReceiveWaybill(record, true);
+          }} />
+      )}
+      {waybillCostsFor && (
+        <WaybillCostsModal
+          waybill={{ id: waybillCostsFor.id, label: `${waybillCostsFor.sendingState} → ${getWaybillDestinationLabel(waybillCostsFor)}`, products: waybillLineItems(waybillCostsFor).map((it) => `${it.quantity} × ${it.productName}`).join(", ") }}
+          onClose={() => setWaybillCostsFor(null)}
+          onSaved={(message) => {
+            setWaybillCostsFor(null);
+            showToast(message);
+            waybillsApi.list().then((rows) => setWaybillRecords(rows.map(normalizeWaybillRecord))).catch(() => {});
+          }} />
+      )}
     </div>
   );
 }
