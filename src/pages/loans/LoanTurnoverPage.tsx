@@ -543,8 +543,11 @@ function SoldWhere({ entry, open, setOpen }: { entry: LoanEntry; open: string | 
                 </tr>
                 {open === h.key && h.products.map((p) => (
                   <tr key={`${h.key}-${p.productId}`} className="bg-gray-50/70 dark:bg-slate-800/40">
-                    <td className={`${td} pl-12 text-gray-600`} colSpan={2}>{p.productName}</td>
-                    <td className={`${td} text-right`}>{pcs(p.pieces)}</td>
+                    <td className={`${td} pl-12 text-gray-600`} colSpan={2}>
+                      {p.productName}
+                      {p.main === false && <span className="ml-2 inline-flex items-center rounded-full bg-gray-200/80 px-2 py-0.5 text-[10.5px] font-bold text-gray-600 dark:bg-slate-700 dark:text-slate-300" title="Rides along with the main product. Its cost and money count; its pieces are not loan pieces.">Add-on · not in pieces</span>}
+                    </td>
+                    <td className={`${td} text-right ${p.main === false ? "text-gray-400" : ""}`}>{pcs(p.pieces)}</td>
                     <td className={td}><span className="flex min-w-[8rem] items-center gap-2"><Bar pct={p.pieces ? (p.sold / p.pieces) * 100 : 0} color="#a78bfa" className="flex-1" /><span className="text-[12px]">{pcs(p.sold)}</span></span></td>
                     <td className={td} colSpan={7} />
                   </tr>
@@ -554,7 +557,7 @@ function SoldWhere({ entry, open, setOpen }: { entry: LoanEntry; open: string | 
           </tbody>
         </table>
       </div>
-      <p className="m-0 mt-2 text-[11.5px] text-gray-500">Days to sell = from the day the stock left your store to the day it was delivered. Sent on / back = pieces this hub sent to another hub / back to your store. Profit = money from sales after the agent's fee − landed cost of the pieces sold.</p>
+      <p className="m-0 mt-2 text-[11.5px] text-gray-500">Pieces = main products only (Role: Main in Products). Add-ons and gifts riding with them, like hooks and glue, show on their own line; their cost and money still count. Days to sell = from the day the stock left your store to the day it was delivered. Sent on / back = pieces this hub sent to another hub / back to your store. Profit = money from sales after the agent's fee − landed cost of the pieces sold.</p>
     </Panel>
   );
 }

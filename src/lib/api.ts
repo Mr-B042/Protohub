@@ -6799,7 +6799,8 @@ export type LoanSummary = {
 export type LoanHub = {
   key: string; agentId: string; locationId: string | null; hubLabel: string; state: string; pieces: number; sold: number; left: number; onTheWay: number;
   earned: number; paidIn: number; withAgent: number; stockCost: number; soldPct: number; lastSale: string | null; waybills: number;
-  products: Array<{ productId: string; productName: string; pieces: number; sold: number }>;
+  /** main = counted in the hub's pieces; false = add-on / gift riding along (its money still counts). */
+  products: Array<{ productId: string; productName: string; pieces: number; sold: number; main?: boolean }>;
   forwarded: number; returned: number; landedPerPiece: number | null; netPerPiece: number | null; profit: number;
   avgSellDays: number | null; relayDays: number | null; relay: boolean;
   routes: Array<{ via: string; pieces: number }>; sentTo: Array<{ to: string; pieces: number }>;
