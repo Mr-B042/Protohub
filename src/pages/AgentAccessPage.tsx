@@ -1120,7 +1120,7 @@ function ReviewAgentDrawer(props: DrawerProps) {
               <div className="mt-3 flex gap-2">
                 <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add internal note..."
                   className="flex-1 rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
-                <button type="button" disabled={props.saving || !note.trim()}
+                <button type="button" disabled={props.saving || !note.trim()} data-why={props.saving ? "" : "Type a note first, then save it."}
                   onClick={async () => { await props.onAddNote(row.id, note.trim()); setNote(""); }}
                   className="!min-h-0 rounded-xl bg-[#1F8FE0] px-3.5 py-2.5 text-[12px] font-bold text-white hover:bg-[#1a7ec4] disabled:opacity-50">
                   Save Note

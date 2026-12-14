@@ -200,7 +200,7 @@ function SubmissionRow({ media, canApprove, mine, productName, onOpen, onApprove
       <StatusPill status={media.status} />
       <button ref={button} type="button" aria-label="More" onClick={() => setOpen((value) => !value)} className="!min-h-0 rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-slate-800"><MoreVertical className="h-4 w-4" /></button>
       <PopoverMenu anchor={button.current} open={open} onClose={() => setOpen(false)}>
-        <MenuItem icon={<Eye />} disabled={!media.url} onClick={() => { setOpen(false); onOpen(media); }}>View</MenuItem>
+        <MenuItem icon={<Eye />} disabled={!media.url} data-why="You can't open this yet: it is still uploading or the upload failed. Wait a moment, or upload it again." onClick={() => { setOpen(false); onOpen(media); }}>View</MenuItem>
         {canApprove && media.status === "pending" && <MenuItem icon={<CheckCircle2 />} tone="success" onClick={() => { setOpen(false); onApprove(media); }}>Approve</MenuItem>}
         {canApprove && media.status === "pending" && <MenuItem icon={<XCircle />} tone="danger" onClick={() => { setOpen(false); onReject(media); }}>Reject</MenuItem>}
         {media.status === "rejected" && media.rejectReason && <p className="m-0 px-3.5 py-2 text-[12px] text-gray-500 dark:text-slate-400">Reason: {media.rejectReason}</p>}

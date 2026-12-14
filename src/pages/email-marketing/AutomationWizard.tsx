@@ -207,7 +207,7 @@ export default function AutomationWizard({ automationId, template, startStep, no
           <div className="flex flex-wrap items-center gap-2">
             {step === 1 ? <button type="button" onClick={close} className={`${btn.ghost} !px-6 !py-3`}>Cancel</button>
               : <button type="button" onClick={() => setStep(step - 1)} className={`${btn.ghost} !px-5 !py-3`}><ArrowLeft className="h-4 w-4" />Back</button>}
-            {step < 4 && <button type="button" disabled={!draft} onClick={() => setStep(step + 1)} className={`${btn.primary} !px-5 !py-3`}>Next: {STEPS[step]}<ArrowRight className="h-4 w-4" /></button>}
+            {step < 4 && <button type="button" disabled={!draft} data-why="Wait a moment: the draft is still loading." onClick={() => setStep(step + 1)} className={`${btn.primary} !px-5 !py-3`}>Next: {STEPS[step]}<ArrowRight className="h-4 w-4" /></button>}
             {step === 4 && (
               <>
                 <button type="button" disabled={!!busy || !draft} onClick={() => void finish("draft")} className={`${btn.ghost} !px-5 !py-3`}><Save className="h-4 w-4" />{busy === "save" ? "Saving…" : draft?.status === "active" ? "Save" : "Save as Draft"}</button>

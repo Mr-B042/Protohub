@@ -243,7 +243,7 @@ export default function CallListeningPage({
     audio?.pause();
   };
   const saveMark = async () => {
-    if (!playing || markAt === null) return;
+    if (!playing || markAt === null) { setMarkError("Play the call first, then mark the moment."); return; }
     if (!markText.trim()) { setMarkError("Write what happened at this moment."); return; }
     setMarkBusy(true);
     setMarkError("");

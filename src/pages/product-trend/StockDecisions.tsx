@@ -58,7 +58,7 @@ export function DecisionActions({ ctx, productName, decision, proposal, allocate
       () => proposal && run(() => stockAllocationsApi.propose({ ...proposal, reason: note.trim() || undefined, approveNow: isOwner })))}{errorLine}</>;
     return (
       <>
-        <button type="button" disabled={!proposal || allocated <= 0} onClick={() => setMode("send")} className={`${btn} bg-[#1F8FE0] text-white shadow-sm hover:bg-[#1a7dc4]`}>
+        <button type="button" disabled={!proposal || allocated <= 0} data-why={!proposal ? "Wait for the plan to load, then try again." : "Put at least 1 piece on a hub before approving."} onClick={() => setMode("send")} className={`${btn} bg-[#1F8FE0] text-white shadow-sm hover:bg-[#1a7dc4]`}>
           {isOwner ? <><CheckCircle2 className="h-4 w-4" /> Approve &amp; Create Transfer</> : <><Send className="h-4 w-4" /> Send for Owner Approval</>}
         </button>
         <p className="m-0 text-center text-[11px] text-gray-500">{allocated <= 0 ? "Nothing to send: no warehouse units are recommended." : isOwner

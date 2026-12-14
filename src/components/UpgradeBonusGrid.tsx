@@ -180,7 +180,7 @@ export default function UpgradeBonusGrid({
           <button
             type="button"
             onClick={addSize}
-            disabled={!newSize}
+            disabled={!newSize} data-why="Type how many pieces the new size is, then tap Add size."
             className="!min-h-0 inline-flex h-8 items-center gap-1 rounded-[6px] bg-blue-600 px-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />Add size

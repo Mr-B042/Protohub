@@ -423,7 +423,7 @@ function ProductPicker({ shared, defaultId, onPick, onClose }: { shared: Shared;
         <Package className="h-4 w-4 text-[#5B3FD9]" /><b className="text-[13px]">Send a product card</b>
         <select value={productId} onChange={(e) => { setProductId(e.target.value); setPackageId(""); }} className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-[13px] dark:border-slate-700 dark:bg-slate-900">{shared.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         <select value={packageId} onChange={(e) => setPackageId(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-[13px] dark:border-slate-700 dark:bg-slate-900"><option value="">First package</option>{(product?.packages ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} – {money(p.price, p.currency)}</option>)}</select>
-        <button type="button" disabled={!productId} onClick={() => onPick(productId, packageId || undefined)} className={`${btn.primary} !py-1.5 !text-[13px]`}>Send card</button>
+        <button type="button" disabled={!productId} data-why="Pick a product first, then send the card." onClick={() => onPick(productId, packageId || undefined)} className={`${btn.primary} !py-1.5 !text-[13px]`}>Send card</button>
         <button type="button" onClick={onClose} className="!min-h-0 text-[12.5px] text-gray-500">Cancel</button>
       </div>
     </div>

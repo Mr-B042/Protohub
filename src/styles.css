@@ -10648,3 +10648,121 @@ body:has(.waybill-create-modal) .waybill-modal-subtitle {
   z-index: 10000;
   pointer-events: none;
 }
+
+/* Error / "fix this first" popup - components/ErrorPopup.tsx (Bright, 14 Dec 2026). */
+.error-popup-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+  animation: error-popup-fade 200ms ease-out both;
+}
+.error-popup {
+  position: relative;
+  width: min(440px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  border-radius: 20px;
+  background: #fff;
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08), 0 30px 60px -18px rgba(15, 23, 42, 0.45);
+  animation: error-popup-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.error-popup.error-popup-shake { animation: error-popup-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both, error-popup-shake 460ms 380ms ease-in-out both; }
+.error-popup::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 90px;
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.12), transparent);
+  pointer-events: none;
+}
+.error-popup-head { position: relative; display: flex; align-items: center; gap: 12px; padding: 18px 14px 6px 18px; }
+.error-popup-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: #f43f5e;
+  color: #fff;
+  box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.16);
+  animation: success-toast-pop 420ms 120ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.error-popup-icon svg { width: 20px; height: 20px; }
+.error-popup-title { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.25; }
+.error-popup-close {
+  flex: 0 0 auto; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0 !important;
+  border: 0; border-radius: 10px; background: transparent; color: #94a3b8; cursor: pointer;
+}
+.error-popup-close:hover { background: #f1f5f9; color: #0f172a; }
+.error-popup-close svg { width: 18px; height: 18px; }
+.error-popup-body { position: relative; padding: 8px 20px 4px; }
+.error-popup-label { margin: 6px 0 4px; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #e11d48; }
+.error-popup-label-fix { color: #047857; }
+.error-popup-text { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.5; color: #1e293b; white-space: pre-wrap; overflow-wrap: anywhere; }
+.error-popup-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.error-popup-list li {
+  position: relative; padding-left: 18px; font-size: 14.5px; font-weight: 600; line-height: 1.45; color: #1e293b; overflow-wrap: anywhere;
+  animation: error-popup-item 300ms ease-out both;
+}
+.error-popup-list li::before { content: ""; position: absolute; left: 4px; top: 0.6em; width: 6px; height: 6px; border-radius: 999px; background: #f43f5e; }
+.error-popup-fix { margin-top: 14px; padding: 10px 12px 12px; border-radius: 14px; background: #ecfdf5; border: 1px solid #a7f3d0; animation: error-popup-item 320ms 220ms ease-out both; }
+.error-popup-fix .error-popup-label { margin-top: 0; }
+.error-popup-fix .error-popup-text { color: #064e3b; font-weight: 600; }
+.error-popup-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; }
+.error-popup-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 42px; min-height: 0 !important;
+  padding: 0 18px; border-radius: 12px; font-size: 14px; font-weight: 800; cursor: pointer; transition: background 150ms, transform 100ms;
+}
+.error-popup-btn:active { transform: scale(0.97); }
+.error-popup-btn svg { width: 16px; height: 16px; }
+.error-popup-btn-main { border: 0; background: #0f172a; color: #fff; min-width: 88px; }
+.error-popup-btn-main:hover { background: #1e293b; }
+.error-popup-btn-ghost { border: 1px solid #fecdd3; background: #fff1f2; color: #be123c; }
+.error-popup-btn-ghost:hover { background: #ffe4e6; }
+.dark .error-popup { background: #0f1822; color: #f8fafc; border-color: rgba(148, 163, 184, 0.16); box-shadow: 0 30px 60px -18px rgba(0, 0, 0, 0.75); }
+.dark .error-popup-text, .dark .error-popup-list li { color: #e2e8f0; }
+.dark .error-popup-fix { background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.3); }
+.dark .error-popup-fix .error-popup-text { color: #a7f3d0; }
+.dark .error-popup-label-fix { color: #34d399; }
+.dark .error-popup-label { color: #fb7185; }
+.dark .error-popup-close:hover { background: rgba(148, 163, 184, 0.14); color: #f8fafc; }
+.dark .error-popup-btn-main { background: #f8fafc; color: #0f172a; }
+.dark .error-popup-btn-ghost { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.35); color: #fda4af; }
+
+/* "Show me": the box that needs fixing glows red for a few seconds. */
+.error-field-flash {
+  outline: 2px solid #f43f5e !important;
+  outline-offset: 2px;
+  border-color: #f43f5e !important;
+  animation: error-field-glow 1s ease-in-out 3;
+}
+
+@keyframes error-popup-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes error-popup-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes error-popup-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-9px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+}
+@keyframes error-popup-item { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes error-field-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+  50% { box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.25); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .error-popup, .error-popup.error-popup-shake, .error-popup-wrap, .error-popup-list li, .error-popup-fix, .error-field-flash { animation: none !important; }
+}

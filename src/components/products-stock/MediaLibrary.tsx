@@ -301,7 +301,7 @@ function TileMenu({ item, canApprove, mine, onOpen, onApprove, onReject, onDelet
     <>
       <button ref={button} type="button" aria-label="More" onClick={() => setOpen((value) => !value)} className="!min-h-0 flex h-6 w-6 items-center justify-center rounded-md bg-white/95 text-gray-700 shadow-sm dark:bg-slate-900/90 dark:text-slate-200"><MoreHorizontal className="h-3.5 w-3.5" /></button>
       <PopoverMenu anchor={button.current} open={open} onClose={() => setOpen(false)} width={190}>
-        <MenuItem icon={<Maximize2 />} disabled={!item.url} onClick={() => { setOpen(false); onOpen(); }}>Open full screen</MenuItem>
+        <MenuItem icon={<Maximize2 />} disabled={!item.url} data-why="You can't open this yet: it is still uploading or the upload failed. Wait a moment, or upload it again." onClick={() => { setOpen(false); onOpen(); }}>Open full screen</MenuItem>
         {canApprove && item.status === "approved" && !item.isCover && <MenuItem icon={<Star />} onClick={() => { setOpen(false); onCover(); }}>Make cover</MenuItem>}
         {canApprove && item.status === "pending" && <MenuItem icon={<CheckCircle2 />} tone="success" onClick={() => { setOpen(false); onApprove(); }}>Approve</MenuItem>}
         {canApprove && item.status === "pending" && <MenuItem icon={<XCircle />} tone="danger" onClick={() => { setOpen(false); onReject(); }}>Reject</MenuItem>}
@@ -419,8 +419,8 @@ function MediaDetails({ item, list, product, canApprove, mine, embedded, onSelec
         }} className="!min-h-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-gray-200 py-2.5 text-[13px] font-bold text-gray-800 dark:border-slate-600 dark:text-slate-100">Actions <ChevronDown className="h-4 w-4" /></button>
       </div>
       <PopoverMenu anchor={actionsButton.current} open={actionsOpen} onClose={() => setActionsOpen(false)} width={200}>
-        <MenuItem icon={<Share2 />} disabled={!item.url} onClick={() => { setActionsOpen(false); void share(); }}>Share (WhatsApp)</MenuItem>
-        <MenuItem icon={<Maximize2 />} disabled={!item.url} onClick={() => { setActionsOpen(false); onOpenViewer(item); }}>Open full screen</MenuItem>
+        <MenuItem icon={<Share2 />} disabled={!item.url} data-why="You can't share this yet: it is still uploading or the upload failed. Wait a moment, or upload it again." onClick={() => { setActionsOpen(false); void share(); }}>Share (WhatsApp)</MenuItem>
+        <MenuItem icon={<Maximize2 />} disabled={!item.url} data-why="You can't open this yet: it is still uploading or the upload failed. Wait a moment, or upload it again." onClick={() => { setActionsOpen(false); onOpenViewer(item); }}>Open full screen</MenuItem>
         {canApprove && item.status === "approved" && !item.isCover && <MenuItem icon={<Star />} onClick={() => { setActionsOpen(false); onSetCover(item); }}>Make cover</MenuItem>}
         {canEditTags && item.kind === "video" && onThumbnail && <MenuItem icon={<ImageIcon />} onClick={() => { setActionsOpen(false); setPickingThumb(true); }}>Change thumbnail</MenuItem>}
         {canEditTags && <MenuItem icon={<Tag />} onClick={() => { setActionsOpen(false); setTagDraft(""); }}>Add tag</MenuItem>}

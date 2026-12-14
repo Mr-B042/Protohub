@@ -1243,7 +1243,7 @@ export default function ManagerFundsTab({
             {formError && <p className="m-0 rounded-lg bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">{formError}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAdjusting(null)} className="!min-h-0 rounded-xl border border-gray-200 px-4 py-2 text-[13px] font-semibold dark:border-slate-700 dark:text-slate-200">Cancel</button>
-              <button type="button" disabled={textInput.trim().length < 5 || saving} onClick={async () => {
+              <button type="button" disabled={textInput.trim().length < 5 || saving} data-why={saving ? "" : "Your note is too short. Type at least 5 letters, then send it to the owner."} onClick={async () => {
                 setSaving(true); setFormError("");
                 try { await onRequestAdjustment({ transactionId: adjusting.id, requestedAmount: Number(amountInput.replace(/[^0-9.]/g, "")), reason: textInput.trim() }); setAdjusting(null); }
                 catch (err: any) { setFormError(err?.message ?? "Could not send."); } finally { setSaving(false); }

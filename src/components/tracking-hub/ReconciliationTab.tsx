@@ -352,7 +352,7 @@ function ReconPanel({ view, row, range, onClose, onToast, onChanged, onOpenLedge
       {noting ? (
         <Modal title="Add note" subtitle={row.name} onClose={() => setNoting(false)}>
           <textarea rows={4} value={note} onChange={(event) => setNote(event.target.value)} placeholder="What did you find?" className={`${input} h-auto py-2`} />
-          <div className="mt-3 flex justify-end gap-2"><button type="button" className={smallButton} onClick={() => setNoting(false)}>Cancel</button><button type="button" className={`${darkButton} !rounded-lg !px-4 !py-2 !text-[13px]`} disabled={!note.trim()} onClick={() => void saveNote(false)}>Save note</button></div>
+          <div className="mt-3 flex justify-end gap-2"><button type="button" className={smallButton} onClick={() => setNoting(false)}>Cancel</button><button type="button" className={`${darkButton} !rounded-lg !px-4 !py-2 !text-[13px]`} disabled={!note.trim()} data-why="Type a note first, then save." onClick={() => void saveNote(false)}>Save note</button></div>
         </Modal>
       ) : null}
     </div>

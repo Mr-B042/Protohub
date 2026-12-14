@@ -668,7 +668,7 @@ function VerifyClosingCashModal({ view, saving, onClose, onSave, onInvestigate }
               <Search className="h-4 w-4" /> Start Variance Investigation
             </button>
           ) : (
-            <button type="button" disabled={saving || !allCounted} onClick={() => void submit("verified", "close")}
+            <button type="button" disabled={saving || !allCounted} data-why={saving ? "" : "Count every agent's cash first. Each one must have a counted amount before you confirm."} onClick={() => void submit("verified", "close")}
               className="!min-h-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
               <Check className="h-4 w-4" /> Confirm Closing Cash
             </button>

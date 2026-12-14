@@ -1380,7 +1380,8 @@ function AllocationPanel({ challenge, canEdit, formatMoney, onSave }: {
     return notes.join(" · ");
   })();
   const save = async () => {
-    if (!onSave || !balanced) return;
+    if (!onSave) return;
+    if (!balanced) { setMessage("Not saved: the reps' shares don't add up to the total yet. Change the shares until they match, then save."); return; }
     setSaving(true); setMessage("");
     try {
       await onSave(challenge.id, rows.map(({ repId, targetUnits, rewardAmount, milestoneTargets }) => ({ repId, targetUnits, rewardAmount, milestoneTargets })));

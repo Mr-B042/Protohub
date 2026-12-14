@@ -523,7 +523,7 @@ function WorkspaceModal({ workspace, loading, saving, onClose, onSave, onAddAdju
             className="!min-h-0 inline-flex items-center gap-1.5 rounded-xl border border-[#1F8FE0] bg-white px-4 py-2.5 text-sm font-bold text-[#1F8FE0] hover:bg-blue-50 disabled:opacity-50">
             <FileText className="h-4 w-4" /> Save &amp; Continue Later
           </button>
-          <button type="button" disabled={saving || alreadyReconciled || !settled || !hasStatement}
+          <button type="button" disabled={saving || alreadyReconciled || !settled || !hasStatement} data-why={saving ? "" : alreadyReconciled ? "This account is already reconciled for this period." : !hasStatement ? "Type the bank statement balance first, then mark it reconciled." : "The books and the bank statement don't match yet. Add adjustments until the difference is ₦0, then mark it reconciled."}
             onClick={() => void submit("reconciled")}
             className="!min-h-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
             <Check className="h-4 w-4" /> Mark as Reconciled
@@ -648,7 +648,7 @@ function WorkspaceModal({ workspace, loading, saving, onClose, onSave, onAddAdju
                       <option value="in">Money came into the account</option>
                     </select>
                   </div>
-                  <button type="button" disabled={saving || !workspace.existing} onClick={() => void addAdjustment()}
+                  <button type="button" disabled={saving || !workspace.existing} data-why={saving ? "" : "Save the reconciliation once first, then add adjustments."} onClick={() => void addAdjustment()}
                     className="!min-h-0 mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#1F8FE0] px-3 py-2 text-[13px] font-bold text-white hover:bg-[#1a7cc4] disabled:opacity-50">
                     <Plus className="h-3.5 w-3.5" /> Add Adjustment
                   </button>

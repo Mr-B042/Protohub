@@ -87,7 +87,7 @@ export function ThumbnailPicker({ item, onClose, onSave }: {
   };
 
   const save = async () => {
-    if (!chosen) return;
+    if (!chosen) { setError("Pick a picture first, then save."); return; }
     setSaving(true);
     setError("");
     try { await onSave(chosen); onClose(); }

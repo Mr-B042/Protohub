@@ -126,7 +126,7 @@ export function AutomationEditor({ editing, triggers, roles, staff, onClose, onS
                 <option value="">Add a specific person…</option>
                 {staff.filter((row) => !recipients.userIds.includes(row.id) && (!def?.roles || def.roles.includes(row.role))).map((row) => <option key={row.id} value={row.id}>{row.name} ({roleShort(row.role)}){row.linked ? "" : " – not connected"}</option>)}
               </select>
-              <button type="button" className={btn.ghost} disabled={!person} onClick={() => { setRecipients({ ...recipients, userIds: [...recipients.userIds, person] }); setPerson(""); }}>Add</button>
+              <button type="button" className={btn.ghost} disabled={!person} data-why="Pick a person from the list first, then tap Add." onClick={() => { setRecipients({ ...recipients, userIds: [...recipients.userIds, person] }); setPerson(""); }}>Add</button>
             </div>
             {recipients.userIds.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
