@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Eye, ExternalLink, Package, ShoppingCart, Store, Users } from "lucide-react";
 import { storeActivityApi, type StoreActivitySummary } from "../lib/api";
+import { writeClipboard } from "../lib/clipboard";
 
 /**
  * Our Store › Analytics (Owner only; Bright, 9 Nov 2026): who used the store
@@ -59,7 +60,7 @@ export default function StoreAnalytics() {
   const roles = useMemo(() => [...new Set((data?.people ?? []).map((row) => row.role).concat((data?.notOpened ?? []).map((row) => row.role)))].filter(Boolean).sort(), [data]);
   const maxDay = Math.max(1, ...(data?.daily ?? []).map((row) => row.visits));
   const k = data?.kpis;
-  const copy = async () => { try { await navigator.clipboard.writeText(STORE_SNIPPET); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { /* copy blocked */ } };
+  const copy = async () => { if (await writeClipboard(STORE_SNIPPET, { label: "the store code" })) { setCopied(true); window.setTimeout(() => setCopied(false), 1800); } };
 
   const tile = (Icon: typeof Users, label: string, value: string, note?: string) => (
     <div className="rounded-2xl border border-amber-200/70 bg-white p-4 shadow-sm dark:border-amber-500/20 dark:bg-slate-900">

@@ -85,7 +85,7 @@ export default function TelegramCenterPage({ onToast, meId, myName }: Props) {
     try {
       const { url } = row.id === meId ? await telegramApi.linkMe() : await telegramApi.linkStaff(row.id);
       if (row.id === meId) { window.open(url, "_blank", "noopener"); onToast("Telegram opened: tap Start there to finish."); }
-      else { await copyToClipboard(url); onToast(`Link copied. Send it to ${row.name}: it works once, for 30 minutes.`); }
+      else if (await copyToClipboard(url)) { onToast(`Link copied. Send it to ${row.name}: it works once, for 30 minutes.`); }
     } catch (err) { onToast((err as Error).message || "Could not make the link."); } finally { setBusyId(null); }
   };
   const staffUnlink = async (row: TelegramStaff) => {

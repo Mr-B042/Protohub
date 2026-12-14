@@ -5,6 +5,7 @@ import { isNativeShell } from "../../lib/native-shell";
 import { orderReceiptsApi, productMediaApi, type ProductMedia, type ReceiptBranding, type ReceiptPriceVerification } from "../../lib/api";
 import { buildReceipt, money, receiptDate, type ReceiptOrderInput } from "./receipt-model";
 import { OrderConfirmationReceipt, RECEIPT_WIDTH, ThankYouReceipt, WhatsAppGlyph, type ReceiptBrand } from "./ReceiptTemplates";
+import { writeClipboard } from "../../lib/clipboard";
 
 // ── Send Order Receipt (Bright's design, 20 Oct 2026) ───────────────────────
 // Left: the sending screen (customer, order, PRICE VERIFICATION, payment,
@@ -167,9 +168,9 @@ export default function OrderReceiptSheet({ order, onClose, onEdit, onOpenWhatsA
     setAppBusy(true);
     try {
       if (await appShareFile(file)) {
-        if (text) void navigator.clipboard?.writeText(text).catch(() => undefined);
+        const copied = text ? await writeClipboard(text, { label: "your note" }) : false;
         setSuccess("Receipt shared");
-        if (text) showToast("Your note is copied. Paste it under the picture in WhatsApp.");
+        if (copied) showToast("Your note is copied. Paste it under the picture in WhatsApp.");
         return;
       }
       const link = await receiptLink(file);
@@ -208,9 +209,10 @@ export default function OrderReceiptSheet({ order, onClose, onEdit, onOpenWhatsA
     if (canShareFile(ready)) {
       // Picture only: WhatsApp on iPhone drops the picture when text comes with it.
       // The note goes on the clipboard to paste under the picture.
-      if (text) void navigator.clipboard?.writeText(text).catch(() => undefined);
+      // Copy before share(): the phone only allows it straight after the tap.
+      const copiedNote = text ? writeClipboard(text, { label: "your note" }) : Promise.resolve(false);
       navigator.share({ files: [ready] })
-        .then(() => { setSuccess("Receipt shared"); if (text) showToast("Your note is copied. Paste it under the picture in WhatsApp."); })
+        .then(async () => { setSuccess("Receipt shared"); if (await copiedNote) showToast("Your note is copied. Paste it under the picture in WhatsApp."); })
         .catch((err: any) => { if (err?.name !== "AbortError") showToast(`Could not send the receipt: ${err?.message ?? "please try again"}.`); });
     } else {
       download(ready);
@@ -271,7 +273,7 @@ export default function OrderReceiptSheet({ order, onClose, onEdit, onOpenWhatsA
 
             <Card icon={<ClipboardList className="h-5 w-5" />} title="Order Details" onEdit={onEdit}>
               <Row label="Order ID"><span className="inline-flex items-center gap-2">{model.reference}
-                <button type="button" aria-label="Copy order ID" onClick={() => { void navigator.clipboard?.writeText(model.reference); showToast("Order ID copied."); }} className="!min-h-0 text-[#1F8FE0]"><Copy className="h-4 w-4" /></button></span></Row>
+                <button type="button" aria-label="Copy order ID" onClick={() => { void writeClipboard(model.reference, { label: "the order ID" }).then((ok) => { if (ok) showToast("Order ID copied."); }); }} className="!min-h-0 text-[#1F8FE0]"><Copy className="h-4 w-4" /></button></span></Row>
               <Row label="Date">{model.orderDate}</Row>
               <Row label="Product">
                 <span className="flex items-center gap-2.5">

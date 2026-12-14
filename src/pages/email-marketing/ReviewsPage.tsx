@@ -10,6 +10,7 @@ import { customerReviewsApi, type CustomerReview, type ReviewAmounts, type Revie
 import { presetRange, type DateWindow } from "../../lib/date-window";
 import { Avatar, Card, Delta, Donut, ErrorNote, IconTile, Loading, Pill, btn, count, input, lagosDate, naira, select } from "./em-ui";
 import { MonthChart, RowMenu, Tile } from "./loyalty-ui";
+import { writeClipboard } from "../../lib/clipboard";
 
 /**
  * Reviews & UGC, built to Bright's design 56 (8 Nov 2026), over the existing
@@ -302,8 +303,7 @@ function RequestTab({ onToast, links }: { onToast: (message: string) => void; li
     try {
       const { url } = await customerReviewsApi.link(row.id);
       const message = `Hi ${row.customer.split(" ")[0] || "there"}, thank you for your order! How is your ${row.productName || "order"}? It would mean a lot if you left a quick review (photos welcome): ${url}`;
-      await navigator.clipboard.writeText(message).catch(() => undefined);
-      onToast("Message with the review link copied. Paste it into WhatsApp.");
+      if (await writeClipboard(message, { label: "the review message" })) onToast("Message with the review link copied. Paste it into WhatsApp.");
       await load();
     } catch (err) { onToast((err as Error).message || "Could not make the link."); }
   };

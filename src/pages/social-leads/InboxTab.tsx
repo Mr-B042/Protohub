@@ -10,6 +10,7 @@ import { KpiRow, useLoad, useStats } from "./sl-data";
 import { AddLeadModal, CloseLeadModal, CreateOrderModal, EditContactModal, ScheduleModal, TransferModal } from "./LeadModals";
 import type { Shared } from "./SocialLeadsPage";
 import { CopyPhoneButton } from "../../components/CopyPhoneButton";
+import { writeClipboard } from "../../lib/clipboard";
 
 /** The Lagos day of a server time; "" when it cannot be read (never throws). */
 const lagosDayOf = (iso: string | null | undefined) => { const ms = toMs(iso);  return Number.isFinite(ms) ? new Date(ms + 3_600_000).toISOString().slice(0, 10) : ""; };
@@ -231,7 +232,7 @@ function Conversation({ leadId, shared, onBack, onChanged }: { leadId: string; s
                   {lead.manychatUrl && <a href={lead.manychatUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-slate-800"><ExternalLink className="h-4 w-4" />Open in ManyChat</a>}
                   <MenuItem icon={Bot} onClick={() => { setMenu(""); void update({ botPaused: !lead.botPaused }, lead.botPaused ? "Bot switched back on." : "Bot paused for this chat."); }}>{lead.botPaused ? "Switch the bot back on" : "Pause the bot (I'm handling it)"}</MenuItem>
                   <MenuItem icon={Flame} onClick={() => { setMenu(""); void update({ hot: !lead.hot }); }}>{lead.hot ? "No longer hot" : "Mark as hot lead"}</MenuItem>
-                  <MenuItem icon={Copy} onClick={() => { setMenu(""); void navigator.clipboard?.writeText(lead.ref); shared.onToast(`${lead.ref} copied.`); }}>Copy lead ID ({lead.ref})</MenuItem>
+                  <MenuItem icon={Copy} onClick={() => { setMenu(""); void writeClipboard(lead.ref, { label: "the lead ID" }).then((ok) => ok && shared.onToast(`${lead.ref} copied.`)); }}>Copy lead ID ({lead.ref})</MenuItem>
                   <MenuItem icon={XCircle} onClick={() => { setMenu(""); setModal("close"); }}>Close lead</MenuItem>
                 </div>
               )}

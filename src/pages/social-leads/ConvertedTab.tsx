@@ -4,6 +4,7 @@ import { socialLeadsApi } from "../../lib/api";
 import { Avatar, Bar, CHART, Card, CardTitle, DateRange, Donut, Empty, Kpi, Pager, Pill, ProductThumb, Select, TrendChart, btn, dayLabel, downloadCsv, fromChange, lagosDateTime, money, num } from "./sl-ui";
 import { useLoad, useStats } from "./sl-data";
 import type { Shared } from "./SocialLeadsPage";
+import { writeClipboard } from "../../lib/clipboard";
 
 const th = "whitespace-nowrap px-3 py-3 text-left text-[11.5px] font-bold uppercase tracking-wide text-gray-500 dark:text-slate-400";
 const DONUT = ["#6E3FF3", "#22C55E", "#F5A524", "#3B82F6", "#EC4899", "#94A3B8"];
@@ -105,7 +106,7 @@ export default function ConvertedTab({ shared }: { shared: Shared }) {
                     <td><span className="whitespace-nowrap rounded-lg bg-[#EEEBFC] px-2 py-1 text-[12.5px] font-bold text-[#5B3FD9]">{r.ref}</span></td>
                     <td><span className="flex items-center gap-2.5"><Avatar name={r.name} src={r.profilePic} size={36} /><span><b className="block">{r.name}</b><span className="text-[12.5px] text-gray-500">{r.phone ?? "—"}</span></span></span></td>
                     <td><span className="flex items-center gap-2"><ProductThumb src={r.productImage} name={r.order.product} size={34} /><span><b className="block leading-tight">{r.order.product}</b><span className="text-[12.5px] text-gray-500">{r.order.packageName ?? ""}</span></span></span></td>
-                    <td><button type="button" onClick={() => shared.onOpenOrder?.(r.order.id)} className="!min-h-0 inline-flex items-center gap-1.5 font-bold text-[#5B3FD9]">#{r.order.id}<Copy className="h-3.5 w-3.5" onClick={(e) => { e.stopPropagation(); void navigator.clipboard?.writeText(String(r.order.id)); shared.onToast("Order ID copied."); }} /></button></td>
+                    <td><button type="button" onClick={() => shared.onOpenOrder?.(r.order.id)} className="!min-h-0 inline-flex items-center gap-1.5 font-bold text-[#5B3FD9]">#{r.order.id}<Copy className="h-3.5 w-3.5" onClick={(e) => { e.stopPropagation(); void writeClipboard(String(r.order.id), { label: "the order ID" }).then((ok) => ok && shared.onToast("Order ID copied.")); }} /></button></td>
                     <td className="font-semibold">{money(r.order.amount, r.order.currency)}</td>
                     <td><Pill tone="green"><CheckCircle2 className="h-3.5 w-3.5" />Converted</Pill></td>
                     <td className="whitespace-nowrap">{r.convertedAt ? lagosDateTime(r.convertedAt) : "—"}</td>

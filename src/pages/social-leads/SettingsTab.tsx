@@ -14,6 +14,7 @@ import { SlaSection, LeadConversationSection, NotificationsSection, TemplatesSec
 import type { Shared } from "./SocialLeadsPage";
 import DirectMetaPanel from "./DirectMetaPanel";
 import { askConfirm } from "../../lib/ask-confirm";
+import { writeClipboard } from "../../lib/clipboard";
 
 /** Settings: ten sections, each to Bright's design (12 Nov 2026). */
 
@@ -166,7 +167,7 @@ export function DayChecks({ days, onChange }: { days: number[]; onChange: (d: nu
     </span>
   );
 }
-export const copyText = (shared: Shared, text: string, what = "Copied.") => { void navigator.clipboard?.writeText(text); shared.onToast(what); };
+export const copyText = (shared: Shared, text: string, what = "Copied.") => { void writeClipboard(text).then((ok) => { if (ok) shared.onToast(what); }); };
 export const openAppPage = (hash: string) => { window.location.hash = hash; };
 
 // ── General ───────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ClipboardPaste, Copy, ExternalLink, FileText, ListFilter, Loader2, RefreshCw, Search, Sparkles, TriangleAlert } from "lucide-react";
 import { trackingHubApi, type HubWebsitePage } from "../../lib/api";
 import { input } from "./HubParts";
+import { writeClipboard } from "../../lib/clipboard";
 
 // ── WordPress page picker (Bright, 15 Oct 2026) ─────────────────────────────
 // Picks a page from the website chosen in the same form instead of typing
@@ -123,12 +124,7 @@ export default function WordPressPagePicker({ websiteId, websiteIsWordPress, typ
   // the address itself was not at hand.
   const [copied, setCopied] = useState(false);
   const copyUrl = async () => {
-    try { await navigator.clipboard.writeText(value.trim()); }
-    catch {
-      const area = document.createElement("textarea");
-      area.value = value.trim(); document.body.appendChild(area); area.select();
-      try { document.execCommand("copy"); } finally { area.remove(); }
-    }
+    if (!(await writeClipboard(value.trim(), { label: "the page address" }))) return;
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };

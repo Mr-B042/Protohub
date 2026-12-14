@@ -7,6 +7,7 @@ import { WhatsAppIcon } from "../../components/WhatsAppIcon";
 import { waybillFollowUpApi, type WfActiveRow, type WfDashboard } from "../../lib/api";
 import { Pill, STATUS_LOOK } from "./wf-ui";
 import { useProblemPopup } from "../../lib/problem-popup";
+import { writeClipboard } from "../../lib/clipboard";
 
 type Props = {
   waybills: WfActiveRow[];
@@ -193,7 +194,7 @@ export default function LogFollowUpModal({ waybills, preselected, options, grace
   };
 
   const copyId = async (id: string) => {
-    try { await navigator.clipboard.writeText(id); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
+    if (await writeClipboard(id, { label: "the waybill ID" })) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
   };
 
   const daysInTransit = single ? Math.max(0, Math.floor((nowMs - Date.parse(single.dispatchedDate ? `${single.dispatchedDate}T12:00:00+01:00` : single.createdAt)) / 86_400_000)) : 0;
