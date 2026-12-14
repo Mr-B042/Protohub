@@ -169,8 +169,15 @@ export async function bookWaybillCosts(orgId: string, waybillId: string, waybill
       });
     }
   }
-  const { error } = await supabase.from("expenses").insert(rows);
+  // Upsert, not insert: two saves of one waybill at once (a double tap on a
+  // slow phone, 15 Dec 2026, WB-MXJGHZC6) both clear and then both write the
+  // same EXP-WBC ids; the second insert failed with "already saved". The ids
+  // are fixed per waybill, so writing them twice gives the same lines.
+  const { error } = await supabase.from("expenses").upsert(rows, { onConflict: "id" });
   if (error) throw new Error(`Could not book the waybill costs: ${error.message}`);
+  // A second save with fewer lines must not leave the first save's extra lines.
+  const extra = await supabase.from("expenses").delete().eq("org_id", orgId).eq("waybill_id", waybillId).not("id", "in", `(${rows.map((r) => `"${r.id}"`).join(",")})`);
+  if (extra.error) throw new Error(`Could not clear the old waybill expense: ${extra.error.message}`);
   return { total, booked: rows.length };
 }
 
