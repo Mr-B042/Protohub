@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle, Building2, Check, CheckCircle2, ChevronRight, Gift, Info, Landmark, Loader2, PackageOpen, Plus, Sparkles, Truck, Users, Wallet, Warehouse, X
@@ -70,6 +70,8 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
   const [lines, setLines] = useState<Record<WaybillCostKind, Line>>({ delivery: blank(true), storekeeper: blank(false), pickup: blank(false), other: blank(false) });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Blocks a second tap at once; `saving` greys the button one render later (double save, 15 Dec 2026).
+  const savingRef = useRef(false);
 
   useEffect(() => {
     waybillCostsApi.get(waybill.id).then((r) => {
@@ -94,6 +96,7 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
   const carryOver = detail?.waybill.carryOver ?? false;
 
   const save = async () => {
+    if (savingRef.current) return;
     setError(null);
     const entries: Array<{ kind: WaybillCostKind; amount: number | null; note?: string | null; paidBy?: WaybillCostPayer | null; paidByAgentId?: string | null }> = [];
     for (const k of KINDS) {
@@ -110,12 +113,13 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
       entries.push({ kind: k.kind, amount: n, note: line.note.trim() || null, paidBy: n > 0 ? line.paidBy : null, paidByAgentId: line.paidBy === "agent" ? line.agentId : null });
     }
     if (!carryOver && !entries.some((e) => e.kind === "delivery") && !detail?.costs.some((c) => c.kind === "delivery")) return setError(popProblem("Type what the delivery cost, then pick who paid it."));
+    savingRef.current = true;
     setSaving(true);
     try {
       const r = await waybillCostsApi.save(waybill.id, entries);
       onSaved(mode === "receive" ? (r.total > 0 ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`);
     } catch (err) { setError((err as Error).message || "The costs were not saved. Try again."); }
-    finally { setSaving(false); }
+    finally { savingRef.current = false; setSaving(false); }
   };
 
   return createPortal(
