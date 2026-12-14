@@ -115,7 +115,7 @@ export function UploadSheet({ products, initialProductId, initialMode, canApprov
 
   const send = async () => {
     if (!productId) { onToast("Choose the product first."); return; }
-    if (sendable.length === 0) return;
+    if (sendable.length === 0) { onToast("Nothing to send yet. Add pictures or videos (or fix the ones marked with a problem), then send."); return; }
     setSending(true);
     abort.current = new AbortController();
     const finished: ProductMedia[] = [];
@@ -222,7 +222,7 @@ export function UploadSheet({ products, initialProductId, initialMode, canApprov
               className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 font-mono text-[12.5px] text-gray-800 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100" />
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11.5px] text-gray-500 dark:text-slate-400">{linksIn(linkText).length} link{linksIn(linkText).length === 1 ? "" : "s"} found · photos only, up to {MAX_LINKS}</span>
-              <button type="button" onClick={addLinks} disabled={linksIn(linkText).length === 0}
+              <button type="button" onClick={addLinks} disabled={linksIn(linkText).length === 0} data-why="Type or paste at least one link (starting with https://), then tap Add links."
                 className="!min-h-0 rounded-xl bg-[#1F8FE0] px-4 py-2 text-[13px] font-black text-white disabled:opacity-50">Add links</button>
             </div>
           </div>

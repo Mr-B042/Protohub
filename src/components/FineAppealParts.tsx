@@ -70,7 +70,7 @@ export function MyFinesPanel({ fines, appeals, canAppeal, closedNote, onAppeal }
             {error && <p className="m-0 rounded-lg bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">{error}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAppealing(null)} className="!min-h-0 rounded-xl border border-gray-200 px-4 py-2 text-[13px] font-semibold dark:border-slate-700 dark:text-slate-200">Back</button>
-              <button type="button" disabled={reason.trim().length < 5 || busy} onClick={async () => {
+              <button type="button" disabled={reason.trim().length < 5 || busy} data-why={busy ? "" : "Your reason is too short. Type at least 5 letters saying why the fine should be removed, then send."} onClick={async () => {
                 setBusy(true); setError("");
                 try { await onAppeal(appealing.id, reason.trim()); setAppealing(null); } catch (err: any) { setError(err?.message ?? "Could not send it."); } finally { setBusy(false); }
               }} className="!min-h-0 rounded-xl bg-violet-600 px-4 py-2 text-[13px] font-bold text-white disabled:opacity-40">Send appeal</button>

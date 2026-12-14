@@ -190,6 +190,8 @@ import {
 } from "./lib/api";
 import { isRecentErrorMessage } from "./lib/api";
 import { SuccessToast } from "./components/SuccessToast";
+import { ErrorPopup } from "./components/ErrorPopup";
+import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
 import { NIGERIA_STATES, canonicalOrderState, UNPLACED_ORDER_STATE } from "./lib/nigeria";
 import { ZAMBIA_PROVINCES } from "./lib/country-form";
@@ -13881,6 +13883,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (modal !== "cartFollowUp") setCartFollowUpRunActive(false);
   }, [modal]);
   const [toast, setToast] = useState("");
+  // Bumped on every showToast, so the same error shown twice shakes again.
+  const [toastNonce, setToastNonce] = useState(0);
+  // Set by showProblem: always the red popup, whatever the wording.
+  const [toastIsProblem, setToastIsProblem] = useState(false);
   // Error-shaped toast messages ("Failed to...", "Cannot...", etc.) get a
   // centered, manually-dismissed card instead of the small bottom-right
   // toast - they were disappearing after 3s before anyone could finish
@@ -13908,7 +13914,15 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // Long enough to read: about 4 words a second, 3 to 10 seconds (notices at least 5).
   const toastReadMs = (message: string, notice: boolean) =>
     Math.min(10_000, Math.max(notice ? 5_000 : 3_000, 1_500 + message.split(/\s+/).length * 250));
-  const isErrorToast = (message: string) => isFailureToast(message) || isInstructionToast(message);
+  // A mistake said as a fact ("Selling price must be greater than zero.",
+  // "A user with this email already exists.") was shown as a GREEN TICK that
+  // vanished - 70 such messages (audit, 14 Dec 2026). Now it is an error too,
+  // unless it reads as a success ("Offered to the agent. They must accept...").
+  const SUCCESS_TOAST_START = /^(saved|copied|done|sent|added|created|updated|deleted|removed|approved|marked|logged|recorded|moved|assigned|reassigned|restored|cleared|uploaded|imported|exported|refreshed|offered|shared|scheduled|paid|order copied|all set|great|thanks|thank you)\b/i;
+  const isMistakeToast = (message: string) =>
+    !/[✓✅]/.test(message) && !SUCCESS_TOAST_START.test(message.trim()) && !isNoticeToast(message) && !/\bcan no longer sign in\b/i.test(message)
+    && /\b(must|cannot|can't|isn't|aren't|doesn't|don't|won't|not found|no longer|already exists?|invalid|missing|too (long|short|many|few|big|small|high|low|late|early)|exceeds?|more than (the|what)|less than|blocked|refused|not (allowed|enough|valid|possible|available|a number|an amount)|needs? (a|an|at least|to be)|has to be|out of range|before the|after the|doesn't match|do not match|don't match|is empty|not picked|not filled in|not in the right form|not a (number|web link)|not an email)\b/i.test(message);
+  const isErrorToast = (message: string) => isFailureToast(message) || isInstructionToast(message) || isMistakeToast(message);
   // Screens often wrap the server's message ("Could not save X: <message>.").
   // The server's message already starts "Not saved." and ends with a full
   // stop, so drop the repeat and the double full stop.
@@ -13920,44 +13934,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const renderToast = () => {
     if (!toast) return null;
     const shownToast = tidyToast(toast);
-    if (!isErrorToast(toast)) {
+    if (!toastIsProblem && !isErrorToast(toast)) {
       // The success / notice card times itself (pauses while touched) - components/SuccessToast.tsx.
       const notice = isNoticeToast(toast);
       return <SuccessToast message={shownToast} ms={toastReadMs(shownToast, notice)} notice={notice} onClose={() => setToast("")} />;
     }
-    const failed = isFailureToast(toast);
-    return createPortal(
-      <div
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-        role="alertdialog"
-        aria-live="assertive"
-        onClick={() => setToast("")}
-      >
-        <div
-          className="w-full max-w-md rounded-2xl border border-white/10 bg-gradient-to-b from-[#1c1428] to-[#0d0912] p-6 shadow-2xl"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div className="flex items-start gap-3">
-            <div className="shrink-0 rounded-full bg-rose-500/15 p-2.5">
-              <AlertTriangle className="w-6 h-6 text-rose-400" />
-            </div>
-            <div className="min-w-0 flex-1 pt-0.5">
-              <h3 className="text-base font-black text-white">{failed ? "This didn't go through" : "One thing first"}</h3>
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm font-medium leading-relaxed text-rose-100/90">{shownToast}</p>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              className="!min-h-0 shrink-0 rounded-full p-1.5 text-white/50 hover:bg-white/10 hover:text-white"
-              onClick={() => setToast("")}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-      </div>,
-      document.body
-    );
+    // The red "what's wrong / how to fix it" popup - components/ErrorPopup.tsx.
+    return <ErrorPopup message={shownToast} failed={isFailureToast(toast)} nonce={toastNonce} onClose={() => setToast("")} />;
   };
   const [notificationsRead, setNotificationsRead] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState("");
@@ -31749,7 +31732,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     previewProduct
   ]);
 
-  const showToast = (message: string) => setToast(message);
+  const showToast = (message: string) => { setToast(message); setToastIsProblem(false); setToastNonce((n) => n + 1); };
+  const showProblem = (message: string) => { setToast(message); setToastIsProblem(true); setToastNonce((n) => n + 1); };
+  // Empty required boxes and taps on greyed-out buttons explain themselves (audit, 14 Dec 2026).
+  useFormProblemExplainer(showProblem);
   const loadDeliveryGoals = useCallback(async () => {
     if (!(currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager")) return;
     try {
@@ -32938,7 +32924,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       .finally(() => setUpsellBonusExpansionAttributionLoading(false));
   };
   const saveRepWeeklyTargets = async () => {
-    if (Object.keys(repWeeklyTargetDrafts).length === 0) return;
+    if (Object.keys(repWeeklyTargetDrafts).length === 0) { showToast("Nothing has changed yet. Change a rep's target first, then save."); return; }
     setRepWeeklyTargetsSaving(true);
     try {
       const result = await repWeeklyTargetsApi.save({
@@ -42885,7 +42871,7 @@ ${waybillLineItems(w).length > 1
 
   // Approve a whole batch of pending variances at once (one confirm, then fire each).
   const approveVarianceBatch = async (orderIds: string[]) => {
-    if (orderIds.length === 0) return;
+    if (orderIds.length === 0) { showToast("Nothing to approve: this batch has no cash differences waiting."); return; }
     showConfirm(`Approve all ${orderIds.length} cash variance${orderIds.length === 1 ? "" : "s"} in this batch?`, async () => {
     const snapshot = trackedOrders;
     setTrackedOrders((prev) => prev.map((o) => orderIds.includes(o.id) ? { ...o, remittanceVarianceStatus: "approved" } : o));
@@ -44127,7 +44113,7 @@ ${waybillLineItems(w).length > 1
   };
   const approveAllFollowUpMisses = () => {
     const ids = followUpMisses.map((m) => m.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0) { showToast("Nothing to approve: no follow-up fines are waiting."); return; }
     const totalAmount = followUpMisses.reduce((sum, miss) => sum + (Number(miss.amount ?? 50) || 0), 0);
     showConfirm(`Approve all ${ids.length} pending follow-up ${ids.length === 1 ? "penalty" : "penalties"} (${money(totalAmount)})?`, () => {
       // ⚠️ Each result is checked (Bright, 26 Nov 2026: never silent). This
@@ -44146,7 +44132,7 @@ ${waybillLineItems(w).length > 1
   };
   const waiveAllFollowUpMisses = () => {
     const ids = followUpMisses.map((m) => m.id);
-    if (ids.length === 0) return;
+    if (ids.length === 0) { showToast("Nothing to waive: no follow-up fines are waiting."); return; }
     const totalAmount = followUpMisses.reduce((sum, miss) => sum + (Number(miss.amount ?? 50) || 0), 0);
     showConfirm(`Waive all ${ids.length} pending follow-up ${ids.length === 1 ? "penalty" : "penalties"} (${money(totalAmount)})? This removes the debt - it won't be charged.`, () => {
       // ⚠️ Each result is checked (Bright, 26 Nov 2026: never silent). This
@@ -44414,7 +44400,7 @@ ${waybillLineItems(w).length > 1
       .catch(() => setSalesExpansionRepTargets([]));
   };
   const saveSalesExpansionTargets = async () => {
-    if (Object.keys(salesExpansionTargetDrafts).length === 0) return;
+    if (Object.keys(salesExpansionTargetDrafts).length === 0) { showToast("Nothing has changed yet. Change a target first, then save."); return; }
     setSalesExpansionTargetsSaving(true);
     try {
       const result = await repWeeklyTargetsApi.save({
@@ -47367,7 +47353,7 @@ ${waybillLineItems(w).length > 1
       return;
     }
     const ids = Array.from(selectedCartIds);
-    if (ids.length === 0) return;
+    if (ids.length === 0) { showToast("Tick at least one cart first, then delete."); return; }
     showConfirm(`Delete ${ids.length} selected cart${ids.length > 1 ? "s" : ""}?`, async () => {
       // Snapshot so failures can be restored without disturbing the survivors.
       const snapshots = new Map(abandonedCarts.filter((c) => ids.includes(c.id)).map((c) => [c.id, c]));
@@ -52638,7 +52624,7 @@ ${waybillLineItems(w).length > 1
   }, [headOfSalesCoachingSelectedRepId]);
 
   const submitHeadOfSalesCallReview = async () => {
-    if (!headOfSalesViewingId || !headOfSalesCoachingSelectedRepId) return;
+    if (!headOfSalesViewingId || !headOfSalesCoachingSelectedRepId) { showToast("Pick a sales rep at the top first, then save the call review."); return; }
     const form = headOfSalesCallReviewForm;
     if (!form.customerName.trim() || !form.calledAt || !form.outcome.trim()) {
       setHeadOfSalesCallReviewError("Customer name, call time, and outcome are required.");
@@ -52668,7 +52654,7 @@ ${waybillLineItems(w).length > 1
   };
 
   const submitHeadOfSalesActionItem = async () => {
-    if (!headOfSalesViewingId || !headOfSalesCoachingSelectedRepId) return;
+    if (!headOfSalesViewingId || !headOfSalesCoachingSelectedRepId) { showToast("Pick a sales rep at the top first, then add the action."); return; }
     const form = headOfSalesActionItemForm;
     if (!form.description.trim()) {
       setHeadOfSalesActionItemError("A description is required.");
@@ -58459,7 +58445,7 @@ ${waybillLineItems(w).length > 1
                                               updateReferral(r.id, { rewardAmount: amount, rewardStatus: amount > 0 ? "pending" : "not_eligible" }, "Reward updated.");
                                             }} className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-semibold text-gray-700 hover:bg-gray-50"><CircleDollarSign className="h-4 w-4 text-gray-500" /> Set reward amount</button>
                                             {isOwnerOrAdmin || currentRole === "Manager" ? (
-                                              <button type="button" disabled={r.rewardStatus === "paid" || r.rewardAmount <= 0}
+                                              <button type="button" disabled={r.rewardStatus === "paid" || r.rewardAmount <= 0} data-why={r.rewardStatus === "paid" ? "This reward is already marked paid." : "This reward can't be paid: the amount is ₦0. Check the rep's result first."}
                                                 onClick={() => { setRetentionReferralMenuId(null); updateReferral(r.id, { rewardStatus: "paid" }, "Reward marked paid."); }}
                                                 className="!min-h-0 flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"><CheckCircle2 className="h-4 w-4" /> Mark reward paid</button>
                                             ) : (
@@ -63220,7 +63206,7 @@ ${waybillLineItems(w).length > 1
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
               <Download className="h-4 w-4" /> Download COD Report
             </button>
-            <button type="button" disabled={!pdaCodAgentId}
+            <button type="button" disabled={!pdaCodAgentId} data-why={pdaCodAgentId ? "" : "Pick an agent in the table first, then record the payment."}
               title={pdaCodAgentId ? undefined : "Pick an agent in the table first"}
               onClick={() => { setPdaRemittanceDraft({ amount: "", method: "Cash", reference: "" }); setModal("pdaRemittance"); }}
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#1560a8] disabled:opacity-40">
@@ -63477,7 +63463,7 @@ ${waybillLineItems(w).length > 1
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
               <h3 className="m-0 text-sm font-bold text-gray-900">Quick Actions</h3>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button type="button" disabled={!pdaCodAgentId}
+                <button type="button" disabled={!pdaCodAgentId} data-why={pdaCodAgentId ? "" : "Pick an agent in the table first, then record the payment."}
                   onClick={() => { setPdaRemittanceDraft({ amount: "", method: "Cash", reference: "" }); setModal("pdaRemittance"); }}
                   className="!min-h-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40">
                   Record Remittance
@@ -64613,7 +64599,7 @@ ${waybillLineItems(w).length > 1
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
               <Download className="h-4 w-4" /> Download Document Report
             </button>
-            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving}
+            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving} data-why={pdaSaving ? "" : !view ? "Wait for the application to finish loading, then try again." : `This agent can't be approved yet:\n${view.blockers.join("\n")}\nFix each point listed, then approve.`}
               onClick={() => view && void pdaApprove(view.agent.id)}
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#1560a8] disabled:cursor-not-allowed disabled:opacity-40">
               <CheckCircle2 className="h-4 w-4" /> Approve Agent
@@ -64776,7 +64762,7 @@ ${waybillLineItems(w).length > 1
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
               <Download className="h-4 w-4" /> Download Pending Report
             </button>
-            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving}
+            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving} data-why={pdaSaving ? "" : !view ? "Wait for the application to finish loading, then try again." : `This agent can't be approved yet:\n${view.blockers.join("\n")}\nFix each point listed, then approve.`}
               onClick={() => view && void pdaApprove(view.agent.id)}
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#1560a8] disabled:cursor-not-allowed disabled:opacity-40">
               <CheckCircle2 className="h-4 w-4" /> Approve Agent
@@ -65033,7 +65019,7 @@ ${waybillLineItems(w).length > 1
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
               <Download className="h-4 w-4" /> Download KYC Report
             </button>
-            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving}
+            <button type="button" disabled={!view || view.blockers.length > 0 || pdaSaving} data-why={pdaSaving ? "" : !view ? "Wait for the application to finish loading, then try again." : `This agent can't be approved yet:\n${view.blockers.join("\n")}\nFix each point listed, then approve.`}
               onClick={() => view && void pdaApprove(view.agent.id)}
               title={view && view.blockers.length > 0 ? "Every requirement must pass first" : undefined}
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#1560a8] disabled:cursor-not-allowed disabled:opacity-40">
@@ -65371,7 +65357,7 @@ ${waybillLineItems(w).length > 1
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
               <Download className="h-4 w-4" /> Download Guarantor Report
             </button>
-            <button type="button" disabled={!detail?.applicant || pdaSaving}
+            <button type="button" disabled={!detail?.applicant || pdaSaving} data-why={pdaSaving ? "" : "Wait for the application to finish loading, then try again."}
               onClick={() => detail?.applicant && void pdaApprove(detail.applicant.id)}
               className="!min-h-0 inline-flex items-center gap-2 rounded-lg bg-[#1F8FE0] px-3.5 py-2 text-sm font-semibold text-white hover:bg-[#1560a8] disabled:opacity-40">
               <CheckCircle2 className="h-4 w-4" /> Approve Agent
@@ -65753,7 +65739,7 @@ ${waybillLineItems(w).length > 1
                       <Eye className="h-3.5 w-3.5" /> View details
                     </button>
                     {doc.status !== "Approved" && (
-                      <button type="button" disabled={!evidence} onClick={() => void onReview(doc.id, "Approved")}
+                      <button type="button" disabled={!evidence} data-why="You can't approve this document yet: it has no file. Ask the agent to upload it, then approve." onClick={() => void onReview(doc.id, "Approved")}
                         title={!evidence ? "The applicant must accept this agreement first" : undefined}
                         className="!min-h-0 rounded-lg border border-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40">Approve</button>
                     )}
@@ -72813,7 +72799,7 @@ ${waybillLineItems(w).length > 1
     const confirmClaimCandidate = async () => {
       const order = claimCandidateOrder;
       const targetRepId = recoveryRepViewingId;
-      if (!order || !targetRepId) return;
+      if (!order || !targetRepId) { showToast("Not saved: the order or the rep is no longer on screen. Refresh the page, then claim the order again."); return; }
       const targetName = viewingUser?.name ?? "this rep";
       const previous = order;
       setClaimSaving(true);
@@ -89083,7 +89069,7 @@ ${waybillLineItems(w).length > 1
                     <button
                       className="!min-h-0 self-stretch sm:self-start inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium bg-[#1F8FE0] text-white rounded-md hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                       onClick={savePayrollDraft}
-                      disabled={payrollPreviewRows.length === 0 || payrollPreviewIsStale || !!existingPayrollRunForMonth}
+                      disabled={payrollPreviewRows.length === 0 || payrollPreviewIsStale || !!existingPayrollRunForMonth} data-why={existingPayrollRunForMonth ? `A payroll already exists for ${selectedPayrollMonthLabel}. Open it from the list instead of saving a new one.` : payrollPreviewIsStale ? `The preview is for another month. Tap Preview ${selectedPayrollMonthLabel} first, then save.` : `Payroll can't be saved yet: there is no preview. Choose the month, tap Preview, then save.`}
                     >
                       Save as Draft
                     </button>
@@ -97626,7 +97612,7 @@ ${waybillLineItems(w).length > 1
                                           <DraftTextarea as="input" className="border border-blue-100 rounded-lg px-3 py-2 text-sm bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-200" value={productMarketingDraft.landingPageUrl} onCommit={(value) => setMarketingVariantDraft(product.id, { landingPageUrl: value })} placeholder="https://yourlandingpage.com/offer" />
                                           <span className="text-xs text-blue-800/70">Paste a landing page URL, then generate. Orders will still attach to your marketer account and this page.</span>
                                         </label>
-                                        <button className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1F8FE0] text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed" disabled={productMarketingVariantSaving || !productMarketingDraft.landingPageUrl.trim()} onClick={() => { void createMarketingVariant(product); }}>{productMarketingVariantSaving ? "Saving..." : "Generate landing-page link"}</button>
+                                        <button className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1F8FE0] text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed" disabled={productMarketingVariantSaving || !productMarketingDraft.landingPageUrl.trim()} data-why={productMarketingVariantSaving ? "" : "Type the landing page link first, then save it."} onClick={() => { void createMarketingVariant(product); }}>{productMarketingVariantSaving ? "Saving..." : "Generate landing-page link"}</button>
                                       </div>
                                       {productMarketingVariants.length > 0 && (
                                         <div className="space-y-2">
@@ -103647,7 +103633,8 @@ ${waybillLineItems(w).length > 1
           if (!action.busy) setPackageSetAction(null);
         };
         const submitPackageSetAction = async () => {
-          if (!canSubmit || action.busy) return;
+          if (action.busy) return;
+          if (!canSubmit) { showToast(duplicateNameEmpty ? "Type a name for the package set first." : "A package set with that name already exists. Type a different name."); return; }
           setPackageSetAction((prev) => prev ? { ...prev, busy: true } : prev);
           if (action.mode === "duplicate") {
             await duplicatePackageSet(action.setLabel, action.packages, action.nextLabel);
@@ -104998,7 +104985,7 @@ ${waybillLineItems(w).length > 1
                         onClick={closeModal}
                       >Cancel</button>
                       <button
-                        disabled={!canCreate}
+                        disabled={!canCreate} data-why={canCreate ? "" : [!createOrderCustomer.trim() && "Customer name is empty.", phoneClean.length < 7 && "Phone number is missing or too short.", !createOrderProductId && "Product is not picked.", !(qtyNumber > 0) && "Quantity must be at least 1."].filter(Boolean).join("\n") + "\nFill in each one, then create the order."}
                         className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-semibold hover:bg-[#1560a8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         onClick={createManualOrder}
                       >
@@ -110563,7 +110550,7 @@ ${waybillLineItems(w).length > 1
                       onClick={closeModal}
                     >Cancel</button>
                     <button
-                      disabled={!canCreate}
+                      disabled={!canCreate} data-why={canCreate ? "" : [!salesRepName.trim() && "Name is empty.", !salesRepEmail.trim() && "Email is empty.", !!salesRepEmail.trim() && !emailFormatOk && "Email is not an email address.", emailTaken && "Another user already has that email.", phoneDigits.length < 7 && "Phone number is missing or too short.", phoneTaken && "Another user already has that phone number.", pwdTooShort && "Password must be at least 8 characters."].filter(Boolean).join("\n") + "\nFix each one, then create the sales rep."}
                       className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-semibold hover:bg-[#1560a8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       onClick={createSalesRep}
                     >
@@ -111720,7 +111707,7 @@ ${waybillLineItems(w).length > 1
                         onClick={closeModal}
                       >Cancel</button>
                       <button
-                        disabled={!canCreate}
+                        disabled={!canCreate} data-why={canCreate ? "" : [!agentName.trim() && "Agent name is empty.", !agentZoneInput.trim() && "Zone / state is empty.", phoneClean.length < 7 && "Phone number is missing or too short.", phoneDup && "Another agent already has that phone number."].filter(Boolean).join("\n") + "\nFix each one, then add the agent."}
                         className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-semibold hover:bg-[#1560a8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         onClick={createAgent}
                       >
@@ -112731,7 +112718,7 @@ ${waybillLineItems(w).length > 1
                       onClick={closeModal}
                     >Cancel</button>
                     <button
-                      disabled={!canCreate}
+                      disabled={!canCreate} data-why={canCreate ? "" : [!userFullName.trim() && "Full name is empty.", !userEmail.trim() && "Email is empty.", !!userEmail.trim() && !emailFormatOk && "Email is not an email address.", emailTaken && "Another user already has that email.", phoneTaken && "Another user already has that phone number.", (phoneShort || (phoneRequired && phoneDigits.length < 7)) && "Phone number is missing or too short.", (marketingTagsRequired && marketingTags.length === 0) && "Marketing tag is not picked.", pwdMissing && "Password is empty.", pwdTooShort && "Password must be at least 8 characters."].filter(Boolean).join("\n") + "\nFix each one, then create the user."}
                       className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-semibold hover:bg-[#1560a8] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       onClick={createUser}
                     >
@@ -116128,7 +116115,7 @@ ${waybillLineItems(w).length > 1
                 </div>
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
                   <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors" onClick={closeModal}>Cancel</button>
-                  <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-medium hover:bg-blue-700 transition-colors" disabled={stockCountAgentIdsDraft.length === 0} onClick={createStockCountSession}><ClipboardCheck className="w-4 h-4" /> Create Session</button>
+                  <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#1F8FE0] text-white text-sm font-medium hover:bg-blue-700 transition-colors" disabled={stockCountAgentIdsDraft.length === 0} data-why="Pick at least one agent to count, then create the session." onClick={createStockCountSession}><ClipboardCheck className="w-4 h-4" /> Create Session</button>
                 </div>
               </div>
             )}
@@ -116212,7 +116199,7 @@ ${waybillLineItems(w).length > 1
                   <p className="text-xs text-gray-500">This reason will appear in the Stock History as a Correction movement. It cannot be changed after saving.</p>
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
                     <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors" onClick={closeModal}>Cancel</button>
-                    <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-40" disabled={!writeOffReason || (writeOffReason === "Other" && !writeOffCustomReason.trim())} onClick={confirmAdjustStockFromCount}><ClipboardCheck className="w-4 h-4" /> Confirm Write-off</button>
+                    <button className="!min-h-0 inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-40" disabled={!writeOffReason || (writeOffReason === "Other" && !writeOffCustomReason.trim())} data-why={!writeOffReason ? "Pick a reason for the write-off first." : "Type the reason, because you picked Other."} onClick={confirmAdjustStockFromCount}><ClipboardCheck className="w-4 h-4" /> Confirm Write-off</button>
                   </div>
                 </div>
               );

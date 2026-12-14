@@ -137,10 +137,10 @@ export function PopoverMenu({ anchor, open, onClose, children, align = "right", 
   );
 }
 
-export function MenuItem({ icon, children, onClick, tone = "default", disabled }: { icon?: ReactNode; children: ReactNode; onClick: () => void; tone?: "default" | "danger" | "success"; disabled?: boolean }) {
+export function MenuItem({ icon, children, onClick, tone = "default", disabled, "data-why": why }: { icon?: ReactNode; children: ReactNode; onClick: () => void; tone?: "default" | "danger" | "success"; disabled?: boolean; "data-why"?: string }) {
   const color = tone === "danger" ? "text-rose-600 dark:text-rose-400" : tone === "success" ? "text-emerald-700 dark:text-emerald-400" : "text-gray-700 dark:text-slate-200";
   return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick}
+    <button type="button" role="menuitem" disabled={disabled} data-why={why} onClick={onClick}
       className={`!min-h-0 flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-semibold hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800 ${color}`}>
       {icon ? <span className="shrink-0 [&>svg]:h-4 [&>svg]:w-4">{icon}</span> : null}{children}
     </button>

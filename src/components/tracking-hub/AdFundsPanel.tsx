@@ -147,7 +147,7 @@ export default function AdFundsPanel({ onToast, focus }: { onToast: (message: st
               className="w-[96px] rounded-lg border border-gray-200 bg-white py-1.5 pl-5 pr-2 text-[13px] font-semibold dark:border-slate-700 dark:bg-slate-900" />
           </span>
           {levelChanged && (
-            <button type="button" disabled={busy !== ""} onClick={() => save({ threshold: levelNumber }, `Low funds level set to ${naira(levelNumber)}.`)}
+            <button type="button" disabled={busy !== ""} data-why="" onClick={() => save({ threshold: levelNumber }, `Low funds level set to ${naira(levelNumber)}.`)}
               className="!min-h-0 rounded-lg bg-[#5B3FD9] px-2.5 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50">Save</button>
           )}
         </label>

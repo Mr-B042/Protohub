@@ -442,7 +442,7 @@ export default function ManagerWeeklyReviewPage({
         </div>
         <div className="flex shrink-0 flex-col gap-2 pb-6 sm:flex-row">
           {onSaveDraftNote && (
-            <button type="button" disabled={!canAct || frozenWeek} onClick={() => void onSaveDraftNote(managerNote.trim())}
+            <button type="button" disabled={!canAct || frozenWeek} data-why={!canAct ? "Your role can't change this report." : frozenWeek ? "This week is locked, so it can't be changed now." : ""} onClick={() => void onSaveDraftNote(managerNote.trim())}
               className="!min-h-0 inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-white px-5 py-3 text-[13px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40 dark:bg-slate-900">
               <FileText className="h-4 w-4" /> Save as Draft
             </button>
@@ -500,7 +500,7 @@ export default function ManagerWeeklyReviewPage({
               Go to this week <span className="font-normal text-gray-500">({thisWeekLabel})</span>
             </button>
           )}
-          <button type="button" disabled={!canGoNext} onClick={() => onShiftWeek(1)} className="!min-h-0 inline-flex h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-semibold text-gray-800 shadow-sm hover:bg-gray-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">Next Week <ChevronRight className="h-4 w-4" /></button>
+          <button type="button" disabled={!canGoNext} data-why="" onClick={() => onShiftWeek(1)} className="!min-h-0 inline-flex h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-semibold text-gray-800 shadow-sm hover:bg-gray-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">Next Week <ChevronRight className="h-4 w-4" /></button>
           {onOpenHistory && (
             <button type="button" onClick={onOpenHistory} className="!min-h-0 inline-flex h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-semibold text-gray-800 shadow-sm hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
               <History className="h-4 w-4" /> Report History

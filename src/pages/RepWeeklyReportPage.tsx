@@ -744,7 +744,7 @@ function BonusCheckModal({ weekStart, weekEnd, finalBonus, onClose, onRun, onSen
                 <p className="m-0 text-[12px] font-bold text-gray-700 dark:text-slate-300">Still think something is wrong?</p>
                 <textarea className={`${field} resize-none`} rows={3} maxLength={1000} value={disagree} onChange={(event) => setDisagree(event.target.value)} placeholder="Explain what the system missed, e.g. order #4307 is mine but shows under another rep" />
                 <div className="flex justify-end">
-                  <button type="button" disabled={busy || disagree.trim().length < 5} onClick={sendAnyway} className="!min-h-0 rounded-xl border border-amber-300 px-4 py-2 text-[13px] font-bold text-amber-700 hover:bg-amber-50 disabled:opacity-40 dark:text-amber-200">Send to my manager anyway</button>
+                  <button type="button" disabled={busy || disagree.trim().length < 5} data-why={busy ? "" : "Your reason is too short. Type at least 5 letters saying what you disagree with, then send."} onClick={sendAnyway} className="!min-h-0 rounded-xl border border-amber-300 px-4 py-2 text-[13px] font-bold text-amber-700 hover:bg-amber-50 disabled:opacity-40 dark:text-amber-200">Send to my manager anyway</button>
                 </div>
               </div>
             )}

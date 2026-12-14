@@ -279,7 +279,7 @@ export function DateRange({ range, from, to, onChange, compact }: { range: strin
               <input type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} aria-label="From" className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-900" />
               <input type="date" value={cTo} min={cFrom} onChange={(e) => setCTo(e.target.value)} aria-label="To" className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-1.5 text-[12.5px] dark:border-slate-700 dark:bg-slate-900" />
             </div>
-            <button type="button" disabled={!cFrom} onClick={() => { onChange({ range: "custom", from: cFrom, to: cTo || cFrom }); setOpen(false); }} className={`${btn.primary} mt-2 w-full !py-2 !text-[13px]`}>Apply</button>
+            <button type="button" disabled={!cFrom} data-why="Pick the start date first, then apply." onClick={() => { onChange({ range: "custom", from: cFrom, to: cTo || cFrom }); setOpen(false); }} className={`${btn.primary} mt-2 w-full !py-2 !text-[13px]`}>Apply</button>
           </div>
         </div>, document.body)}
     </>

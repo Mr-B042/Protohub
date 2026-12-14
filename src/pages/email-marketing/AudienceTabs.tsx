@@ -471,7 +471,7 @@ function RenameModal({ title, name: start, description: startDescription, onClos
   const [description, setDescription] = useState(startDescription);
   const [error, setError] = useState("");
   return (
-    <ModalShell title={title} onClose={onClose} footer={<><button type="button" onClick={onClose} className={btn.ghost}>Cancel</button><button type="button" onClick={() => void onSave(name.trim(), description.trim()).catch((err) => setError((err as Error).message))} disabled={!name.trim()} className={btn.primary}>Save</button></>}>
+    <ModalShell title={title} onClose={onClose} footer={<><button type="button" onClick={onClose} className={btn.ghost}>Cancel</button><button type="button" onClick={() => void onSave(name.trim(), description.trim()).catch((err) => setError((err as Error).message))} disabled={!name.trim()} data-why="Type a name first, then save." className={btn.primary}>Save</button></>}>
       <div className="space-y-3">
         <label className="block text-[13px] font-bold text-gray-900 dark:text-slate-50">Name<input value={name} onChange={(event) => setName(event.target.value.slice(0, 120))} className={`${input} mt-1`} /></label>
         <label className="block text-[13px] font-bold text-gray-900 dark:text-slate-50">Description<input value={description} onChange={(event) => setDescription(event.target.value.slice(0, 200))} className={`${input} mt-1`} /></label>

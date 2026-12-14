@@ -242,9 +242,9 @@ export default function CampaignWizard({ campaignId, preset, segmentId, template
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {step === 1 && <button type="button" disabled={!!busy || !draft} onClick={() => void saveDraft()} className={`${btn.ghost} !px-5 !py-3`}>{busy === "save" ? "Saving…" : "Save as Draft"}</button>}
+            {step === 1 && <button type="button" disabled={!!busy || !draft} data-why={busy ? "" : "Wait a moment: the draft is still loading."} onClick={() => void saveDraft()} className={`${btn.ghost} !px-5 !py-3`}>{busy === "save" ? "Saving…" : "Save as Draft"}</button>}
             {step > 1 && step < 5 && <button type="button" onClick={() => setStep(step - 1)} className={`${btn.ghost} !px-5 !py-3`}><ArrowLeft className="h-4 w-4" />Back: {STEPS[step - 2]}</button>}
-            {step < 5 && <button type="button" disabled={!draft} onClick={() => setStep(step + 1)} className={`${btn.primary} !px-5 !py-3`}>Next: {STEPS[step]}<ArrowRight className="h-4 w-4" /></button>}
+            {step < 5 && <button type="button" disabled={!draft} data-why="Wait a moment: the draft is still loading." onClick={() => setStep(step + 1)} className={`${btn.primary} !px-5 !py-3`}>Next: {STEPS[step]}<ArrowRight className="h-4 w-4" /></button>}
             {step === 5 && (
               <>
                 <button type="button" disabled={!!busy} onClick={() => void saveDraft()} className={`${btn.ghost} !px-5 !py-3`}><Save className="h-4 w-4" />{busy === "save" ? "Saving…" : launched ? "Save" : "Save as Draft"}</button>

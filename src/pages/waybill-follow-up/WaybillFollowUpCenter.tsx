@@ -101,7 +101,7 @@ export default function WaybillFollowUpCenter({ currentRole, onToast, onOpenWayb
           </span>
           <button type="button" onClick={() => setDate(lagosToday())} className={btn.soft}>Today</button>
           <button type="button" aria-label="Refresh" onClick={() => void load()} className={btn.ghost}><RefreshCw className={`h-4 w-4 text-[#5B3FD9] ${loading ? "animate-spin" : ""}`} /></button>
-          <button type="button" disabled={!data} onClick={() => setLogFor([])} className={btn.primary}><Plus className="h-4 w-4" />Log Follow-Up</button>
+          <button type="button" disabled={!data} data-why="Wait for the list to load, then try again." onClick={() => setLogFor([])} className={btn.primary}><Plus className="h-4 w-4" />Log Follow-Up</button>
         </div>
       </div>
 

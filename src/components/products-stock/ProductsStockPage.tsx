@@ -301,7 +301,7 @@ export function ProductsStockPage<P extends CatalogProduct>(props: ProductsStock
   const approveMany = async (items: ProductMedia[]) => {
     if (!writable) { readOnly(); return; }
     const ids = items.filter((item) => item.status === "pending").map((item) => item.id);
-    if (!ids.length) return;
+    if (!ids.length) { showToast("Nothing to approve: these are already approved or rejected."); return; }
     try {
       const result = await productMediaApi.bulk(ids, "approve");
       applyBulk(result.done);

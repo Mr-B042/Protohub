@@ -59,7 +59,7 @@ export default function TabMessages({ staff, onToast, botConnected, myName }: { 
                   <option value="">Choose a person…</option>
                   {staff.filter((row) => !people.includes(row.id)).map((row) => <option key={row.id} value={row.id}>{row.name} ({roleShort(row.role)}){row.linked ? "" : " – not connected"}</option>)}
                 </select>
-                <button type="button" className={btn.ghost} disabled={!pick} onClick={() => { setPeople([...people, pick]); setPick(""); }}>Add</button>
+                <button type="button" className={btn.ghost} disabled={!pick} data-why="Pick a person from the list first, then tap Add." onClick={() => { setPeople([...people, pick]); setPick(""); }}>Add</button>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {people.map((id) => (
