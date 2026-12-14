@@ -2154,7 +2154,19 @@ export const salesExpansionApi = {
 };
 
 // ── Follow-up KPI: daily logging scoreboard + miss review ────
+export type FollowUpCheckFlag = { level: "red" | "amber"; code: string; text: string };
+export type FollowUpCheck = {
+  order: { id: string; customer: string; phone: string; product: string; status: string; buyerHealth: string | null; nextFollowUpAt: string | null };
+  rep: { id: string; name: string };
+  frame: { assignedAt: string; firstLogAt: string | null; hoursToFirst: number | null; lastLogAt: string | null; logs: number; daysLogged: number; workingDays: number; missedDays: number; longestGapDays: number };
+  timeline: Array<{ id: string; orderId: string; at: string; savedAt: string; day: string; savedDay: string; slot: "morning" | "later" | null; savedTime: string; shownTime: string; channels: string[]; outcome: string; reached: boolean | null; others: number; flags: FollowUpCheckFlag[] }>;
+  red: number; amber: number; verdict: "clean" | "check" | "suspicious";
+  recorderOn: boolean; recordedCalls: number; talkTimeSeconds: number; logsByOtherReps: number;
+};
+
 export const followUpKpiApi = {
+  /** Leaders only: one order's follow-up by its rep, with timings and checks. */
+  check: (orderId: string, repId?: string | null) => get<FollowUpCheck>(`/api/follow-up-kpi/check/${encodeURIComponent(orderId)}${repId ? `?repId=${encodeURIComponent(repId)}` : ""}`),
   board: (params?: { repId?: string; date?: string }) => {
     const qs = new URLSearchParams();
     if (params?.repId) qs.set("repId", params.repId);

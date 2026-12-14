@@ -193,6 +193,7 @@ import { SuccessToast } from "./components/SuccessToast";
 import { ErrorPopup } from "./components/ErrorPopup";
 import { ConfirmHost, ConfirmPopup } from "./components/ConfirmPopup";
 import { CopyFallbackHost } from "./components/CopyFallback";
+import { FollowUpCheckModal } from "./components/FollowUpCheckModal";
 import { writeClipboard } from "./lib/clipboard";
 import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
@@ -14133,6 +14134,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [followUpMisses, setFollowUpMisses] = useState<any[]>([]);
   const [followUpView, setFollowUpView] = useState<"list" | "grid" | "carts">("grid");
   const [followUpGrid, setFollowUpGrid] = useState<any | null>(null);
+  // Leaders tap a follow-up log to check the rep's work on that order (Bright, 15 Dec 2026).
+  const [followUpCheckFor, setFollowUpCheckFor] = useState<{ orderId: string; repId: string | null; focusAt: string | null } | null>(null);
   const [followUpWeekStart, setFollowUpWeekStart] = useState<string | null>(null); // null = current week
   const [followUpRepFilter, setFollowUpRepFilter] = useState<string>(""); // "" = all reps
   const [followUpSearch, setFollowUpSearch] = useState("");
@@ -80043,9 +80046,11 @@ ${waybillLineItems(w).length > 1
                     </div>
                   );
                 };
-                const renderFollowUpCellEntries = (cell: any, tone: "emerald" | "amber" = "emerald") => {
+                const canCheckFollowUp = currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager";
+                const renderFollowUpCellEntries = (cell: any, tone: "emerald" | "amber" = "emerald", ctx?: { orderId: string; repId?: string | null }) => {
                   const entries = followUpCellEntries(cell);
                   const isAmber = tone === "amber";
+                  const checkable = canCheckFollowUp && Boolean(ctx?.orderId);
                   return (
                     <div className="flex flex-col gap-1">
                       {entries.map((entry: any, index: number) => {
@@ -80054,13 +80059,20 @@ ${waybillLineItems(w).length > 1
                         const time = formatFollowUpEntryTime(entry.attemptedAt);
                         const period = entry.slot ? slotFullLabel[entry.slot] : "";
                         return (
-                          <div key={`${entry.attemptedAt ?? "entry"}-${index}`} className={`rounded-lg border px-2 py-1.5 text-left ${isAmber ? "border-amber-300/50 bg-amber-950/10 dark:border-amber-300/25 dark:bg-amber-300/10" : "border-emerald-300/40 bg-emerald-950/10 dark:border-emerald-300/25 dark:bg-emerald-300/10"}`}>
+                          <div key={`${entry.attemptedAt ?? "entry"}-${index}`}
+                            {...(checkable ? {
+                              role: "button", tabIndex: 0, title: "Check this rep's follow-up on this order",
+                              onClick: (e: React.MouseEvent) => { e.stopPropagation(); setFollowUpCheckFor({ orderId: ctx!.orderId, repId: ctx!.repId ?? null, focusAt: entry.attemptedAt ?? null }); },
+                              onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setFollowUpCheckFor({ orderId: ctx!.orderId, repId: ctx!.repId ?? null, focusAt: entry.attemptedAt ?? null }); } }
+                            } : {})}
+                            className={`group/fucheck rounded-lg border px-2 py-1.5 text-left ${checkable ? "cursor-pointer transition hover:-translate-y-px hover:shadow-md hover:ring-2 hover:ring-violet-400/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500" : ""} ${isAmber ? "border-amber-300/50 bg-amber-950/10 dark:border-amber-300/25 dark:bg-amber-300/10" : "border-emerald-300/40 bg-emerald-950/10 dark:border-emerald-300/25 dark:bg-emerald-300/10"}`}>
                             <div className={`whitespace-pre-wrap break-words text-[11px] font-semibold leading-snug ${isAmber ? "text-amber-950 dark:text-amber-50" : "text-emerald-950 dark:text-emerald-50"}`}>{outcome}</div>
                             <div className={`mt-1 flex flex-wrap items-center gap-1 text-[9px] font-bold uppercase tracking-wide ${isAmber ? "text-amber-800/80 dark:text-amber-100/80" : "text-emerald-800/80 dark:text-emerald-100/80"}`}>
                               {period && <span>{period}</span>}
                               {time && <span>{time}</span>}
                               {channels.map((c: string) => <span key={`${entry.attemptedAt ?? index}-${c}`} className={`rounded-full px-1.5 py-0.5 ${isAmber ? "bg-amber-200/70 dark:bg-amber-300/15" : "bg-emerald-200/70 dark:bg-emerald-300/15"}`}>{chanAbbr[c] ?? c}</span>)}
                               {entry.reached && <span className="rounded-full bg-emerald-200/80 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-300/15 dark:text-emerald-100">Reached</span>}
+                              {checkable && <span className="ml-auto rounded-full bg-violet-600 px-1.5 py-0.5 text-white opacity-70 transition group-hover/fucheck:opacity-100">Check</span>}
                             </div>
                           </div>
                         );
@@ -80327,7 +80339,7 @@ ${waybillLineItems(w).length > 1
                                     </span>
                                     {todayLogged && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-black uppercase text-white dark:bg-emerald-400 dark:text-slate-950">Today</span>}
                                   </div>
-                                  {renderFollowUpCellEntries(latestLogged.cell, r.todayChase && latestLogged.day?.key === tKey ? "amber" : "emerald")}
+                                  {renderFollowUpCellEntries(latestLogged.cell, r.todayChase && latestLogged.day?.key === tKey ? "amber" : "emerald", { orderId: r.orderId, repId: r.repId })}
                                 </div>
                               )}
                               {r.todayChase && r.todaySlots ? (
@@ -80427,7 +80439,7 @@ ${waybillLineItems(w).length > 1
                                             })}
                                             {rowRiskAmount > 0 && <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">₦{rowRiskAmount.toLocaleString("en-NG")}</span>}
                                           </div>
-                                          {cell?.state === "logged" ? renderFollowUpCellEntries(cell, "amber") : (
+                                          {cell?.state === "logged" ? renderFollowUpCellEntries(cell, "amber", { orderId: r.orderId, repId: r.repId }) : (
                                             <div className="flex flex-col gap-1.5 text-[11px] font-semibold leading-snug text-amber-900 dark:text-amber-100">
                                               <span>Tap <b>M</b> for Morning or <b>A/E</b> for Afternoon/Evening.</span>
                                               <button onClick={(e) => openCellEditor(e, r.orderId, d.key, r.customer ?? "", true, firstDueFollowUpSlot(r.todaySlots))} className="!min-h-0 rounded-lg bg-amber-300 px-2 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-200">
@@ -80447,7 +80459,7 @@ ${waybillLineItems(w).length > 1
                                     return (
                                       <td key={d.key} title={cell.outcome ?? undefined} className="border-b border-r border-gray-100 px-2 py-2 align-top bg-emerald-50/50 dark:border-slate-700 dark:bg-emerald-500/10">
                                         {renderFollowUpSlotBadges(cell.slots, false)}
-                                        {renderFollowUpCellEntries(cell)}
+                                        {renderFollowUpCellEntries(cell, "emerald", { orderId: r.orderId, repId: r.repId })}
                                       </td>
                                     );
                                   }
@@ -103026,6 +103038,11 @@ ${waybillLineItems(w).length > 1
       {/* askConfirm() questions from any screen (lib/ask-confirm.ts). */}
       <ConfirmHost />
       <CopyFallbackHost />
+      {followUpCheckFor && (currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager") && (
+        <FollowUpCheckModal orderId={followUpCheckFor.orderId} repId={followUpCheckFor.repId} focusAt={followUpCheckFor.focusAt}
+          onClose={() => setFollowUpCheckFor(null)}
+          onOpenOrder={(id) => { setFollowUpCheckFor(null); openAdminOrderDetail(id); }} />
+      )}
 
       {managerActionDialog && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 dark:bg-[rgba(3,7,18,0.86)] p-4">

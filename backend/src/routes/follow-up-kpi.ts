@@ -7,6 +7,7 @@ import { FOLLOW_UP_KPI_START_DATE, approveFollowUpMiss, getFollowUpBoard, getFol
 import { sendUnreachableFollowUpSms } from "../lib/sms.js";
 import { FOLLOW_UP_ROLES } from "../lib/follow-up-kpi.js";
 import { silentFilterFor } from "../lib/product-launch.js";
+import { followUpCheck } from "../lib/follow-up-check.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -44,6 +45,25 @@ router.get("/grid", async (req, res) => {
     res.json(grid);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// ── GET /api/follow-up-kpi/check/:orderId ────────────────
+// Leaders' check of one order's follow-up (Bright, 15 Dec 2026): every log by the
+// rep with its real save time, the time frame, and signs of logs without real work.
+// Owner / Admin / Manager only (view-as aware). ?repId= defaults to the assigned rep.
+router.get("/check/:orderId", async (req, res) => {
+  const role = req.user!.effectiveUserRole ?? req.user!.role;
+  if (!["Owner", "Admin", "Manager"].includes(role)) {
+    res.status(403).json({ error: "Only the Owner, Admins and Managers can open the follow-up check." });
+    return;
+  }
+  try {
+    const repId = typeof req.query.repId === "string" && req.query.repId ? req.query.repId : null;
+    res.json(await followUpCheck(req.user!.orgId, String(req.params.orderId), repId, silentFilterFor(scopeOf(req).role)));
+  } catch (err) {
+    const status = Number((err as any)?.status) || 500;
+    res.status(status).json({ error: (err as Error).message || "Could not load the follow-up check." });
   }
 });
 
