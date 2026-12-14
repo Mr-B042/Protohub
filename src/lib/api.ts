@@ -2154,7 +2154,14 @@ export const salesExpansionApi = {
 };
 
 // ── Follow-up KPI: daily logging scoreboard + miss review ────
-export type FollowUpCheckFlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string };
+export type FollowUpCheckFlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string; slot?: "morning" | "later" | null; shownTime?: string };
+export type FoulPlayRep = {
+  repId: string; name: string; role: string; logs: number; flaggedLogs: number; flaggedPct: number; red: number; amber: number;
+  morningLate: number; pairs: number; burstLogs: number; burstRed: number; sameWords: number; lateHour: number; eveningPct: number; busiestHour: number | null;
+  worstBurst: { count: number; from: string; to: string; day: string } | null;
+  worst: Array<{ orderId: string; savedAt: string; savedTime: string; day: string; why: string; level: "red" | "amber"; customer: string }>;
+};
+export type FoulPlaySummary = { from: string; to: string; truncated: boolean; reps: FoulPlayRep[] };
 export type FollowUpCheckFlag = { level: "red" | "amber"; code: string; text: string; logs?: FollowUpCheckFlagLog[] };
 export type FollowUpCheck = {
   order: { id: string; customer: string; phone: string; product: string; status: string; buyerHealth: string | null; nextFollowUpAt: string | null };
@@ -2166,6 +2173,8 @@ export type FollowUpCheck = {
 };
 
 export const followUpKpiApi = {
+  /** Leaders only: every rep's follow-up logs in a period, run through the foul-play checks. */
+  foulPlay: (from: string, to: string) => get<FoulPlaySummary>(`/api/follow-up-kpi/foul-play?from=${from}&to=${to}`),
   /** Leaders only: one order's follow-up by its rep, with timings and checks. */
   check: (orderId: string, repId?: string | null) => get<FollowUpCheck>(`/api/follow-up-kpi/check/${encodeURIComponent(orderId)}${repId ? `?repId=${encodeURIComponent(repId)}` : ""}`),
   board: (params?: { repId?: string; date?: string }) => {

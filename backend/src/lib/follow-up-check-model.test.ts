@@ -81,3 +81,23 @@ test("burst and same-words flags carry the logs behind them, in save order, with
   assert.equal(same.logs!.length, 5);
   assert.equal(same.logs![0].orderId, "O9");
 });
+
+test("rep summary: evening pairs (Morning + Afternoon saved together) and speed runs are counted", async () => {
+  const { repFoulPlay } = await import("./follow-up-check-model.js");
+  const at = (d: string, t: string) => new Date(`2026-12-14T${t}:00+01:00`).toISOString();
+  const L = (id: string, orderId: string, shown: string, saved: string, outcome = "Not answering calls and not responding to messages") =>
+    ({ ...log({ id, orderId, outcome }), at: at("", shown), savedAt: at("", saved), repId: "R" });
+  // Six customers, each saved twice a minute apart in the evening (Morning slot + Afternoon slot).
+  const logs = ["A", "B", "C", "D", "E", "F"].flatMap((o, i) => [L(`${o}m`, o, "09:30", `18:1${i}`), L(`${o}l`, o, "13:30", `18:1${i}`)]);
+  const s = repFoulPlay(logs);
+  assert.equal(s.logs, 12);
+  assert.equal(s.morningLate, 6);
+  assert.equal(s.pairs, 6);
+  assert.ok(s.burstRed > 0);
+  assert.equal(s.sameWords, 12);
+  assert.equal(s.eveningPct, 100);
+  assert.equal(s.busiestHour, 18);
+  assert.equal(s.flaggedPct, 100);
+  assert.ok(s.worstBurst && s.worstBurst.count >= 5);
+  assert.equal(s.worst[0].level, "red");
+});

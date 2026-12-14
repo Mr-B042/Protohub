@@ -42,7 +42,11 @@ function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (or
             <span className="w-12 shrink-0 font-mono text-[12px] font-black text-gray-900 dark:text-slate-50">{l.savedTime}</span>
             {burst && <span className={`w-14 shrink-0 text-right text-[11px] font-bold ${gap !== null && gap <= 30 ? "text-rose-600" : "text-gray-400"}`}>{gap === null ? "" : gap < 60 ? `+${gap}s` : `+${Math.floor(gap / 60)}m ${gap % 60}s`}</span>}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{l.customer || "Customer"} <span className="font-semibold text-gray-400">#{l.orderId}</span></span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{l.customer || "Customer"} <span className="font-semibold text-gray-400">#{l.orderId}</span></span>
+                {l.slot && <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-black ${l.slot === "morning" ? "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-200" : "bg-indigo-100 text-indigo-800 dark:bg-indigo-400/15 dark:text-indigo-200"}`}>{l.slot === "morning" ? "☀ Morning" : "🌙 Afternoon"} · shows {l.shownTime}</span>}
+                {i > 0 && logs[i - 1].orderId === l.orderId && <span className="shrink-0 rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">Same customer again</span>}
+              </span>
               <span className="block truncate text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{l.outcome || "No words"} · {l.channels.map((c) => CHANNEL[c] ?? c).join(", ") || "no channel"}</span>
             </span>
             {l.self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This order</span> : <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" />}

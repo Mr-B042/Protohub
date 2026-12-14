@@ -194,6 +194,7 @@ import { ErrorPopup } from "./components/ErrorPopup";
 import { ConfirmHost, ConfirmPopup } from "./components/ConfirmPopup";
 import { CopyFallbackHost } from "./components/CopyFallback";
 import { FollowUpCheckModal } from "./components/FollowUpCheckModal";
+import { FoulPlayBoard } from "./components/FoulPlayBoard";
 import { writeClipboard } from "./lib/clipboard";
 import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
@@ -80166,6 +80167,11 @@ ${waybillLineItems(w).length > 1
                             </div>
                           </div>
                         </div>
+                      )}
+                      {canCheckFollowUp && (
+                        <FoulPlayBoard
+                          onCheck={(orderId, repId, at) => setFollowUpCheckFor({ orderId, repId, focusAt: at })}
+                          onPickRep={changeFollowUpRepFilter} />
                       )}
                       {hasTodayPlan && (
                         <div className="flex flex-wrap items-center gap-2 text-xs">
