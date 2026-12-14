@@ -14139,6 +14139,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [followUpCheckFor, setFollowUpCheckFor] = useState<{ orderId: string; repId: string | null; focusAt: string | null } | null>(null);
   const [followUpWeekStart, setFollowUpWeekStart] = useState<string | null>(null); // null = current week
   const [followUpRepFilter, setFollowUpRepFilter] = useState<string>(""); // "" = all reps
+  // Foul-play card's date bar: the same Today … This Year pills, calendar and arrows as Orders.
+  const [foulPlayPeriod, setFoulPlayPeriod] = useState<Period>("This Week");
+  const [foulPlayDateRange, setFoulPlayDateRange] = useState<DateRange>({ start: "", end: "" });
+  const [foulPlayNavStart, setFoulPlayNavStart] = useState(getSundayKey);
+  const [foulPlayNavSpan, setFoulPlayNavSpan] = useState<NavSpan>("1W");
+  const [showFoulPlayDateRange, setShowFoulPlayDateRange] = useState(false);
   const [followUpSearch, setFollowUpSearch] = useState("");
   const [followUpClockNow, setFollowUpClockNow] = useState(() => Date.now());
   const [cellEditor, setCellEditor] = useState<{ orderId: string; date: string; customer: string; top: number; left: number; maxHeight: number; chase?: boolean; targetSlot?: "morning" | "later" | null } | null>(null);
@@ -80170,8 +80176,37 @@ ${waybillLineItems(w).length > 1
                       )}
                       {canCheckFollowUp && (
                         <FoulPlayBoard
+                          range={(() => { const x = explicitPeriodRange(foulPlayPeriod, foulPlayDateRange); return { from: x.start, to: x.end }; })()}
+                          toolbar={
+                            <div className="flex flex-col gap-2">
+                              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                                <div className="grid grid-cols-4 items-center rounded-lg bg-gray-100 p-1 sm:inline-flex dark:bg-slate-800">
+                                  {periods.map((item) => (
+                                    <button key={item} type="button" onClick={() => { setFoulPlayPeriod(item); setFoulPlayDateRange({ start: "", end: "" }); setShowFoulPlayDateRange(false); }}
+                                      className={`!min-h-0 rounded-md px-2 py-2 text-center text-xs font-medium leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-sm ${foulPlayPeriod === item ? "bg-white text-gray-900 shadow-sm dark:bg-slate-950 dark:text-slate-50" : "text-gray-500 hover:text-gray-700 dark:text-slate-400"}`}>{item}</button>
+                                  ))}
+                                </div>
+                                <div className="relative w-full sm:w-auto">
+                                  <button type="button" onClick={() => setShowFoulPlayDateRange((v) => !v)} className="!min-h-0 inline-flex w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto sm:py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                                    <CalendarDays className="h-4 w-4" /> {foulPlayPeriod === "Custom" ? "Edit date range" : "Pick a date range"}
+                                  </button>
+                                  {showFoulPlayDateRange && renderDateRangeCalendar("foul-play-date-range-panel", foulPlayDateRange, setFoulPlayDateRange, () => {
+                                    if (!foulPlayDateRange.start || !foulPlayDateRange.end) { showToast("Choose both a start date and an end date."); return; }
+                                    if (foulPlayDateRange.start > foulPlayDateRange.end) { showToast("The start date must be before the end date."); return; }
+                                    setFoulPlayPeriod("Custom"); setShowFoulPlayDateRange(false);
+                                  }, () => setShowFoulPlayDateRange(false))}
+                                </div>
+                              </div>
+                              {renderWeekNav(foulPlayNavStart, setFoulPlayNavStart, foulPlayNavSpan, setFoulPlayNavSpan, setFoulPlayPeriod, setFoulPlayDateRange, foulPlayPeriod, foulPlayDateRange, { onPickRange: () => setShowFoulPlayDateRange(true) })}
+                            </div>
+                          }
                           onCheck={(orderId, repId, at) => setFollowUpCheckFor({ orderId, repId, focusAt: at })}
-                          onPickRep={changeFollowUpRepFilter} />
+                          pickedRepId={followUpRepFilter}
+                          onPickRep={(repId) => {
+                            changeFollowUpRepFilter(repId);
+                            // The grid is below the card: take the user to it so the change is seen.
+                            if (repId) window.setTimeout(() => document.getElementById("fu-grid-top")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+                          }} />
                       )}
                       {hasTodayPlan && (
                         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -80182,7 +80217,7 @@ ${waybillLineItems(w).length > 1
                         </div>
                       )}
                       {grid && (
-                        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 dark:border-slate-800">
+                        <div id="fu-grid-top" className="flex scroll-mt-20 flex-wrap items-center gap-2 border-t border-gray-100 pt-3 dark:border-slate-800">
                           <button onClick={() => shiftFollowUpWeek(-7)} className="!min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"><ChevronLeft className="w-3.5 h-3.5" /> Prev week</button>
                           <span className="text-sm font-bold text-gray-700 dark:text-slate-200">{grid.days?.[0]?.label} – {grid.days?.[grid.days.length - 1]?.label}</span>
                           <button onClick={() => shiftFollowUpWeek(7)} disabled={grid.isCurrentWeek} className="!min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Next week <ChevronRight className="w-3.5 h-3.5" /></button>

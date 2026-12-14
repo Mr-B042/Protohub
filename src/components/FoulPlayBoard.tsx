@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, Clock, Copy, Moon, RefreshCw, ShieldAlert, ShieldCheck, Sunrise, Zap } from "lucide-react";
 import { followUpKpiApi, type FoulPlayRep, type FoulPlaySummary } from "../lib/api";
 
@@ -55,7 +55,7 @@ function Stat({ icon: Icon, label, value, of, tone }: { icon: typeof Zap; label:
   );
 }
 
-function RepCard({ r, rank, onCheck, onPickRep }: { r: FoulPlayRep; rank: number; onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void }) {
+function RepCard({ r, rank, onCheck, onPickRep, picked }: { r: FoulPlayRep; rank: number; onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void; picked?: boolean }) {
   const [open, setOpen] = useState(false);
   const s = severity(r);
   return (
@@ -101,7 +101,9 @@ function RepCard({ r, rank, onCheck, onPickRep }: { r: FoulPlayRep; rank: number
             {open ? "Hide" : "See worst logs"}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
         )}
-        {onPickRep && <button type="button" onClick={() => onPickRep(r.repId)} className="!min-h-0 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[12px] font-bold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Show in grid</button>}
+        {onPickRep && (picked
+          ? <button type="button" onClick={() => onPickRep("")} title="Show every rep in the grid again" className="!min-h-0 inline-flex items-center gap-1 rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-bold text-white shadow-sm hover:bg-violet-700">✓ In the grid below · Show all reps</button>
+          : <button type="button" onClick={() => onPickRep(r.repId)} title={`Show only ${r.name}'s follow-ups in the grid below`} className="!min-h-0 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[12px] font-bold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">Show in grid ↓</button>)}
       </div>
       {open && (
         <ol className="fu-check-in m-0 list-none border-t border-black/5 bg-white p-0 dark:border-white/10 dark:bg-slate-900">
@@ -122,7 +124,11 @@ function RepCard({ r, rank, onCheck, onPickRep }: { r: FoulPlayRep; rank: number
   );
 }
 
-export function FoulPlayBoard({ onCheck, onPickRep }: { onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void }) {
+/** `range` + `toolbar`: the page's own date bar (Today … This Year, Pick a date range, arrows) drives the card. */
+export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar }: {
+  onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void; pickedRepId?: string;
+  range?: { from: string; to: string }; toolbar?: ReactNode;
+}) {
   const [period, setPeriod] = useState<Period>("week");
   const [data, setData] = useState<FoulPlaySummary | null>(null);
   const [error, setError] = useState("");
@@ -132,14 +138,15 @@ export function FoulPlayBoard({ onCheck, onPickRep }: { onCheck: (orderId: strin
 
   useEffect(() => {
     let live = true;
-    const { from, to } = rangeOf(period);
+    const { from, to } = range ?? rangeOf(period);
+    if (!from || !to) return;
     setLoading(true); setError("");
     followUpKpiApi.foulPlay(from, to)
       .then((d) => { if (live) setData(d); })
       .catch((e: any) => { if (live) setError(e?.message || "Could not load the foul-play summary."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [period, tick]);
+  }, [period, tick, range?.from, range?.to]);
 
   const reps = data?.reps ?? [];
   const totalRed = reps.reduce((s, r) => s + r.red, 0);
@@ -155,14 +162,15 @@ export function FoulPlayBoard({ onCheck, onPickRep }: { onCheck: (orderId: strin
             {loading && !data ? "Checking every rep's logs…" : worst ? `${worst.name} has the most: ${worst.red} red sign${worst.red === 1 ? "" : "s"}. ${totalRed} red across ${reps.length} rep${reps.length === 1 ? "" : "s"}.` : reps.length ? `No red signs across ${reps.length} rep${reps.length === 1 ? "" : "s"}.` : "No follow-up logs in this period."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-white/15 p-1">
+        {!range && <div className="flex flex-wrap items-center gap-1 rounded-xl bg-white/15 p-1">
           {PERIODS.map((p) => (
             <button key={p.key} type="button" onClick={() => setPeriod(p.key)} className={`!min-h-0 rounded-lg px-2.5 py-1 text-[12px] font-bold transition ${period === p.key ? "bg-white text-violet-700 shadow" : "text-white/90 hover:bg-white/15"}`}>{p.label}</button>
           ))}
-        </div>
+        </div>}
         <button type="button" onClick={() => setTick((t) => t + 1)} aria-label="Refresh" className="!min-h-0 grid h-8 w-8 place-items-center rounded-lg bg-white/15 hover:bg-white/25"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /></button>
         <button type="button" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} className="!min-h-0 inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-[12px] font-bold hover:bg-white/25">{collapsed ? "Show" : "Hide"}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${collapsed ? "" : "rotate-180"}`} /></button>
       </div>
+      {!collapsed && toolbar && <div className="border-b border-gray-100 px-4 py-3 dark:border-slate-800">{toolbar}</div>}
       {!collapsed && (
         <div className="p-4">
           {error && <p className="m-0 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[13px] font-semibold text-rose-800">{error}</p>}
@@ -170,7 +178,7 @@ export function FoulPlayBoard({ onCheck, onPickRep }: { onCheck: (orderId: strin
           {data && reps.length === 0 && <p className="m-0 flex items-center gap-2 text-[13px] font-semibold text-gray-500"><ShieldCheck className="h-4 w-4 text-emerald-600" />No follow-up logs in this period.</p>}
           {reps.length > 0 && (
             <div className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${loading ? "opacity-60" : ""}`}>
-              {reps.map((r, i) => <RepCard key={r.repId} r={r} rank={i + 1} onCheck={onCheck} onPickRep={onPickRep} />)}
+              {reps.map((r, i) => <RepCard key={r.repId} r={r} rank={i + 1} onCheck={onCheck} onPickRep={onPickRep} picked={!!pickedRepId && pickedRepId === r.repId} />)}
             </div>
           )}
           {data?.truncated && <p className="m-0 mt-3 text-[11.5px] font-semibold text-amber-700">Too many logs to check them all in this period. Pick a shorter one for exact numbers.</p>}
