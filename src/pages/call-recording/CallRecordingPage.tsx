@@ -8,6 +8,8 @@ import { callRecordingsApi, usersApi, type CallCustomerOption, type MyCall } fro
 import { sendToCustomer, syncCallRecordings, type CallSyncResult } from "../../lib/call-uploader";
 import { IphoneHow } from "../../components/CallRecordingsList";
 import { MyCallsCard } from "../../components/MyCallsCard";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 // Call Recording (Bright, 6 Dec 2026). The Android app records a rep's calls.
 // A call with a customer (the number is on an order or cart) is sent to
@@ -260,7 +262,7 @@ function PausePanel({ account, onToast }: { account: Account; onToast: (message:
       setPaused((old) => { const s = new Set(old); if (next) s.add(person.id); else s.delete(person.id); return s; });
       onToast(next ? `Recording paused for ${person.name}` : `Recording back on for ${person.name}`);
     } catch (err: any) {
-      setError(`Could not change recording for ${person.name}: ${err?.message || "unknown problem"}. Try again.`);
+      setError(popProblem(`Could not change recording for ${person.name}: ${err?.message || "unknown problem"}. Try again.`));
     } finally {
       setBusyId(null);
     }
@@ -361,10 +363,10 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
       const result = await account.sync();
       setLastSync(result);
       await refresh();
-      if (result.failed > 0) setError(`${result.failed} ${result.failed === 1 ? "recording" : "recordings"} could not be sent: ${result.lastError}. Check the internet and tap Send now again.`);
+      if (result.failed > 0) setError(popProblem(`${result.failed} ${result.failed === 1 ? "recording" : "recordings"} could not be sent: ${result.lastError}. Check the internet and tap Send now again.`));
       else onToast(result.uploaded > 0 ? `${result.uploaded} sent to Protohub` : "Nothing new to send");
     } catch (err: any) {
-      setError(`Could not send recordings: ${err?.message || "unknown problem"}. Check the internet and try again.`);
+      setError(popProblem(`Could not send recordings: ${err?.message || "unknown problem"}. Check the internet and try again.`));
     } finally {
       setBusy(null);
     }
@@ -379,7 +381,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
       await refresh();
     } catch (err: any) {
       const message = `${failMessage}: ${err?.message || "unknown problem"}. Try again.`;
-      setError(message);
+      setError(popProblem(message));
       onToast(message);
     } finally {
       setBusy(null);
@@ -400,7 +402,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
       setLength(rec.phoneFile?.seconds || rec.seconds);
       setPlayer({ name: rec.name, url: base64ToBlobUrl(base64, mimeType || "audio/mp4") });
     } catch (err: any) {
-      setError(`Could not play this recording: ${err?.message || "unknown problem"}. Use Send to hear it in another app.`);
+      setError(popProblem(`Could not play this recording: ${err?.message || "unknown problem"}. Use Send to hear it in another app.`));
     } finally {
       setBusy(null);
     }
@@ -675,8 +677,8 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                         <button type="button" aria-label="Send recording" onClick={() => run(`send:${rec.name}`, () => CallRecorder.shareRecording({ name: rec.name }), "Could not send the recording")}
                           className="!min-h-0 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:border-[#1F8FE0] hover:text-[#1F8FE0]"><Send className="h-4 w-4" /></button>
                         <button type="button" aria-label="Delete recording"
-                          onClick={() => {
-                            if (!window.confirm("Delete this recording from this phone? It cannot be brought back.")) return;
+                          onClick={async () => {
+                            if (!await askConfirm("Delete this recording from this phone? It cannot be brought back.")) return;
                             if (active) { audioRef.current?.pause(); setPlayer(null); }
                             void run(`del:${rec.name}`, () => CallRecorder.deleteRecording({ name: rec.name }), "Could not delete the recording");
                           }}
@@ -705,7 +707,7 @@ export default function CallRecordingPage({ onToast, recorder = CallRecorder, av
                 onEnded={() => { setPlaying(false); setPosition(0); }}
                 onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
                 onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) setLength(e.currentTarget.duration); }}
-                onError={() => { setPlaying(false); setError("This recording could not be played here. Use Send to hear it in another app."); }} />
+                onError={() => { setPlaying(false); setError(popProblem("This recording could not be played here. Use Send to hear it in another app.")); }} />
             )}
           </Card>
 
@@ -941,7 +943,7 @@ function CustomerPicker({ rec, search, onPick, onClose }: {
     try {
       await onPick(o.kind === "order" ? { orderId: o.id } : { cartId: o.id }, `${o.customer || "the customer"}'s ${o.kind}`);
     } catch (err: any) {
-      setError(`The call was not added: ${err?.message || "unknown problem"}. Check the internet and try again.`);
+      setError(popProblem(`The call was not added: ${err?.message || "unknown problem"}. Check the internet and try again.`));
       setSaving(null);
     }
   };

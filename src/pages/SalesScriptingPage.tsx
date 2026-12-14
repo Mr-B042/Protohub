@@ -8,6 +8,8 @@ import {
   byCategory, salesScriptingApi, type ScriptAuditEntry, type ScriptCategory, type ScriptFields, type ScriptLibrary,
   type ScriptProduct, type ScriptSummary, type ScriptVersion, type ScriptWarnings
 } from "../lib/api";
+import { askConfirm } from "../lib/ask-confirm";
+import { popProblem } from "../lib/problem-popup";
 
 /**
  * Head of Sales Rep -> Sales Scripting (Bright, 1 Oct 2026; replaces
@@ -269,7 +271,7 @@ export default function SalesScriptingPage({ onToast }: { onToast: (message: str
                           onSubmit={async () => { await salesScriptingApi.submit(script.id); onToast(library.publishesDirectly ? "Published. Reps can use it now." : "Submitted for approval."); await load(); }}
                           onDelete={async () => {
                             const title = (script.latest ?? script.live)?.title ?? "this script";
-                            if (!window.confirm(`Delete "${title}" for good? All its versions go too. This can't be undone.`)) return;
+                            if (!await askConfirm(`Delete "${title}" for good? All its versions go too. This can't be undone.`)) return;
                             await salesScriptingApi.remove(script.id); onToast("Script deleted."); setSelectedId(null); await load();
                           }}
                           onRetire={(action) => action === "reactivate" ? void runDecision(script, "reactivate") : setDeciding({ script, action })}
@@ -594,7 +596,7 @@ function ScriptEditor({ library, product, script, category: initialCategory, onC
       try { window.localStorage.removeItem(draftKey); } catch { /* storage off */ }
       await onSaved(result.id, submit);
     } catch (err: any) {
-      setError(err?.message ?? "Could not save the script.");
+      setError(popProblem(err?.message ?? "Could not save the script."));
     } finally {
       setBusy(false);
     }
@@ -817,9 +819,9 @@ function DecisionModal({ script, action, onClose, onConfirm }: {
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="!min-h-0 rounded-lg border border-gray-200 px-4 py-2 text-sm font-bold text-gray-700">Cancel</button>
           <button type="button" disabled={busy} onClick={async () => {
-            if (needsNote && note.trim().length < 5) { setError("Write a short comment (5 characters or more)."); return; }
+            if (needsNote && note.trim().length < 5) { setError(popProblem("Write a short comment (5 characters or more).")); return; }
             setBusy(true);
-            try { await onConfirm(note.trim() || undefined); } catch (err: any) { setError(err?.message ?? "Could not save."); setBusy(false); }
+            try { await onConfirm(note.trim() || undefined); } catch (err: any) { setError(popProblem(err?.message ?? "Could not save.")); setBusy(false); }
           }} className={`!min-h-0 rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opacity-50 ${action === "approve" ? "bg-emerald-600 hover:bg-emerald-700" : action === "return" ? "bg-amber-600 hover:bg-amber-700" : "bg-rose-600 hover:bg-rose-700"}`}>{copy.button}</button>
         </div>
       </div>

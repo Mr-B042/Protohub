@@ -5,6 +5,7 @@ import { isDelivered, stateLabel, waybillUnitsByState, type TrendOrder } from ".
 import { Panel, Pill, SidePanel, nf } from "./parts";
 import { td, th } from "./DetailPanels";
 import type { TabCtx } from "./tab-context";
+import { popProblem } from "../../lib/problem-popup";
 
 // Stock allocation decisions (Bright's brief, 21 Oct 2026): send → Owner
 // approves → transfers by the normal waybill form → follow what happened.
@@ -37,7 +38,7 @@ export function DecisionActions({ ctx, productName, decision, proposal, allocate
   const run = async (job: () => Promise<unknown>) => {
     setBusy(true); setError("");
     try { await job(); setMode(null); setNote(""); onChanged(); }
-    catch (err: any) { setError(err?.message ?? "That did not work. Try again."); }
+    catch (err: any) { setError(popProblem(err?.message ?? "That did not work. Try again.")); }
     finally { setBusy(false); }
   };
   const btn = "!min-h-0 flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-semibold disabled:opacity-40";

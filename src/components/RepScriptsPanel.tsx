@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Crown, MessageSquareQuote, X } from "lucide-react";
 import { byCategory, salesScriptingApi, type RepScript, type ScriptCategory } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * The rep's side of Sales Scripting (Bright, 1 Oct 2026): approved scripts for
@@ -23,6 +24,7 @@ export default function RepScriptsPanel({ orderId, version, className = "" }: { 
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  useProblemPopup(error);
 
   const load = () => salesScriptingApi.forOrder(orderId).then(setData).catch(() => setData(null));
   useEffect(() => {

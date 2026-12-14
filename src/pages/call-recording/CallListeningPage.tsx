@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bookmark, Check, ChevronDown, RotateCcw, RotateCw, UserPlus, Clock, Ear, EarOff, Headphones, MessageCircle, Pause, PhoneCall, Play, Search, Smartphone, Star, Trash2, Users, X } from "lucide-react";
 import { callRecordingsApi, type CallCoverageRep, type CallMark, type ListeningCall, type RecorderPhone } from "../../lib/api";
+import { popProblem, useProblemPopup } from "../../lib/problem-popup";
 
 // Call Listening (Bright, 7 Dec 2026). One page where the Owner and leaders
 // play the recorded customer calls, see who has heard each one, and score it.
@@ -159,11 +160,13 @@ export default function CallListeningPage({
   const [length, setLength] = useState(0);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [playError, setPlayError] = useState("");
+  useProblemPopup(playError);
   const [playMarks, setPlayMarks] = useState<CallMark[]>([]);
   const [markAt, setMarkAt] = useState<number | null>(null);
   const [markText, setMarkText] = useState("");
   const [markBusy, setMarkBusy] = useState(false);
   const [markError, setMarkError] = useState("");
+  useProblemPopup(markError);
 
   const markHeard = (id: string) => {
     setCalls((list) => list.map((c) => c.id !== id || c.heardByMe ? c : {
@@ -283,6 +286,7 @@ export default function CallListeningPage({
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  useProblemPopup(saveError);
   const openScore = (call: ListeningCall) => {
     setScoring(call);
     setStars(call.review?.stars ?? 0);
@@ -663,7 +667,7 @@ function PhonesPanel({ api }: { api: CallListeningApi }) {
       setPicked(new Set());
       load();
     } catch (err) {
-      setError(`Call Recording was not turned on: ${err instanceof Error ? err.message : "try again"}.`);
+      setError(popProblem(`Call Recording was not turned on: ${err instanceof Error ? err.message : "try again"}.`));
     } finally {
       setGranting(false);
     }
@@ -865,7 +869,7 @@ function RecordingSwitchPanel({ api }: { api: CallListeningApi }) {
     setNote("");
     const results = await Promise.allSettled(targets.map((r) => api.setPaused(r.userId, !on)));
     const failed = targets.filter((_, i) => results[i].status === "rejected").map((r) => r.name);
-    if (failed.length) setError(`Not changed for ${failed.join(", ")}. Check the internet and try again.`);
+    if (failed.length) setError(popProblem(`Not changed for ${failed.join(", ")}. Check the internet and try again.`));
     const done = targets.length - failed.length;
     if (done) setNote(`Call recording turned ${on ? "on" : "off"} for ${done === 1 ? targets.find((r) => !failed.includes(r.name))!.name : `${done} reps`}.`);
     setBusy(null);

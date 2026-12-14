@@ -7,6 +7,7 @@ import type { ProductMedia, ProductMediaUsage } from "../../lib/api";
 import { fileNameFor, formatBytes, formatDuration, mediaResultMessage, prefetchMediaFile, saveMediaFile, shareMediaFile } from "../../lib/media-upload";
 import { Avatar, MenuItem, PopoverMenu, Sheet, StatusPill, cardShell } from "./shared";
 import { ThumbnailPicker } from "./ThumbnailPicker";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Media Library (Bright's design, 17 Oct 2026): products down the left, every
 // file in the middle, the chosen file's details on the right. On a phone the
@@ -84,7 +85,7 @@ export function MediaLibrary({ media, products, canApprove, currentUserId, canSe
   const allShownSelected = shown.slice(0, visible).length > 0 && shown.slice(0, visible).every((item) => selected.has(item.id));
   const runBulk = async (action: "approve" | "delete" | "tag") => {
     const ids = Array.from(selected);
-    if (action === "delete" && !window.confirm(`Delete ${ids.length} file${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+    if (action === "delete" && !await askConfirm(`Delete ${ids.length} file${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
     let tag: string | undefined;
     if (action === "tag") { tag = window.prompt("Tag to add (e.g. Lifestyle, Demo, Main Image)")?.trim(); if (!tag) return; }
     await onBulk(ids, action, { tag });

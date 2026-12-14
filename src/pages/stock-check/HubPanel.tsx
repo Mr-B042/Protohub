@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, History, Loader2, MessageCircle, Sparkles, X, XCircle } from "lucide-react";
 import { stockCheckApi, type ScHistory, type ScHubRow, type ScRead, type ScReadLine, type ScStatus, type ScSubmitResult } from "../../lib/api";
 import { countdown as left, naira, timeAt, dayLabel } from "./dash-ui";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Daily Stock Check: one agent (Bright, 2 Dec 2026), shown in the side panel.
@@ -42,7 +43,7 @@ export default function HubPanel({ row, amount, fixMinutes, nowMs, date, readOnl
   const sawMismatch = !!history?.pastes.some((p) => !p.matched);
 
   const doRead = async () => {
-    if (!text.trim()) { setError("Paste the agent's count in the box first."); return; }
+    if (!text.trim()) { setError(popProblem("Paste the agent's count in the box first.")); return; }
     setBusy("read"); setError(""); setResult(null);
     try {
       const r = await stockCheckApi.read(row.hubId, text);
@@ -52,7 +53,7 @@ export default function HubPanel({ row, amount, fixMinutes, nowMs, date, readOnl
         picked: false, options: line.options, via: line.via
       })));
       setExtra({});
-    } catch (e: any) { setError(String(e?.message ?? "Could not read the paste. Try again.")); }
+    } catch (e: any) { setError(popProblem(String(e?.message ?? "Could not read the paste. Try again."))); }
     finally { setBusy(""); }
   };
 
@@ -68,7 +69,7 @@ export default function HubPanel({ row, amount, fixMinutes, nowMs, date, readOnl
   const update = (key: string, patch: Partial<Draft>) => setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
   const save = async () => {
-    if (blockers) { setError("Fix the red lines first."); return; }
+    if (blockers) { setError(popProblem("Fix the red lines first.")); return; }
     setBusy("save"); setError("");
     try {
       const lines = [
@@ -79,7 +80,7 @@ export default function HubPanel({ row, amount, fixMinutes, nowMs, date, readOnl
       setResult(r); setRead(null); setDrafts([]); setText(""); setNote("");
       onToast(r.matched ? `${row.agentName}: matches the system.` : `${row.agentName}: doesn't match. Fix it within ${fixMinutes} minutes.`);
       void loadHistory(); onSaved();
-    } catch (e: any) { setError(String(e?.message ?? "Could not save. Try again.")); }
+    } catch (e: any) { setError(popProblem(String(e?.message ?? "Could not save. Try again."))); }
     finally { setBusy(""); }
   };
 

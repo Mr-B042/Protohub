@@ -9,6 +9,7 @@ import { FacebookIcon, InstagramIcon } from "../../components/SocialIcons";
 import { WhatsAppIcon } from "../../components/WhatsAppIcon";
 import { STATUS, Switch, btn, field } from "./sl-ui";
 import type { Shared } from "./SocialLeadsPage";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Create Automation (Bright's 5 designs, 13 Nov 2026): Trigger → Conditions
@@ -125,7 +126,7 @@ export default function AutomationWizard({ shared, existing, preset, automations
   useEffect(() => { socialLeadsApi.settings().then(setSettings).catch(() => undefined); }, []);
   useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); }; document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key); });
   const update = (fn: (c: BuilderConfig) => BuilderConfig) => { dirty.current = true; setCfg((c) => fn(JSON.parse(JSON.stringify(c)))); };
-  const close = () => { if (dirty.current && !window.confirm("Close without saving? Your changes will be lost.")) return; onClose(); };
+  const close = async () => { if (dirty.current && !await askConfirm("Close without saving? Your changes will be lost.")) return; onClose(); };
   const templates = settings?.prefs.templates ?? [];
   const ctx = { reps: shared.reps, templates, automations };
   const ruleCount = cfg.conditions.rules.length + cfg.conditions.groups.reduce((n, g) => n + g.rules.length, 0);

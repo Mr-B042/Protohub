@@ -31,6 +31,7 @@ import {
   type AgentPosition, type CartDemandRow, type DemandTier, type ProductPosition, type ReplenishmentOrder,
   type ReplenishmentPriority, type StateReplenishmentRow
 } from "./state-replenishment-model";
+import { popProblem } from "../lib/problem-popup";
 
 export type ReplenishmentTransferRequest = {
   productId?: string;
@@ -449,7 +450,7 @@ export default function InventoryOpsStateReplenishment({
   const addNote = async () => {
     if (!modalRow || noteSaving) return;
     const body = noteDraft.trim();
-    if (!body) { setNoteError("Write the note first."); return; }
+    if (!body) { setNoteError(popProblem("Write the note first.")); return; }
     setNoteSaving(true);
     setNoteError("");
     try {
@@ -463,7 +464,7 @@ export default function InventoryOpsStateReplenishment({
       setNotes((current) => [created.note, ...current]);
       setNoteDraft("");
     } catch (cause: any) {
-      setNoteError(cause?.message ?? "Could not save that note.");
+      setNoteError(popProblem(cause?.message ?? "Could not save that note."));
     } finally {
       setNoteSaving(false);
     }

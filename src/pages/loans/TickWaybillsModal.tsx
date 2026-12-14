@@ -3,6 +3,7 @@ import { Check, Search } from "lucide-react";
 import { loansApi, type LoanEntry, type LoanWaybillOption } from "../../lib/api";
 import { money } from "../../lib/money-privacy";
 import { btnGhost, btnPrimary, ErrorCard, IconTruck, input, Modal, pcs, shortDay } from "./loan-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Tick the waybills a loan filled. A waybill can sit on one loan only, so loan
 // stock is never mixed with old stock or counted for two loans.
@@ -17,6 +18,7 @@ export function TickWaybillsModal({ entry, onClose, onSaved }: { entry: LoanEntr
   const [round, setRound] = useState(Math.max(1, lastRound));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {

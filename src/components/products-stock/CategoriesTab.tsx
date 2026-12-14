@@ -7,6 +7,7 @@ import { productMediaApi, type ProductCategory } from "../../lib/api";
 import { MiniStat } from "./MediaLibrary";
 import { CATEGORY_HEX, MenuItem, OTHERS_HEX, PopoverMenu, Sheet, cardShell, type CatalogProduct } from "./shared";
 import { csvDownload } from "./StockOverviewTab";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Categories (Bright's design, 17 Oct 2026). Cover pictures come from the
 // products inside each category, so there is nothing extra to upload.
@@ -89,7 +90,7 @@ export function CategoriesTab({ categories, setCategories, products, statsFor, c
   };
   const remove = async (category: ProductCategory) => {
     const count = statsFor(category.id).products;
-    if (!window.confirm(`Delete "${category.name}"?${count ? ` ${count} product${count === 1 ? "" : "s"} will have no category.` : ""}`)) return;
+    if (!await askConfirm(`Delete "${category.name}"?${count ? ` ${count} product${count === 1 ? "" : "s"} will have no category.` : ""}`)) return;
     try {
       await productMediaApi.removeCategory(category.id);
       setCategories(categories.filter((entry) => entry.id !== category.id));

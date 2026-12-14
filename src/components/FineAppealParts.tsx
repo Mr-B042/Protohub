@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Gavel } from "lucide-react";
 import { Avatar, Modal, Panel, nf, shortDateTime } from "./WeeklyReportParts";
 import type { FineAppeal } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Fine appeals on the weekly report (Bright, 4 Nov 2026). The rep says why a
@@ -30,6 +31,7 @@ export function MyFinesPanel({ fines, appeals, canAppeal, closedNote, onAppeal }
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const appealFor = (id: string) => appeals.find((appeal) => appeal.penaltyId === id) ?? null;
   // Fines under appeal are not in `fines` (not deducted); cancelled ones are gone.
   const rows: Array<{ fine: Fine; appeal: FineAppeal | null }> = [
@@ -93,6 +95,7 @@ export function FineAppealsPanel({ appeals, repName, canDecide, isOwner, onDecid
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const open = appeals.filter((appeal) => appeal.status === "open" || appeal.status === "awaiting_owner");
   return (
     <Panel>

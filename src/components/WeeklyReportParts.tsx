@@ -8,6 +8,7 @@ import {
   type MissingFeeDetail, type OrderDecisionView, type WeeklyReportDayRow, type WeeklyReportProductRow
 } from "../pages/weekly-report-model";
 import type { WeeklyReportAuditEntry, WeeklyReportCorrection } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Shared pieces of the three Weekly Report pages (rep, manager, owner), built
@@ -590,6 +591,7 @@ export function PayoutChangeForm({ repName, sym, systemAmount, existing, onCance
   const [reason, setReason] = useState(existing?.reason ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   // "5,000" and "₦5,000" are read as 5000; anything else is not a number.
   const cleaned = amountText.replace(/[₦,\s]/g, "");
   const typed = /^\d+$/.test(cleaned) ? Number(cleaned) : Number.NaN;
@@ -717,6 +719,7 @@ export function CorrectionForm({ title, subtitle, submitLabel, tone, initialComm
   const [customProblem, setCustomProblem] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [pickedReps, setPickedReps] = useState<string[]>([]);
   const toggleRep = (id: string) => {
     const next = pickedReps.includes(id) ? pickedReps.filter((item) => item !== id) : [...pickedReps, id];

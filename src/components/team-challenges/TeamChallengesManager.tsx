@@ -4,6 +4,8 @@ import { teamChallengesApi, type TeamChallengeDetail, type TeamChallengeEntry, t
 import {
   CATEGORY_LABEL, ChallengeHeader, EntryPill, Kpi, PrizeTable, SummaryPanel, plural, TeamRaceCard, contributionText, dateTime, naira, shortDate, toneOf, upgradeText
 } from "./TeamChallengeParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 // Team Challenges - manager / owner page, built to Bright's first design
 // (3 Oct 2026). Every number comes from the verified score ledger: nobody
@@ -65,12 +67,12 @@ export default function TeamChallengesManager({ role, onToast }: { role: string;
             </select>
           ) : null}
           {detail && c && (c.status === "draft" || owner) ? (
-            <button type="button" onClick={() => {
+            <button type="button" onClick={async () => {
               const running = c.status === "active" || c.status === "paused";
               const message = c.status === "draft"
                 ? `Delete the draft "${c.name}"?`
                 : `Delete "${c.name}" for good?${running ? " It is running: the reps will be told it was cancelled." : ""} Its scores and history are removed. (A challenge with an approved or paid prize can't be deleted - close it instead.)`;
-              if (window.confirm(message)) void run(async () => { await teamChallengesApi.remove(c.id); setSelected(null); setDetail(null); }, "Challenge deleted.");
+              if (await askConfirm(message)) void run(async () => { await teamChallengesApi.remove(c.id); setSelected(null); setDetail(null); }, "Challenge deleted.");
             }} className="!min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-[13px] font-bold text-rose-600 dark:border-rose-500/40 dark:bg-slate-900"><Trash2 className="h-4 w-4" />Delete</button>
           ) : null}
           {detail && c?.status !== "closed" ? <button type="button" onClick={() => setEditing("edit")} className="!min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-[13px] font-bold text-gray-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"><Pencil className="h-4 w-4" />Edit challenge</button> : null}
@@ -99,7 +101,7 @@ export default function TeamChallengesManager({ role, onToast }: { role: string;
               </div>
               {c.status === "draft" ? (
                 owner
-                  ? <button type="button" onClick={() => { if (window.confirm(`Approve the personally funded prize budget of ${naira(c.maxBudget)} and publish this challenge to the reps?`)) void run(() => teamChallengesApi.publish(c.id), "Challenge published."); }} className="!min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 text-[13px] font-bold text-white"><ShieldCheck className="h-4 w-4" />Approve {naira(c.maxBudget)} & publish</button>
+                  ? <button type="button" onClick={async () => { if (await askConfirm(`Approve the personally funded prize budget of ${naira(c.maxBudget)} and publish this challenge to the reps?`)) void run(() => teamChallengesApi.publish(c.id), "Challenge published."); }} className="!min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 text-[13px] font-bold text-white"><ShieldCheck className="h-4 w-4" />Approve {naira(c.maxBudget)} & publish</button>
                   : <span className="rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] font-bold text-amber-800">Waiting for the Owner to approve the budget</span>
               ) : c.status === "closed" ? null : c.status === "paused" ? (
                 <button type="button" onClick={() => void run(() => teamChallengesApi.setStatus(c.id, "active"), "Challenge resumed.")} className="!min-h-[44px] inline-flex items-center gap-2 rounded-xl border-2 border-emerald-200 px-4 text-[13px] font-bold text-emerald-700"><Play className="h-4 w-4" />Resume challenge</button>
@@ -130,8 +132,8 @@ export default function TeamChallengesManager({ role, onToast }: { role: string;
               onPaid={(payoutId, reference) => run(() => teamChallengesApi.markPaid(c.id, payoutId, reference), "Marked paid.")} /> : null}
             {tab === "rules" ? <RulesTab detail={detail} owner={owner} onEdit={() => setEditing("edit")}
               onBaseline={() => run(() => teamChallengesApi.baseline(c.id), "Baseline calculated.")}
-              onClose={() => { if (window.confirm("Close this challenge? No more orders will count.")) void run(() => teamChallengesApi.setStatus(c.id, "closed"), "Challenge closed."); }}
-              onDelete={() => { if (window.confirm(c.status === "draft" ? "Delete this draft?" : `Delete "${c.name}" for good? Its scores and history are removed.`)) void run(async () => { await teamChallengesApi.remove(c.id); setSelected(null); setDetail(null); }, "Challenge deleted."); }} /> : null}
+              onClose={async () => { if (await askConfirm("Close this challenge? No more orders will count.")) void run(() => teamChallengesApi.setStatus(c.id, "closed"), "Challenge closed."); }}
+              onDelete={async () => { if (await askConfirm(c.status === "draft" ? "Delete this draft?" : `Delete "${c.name}" for good? Its scores and history are removed.`)) void run(async () => { await teamChallengesApi.remove(c.id); setSelected(null); setDetail(null); }, "Challenge deleted."); }} /> : null}
             {tab === "log" ? <LogTab detail={detail} /> : null}
             {tab === "summary" ? (
               <div className="space-y-3">
@@ -371,7 +373,7 @@ function RewardsTab({ detail, owner, onApprove, onPaid }: { detail: TeamChalleng
                   </p>
                   {item.provisional ? <p className="m-0 text-[12px] font-semibold text-amber-700">Earlier qualifying orders are still waiting for verification - verify those before approving.</p> : null}
                 </div>
-                {owner && item.reached && item.step > 0 && !item.payout ? <button type="button" disabled={item.provisional} onClick={() => { if (window.confirm(`Approve ${naira(item.step)} for ${team.name}, split equally?`)) void onApprove(team.id, item.key); }} className="!min-h-[44px] rounded-xl bg-violet-600 px-4 text-[13px] font-bold text-white disabled:opacity-40">Approve {naira(item.step)}</button> : null}
+                {owner && item.reached && item.step > 0 && !item.payout ? <button type="button" disabled={item.provisional} onClick={async () => { if (await askConfirm(`Approve ${naira(item.step)} for ${team.name}, split equally?`)) void onApprove(team.id, item.key); }} className="!min-h-[44px] rounded-xl bg-violet-600 px-4 text-[13px] font-bold text-white disabled:opacity-40">Approve {naira(item.step)}</button> : null}
                 {owner && item.payout && !item.payout.paidAt ? <button type="button" onClick={() => { const reference = window.prompt("Transfer reference (optional)") ?? undefined; void onPaid(item.payout!.id, reference || undefined); }} className="!min-h-[44px] rounded-xl bg-emerald-600 px-4 text-[13px] font-bold text-white">Mark paid</button> : null}
                 {item.payout?.paidAt ? <span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-emerald-700"><CheckCircle2 className="h-4 w-4" />Paid</span> : null}
               </div>
@@ -503,7 +505,7 @@ function ChallengeEditor({ detail, onClose, onSave }: { detail: TeamChallengeDet
   const setTeam = (index: number, patch: Partial<TeamChallengeInput["teams"][number]>) => setForm({ ...form, teams: form.teams.map((team, i) => (i === index ? { ...team, ...patch } : team)) });
   const save = async () => {
     setSaving(true); setError("");
-    try { await onSave(form); } catch (err: any) { setError(err?.message ?? "Couldn't save."); } finally { setSaving(false); }
+    try { await onSave(form); } catch (err: any) { setError(popProblem(err?.message ?? "Couldn't save.")); } finally { setSaving(false); }
   };
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/40 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>

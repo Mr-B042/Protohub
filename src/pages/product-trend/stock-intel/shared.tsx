@@ -3,6 +3,7 @@ import { Check, ChevronDown, Columns3, Download, Ellipsis, Flame, Home, Info, Lo
 import { stockIntelApi, type StockIntelData, type StockIntelRow, type StockIntelSource, type StockIntelStatus } from "../../../lib/api";
 import { SidePanel, downloadCsv, nf, useClickAway } from "../parts";
 import type { TransferRequest } from "../tab-context";
+import { useProblemPopup } from "../../../lib/problem-popup";
 
 // Shared pieces of the Stock Intelligence tab (Bright's designs, 23 Nov 2026).
 
@@ -375,6 +376,7 @@ export function SettingsModal({ locationId, ctx, onClose }: { locationId: string
   const [safety, setSafety] = useState(saved?.safetyDays != null ? String(saved.safetyDays) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const save = async () => {
     const leadTimeDays = lead.trim() === "" ? null : Number(lead);
     const safetyDays = safety.trim() === "" ? null : Number(safety);
@@ -414,6 +416,7 @@ export function RoutesModal({ ctx, onClose }: { ctx: IntelCtx; onClose: () => vo
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const options = (dest: string) => [{ value: "", label: "Main warehouse" }, ...hubStates.filter((s) => s !== dest).map((s) => ({ value: s, label: `${place(s)} hub` }))];
   const save = async () => {
     setBusy(true); setError("");

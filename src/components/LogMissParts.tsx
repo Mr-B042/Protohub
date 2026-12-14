@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, SearchCheck } from "lucide-react";
 import { Avatar, Modal, Panel, nf, shortDateTime } from "./WeeklyReportParts";
 import type { LogMissDispute, WeeklyLogMissRow } from "../lib/api";
+import { popProblem } from "../lib/problem-popup";
 
 /**
  * Missed follow-up / cart log charges on the weekly report (Bright, 1 Oct
@@ -119,7 +120,7 @@ export function MyMissedLogsPanel({ misses, disputes, canDispute, onCheck, onEsc
                     <div className="flex justify-end">
                       <button type="button" disabled={reason.trim().length < 5 || busy} onClick={async () => {
                         setBusy(true); setError("");
-                        try { await onEscalate(checking.kind, checking.ref, reason.trim()); setSent(true); } catch (err: any) { setError(err?.message ?? "Could not send it."); } finally { setBusy(false); }
+                        try { await onEscalate(checking.kind, checking.ref, reason.trim()); setSent(true); } catch (err: any) { setError(popProblem(err?.message ?? "Could not send it.")); } finally { setBusy(false); }
                       }} className="!min-h-0 rounded-xl border border-amber-300 px-4 py-2 text-[13px] font-bold text-amber-700 hover:bg-amber-50 disabled:opacity-40">Escalate to my manager</button>
                     </div>
                   </div>
@@ -195,7 +196,7 @@ export function LogMissDisputesPanel({ disputes, repName, canDecide, isOwner, on
               <button type="button" onClick={() => setDeciding(null)} className="!min-h-0 rounded-xl border border-gray-200 px-4 py-2 text-[13px] font-semibold dark:border-slate-700 dark:text-slate-200">Back</button>
               <button type="button" disabled={note.trim().length < 3 || busy} onClick={async () => {
                 setBusy(true); setError("");
-                try { await onDecide(deciding.dispute.id, deciding.outcome, note.trim()); setDeciding(null); } catch (err: any) { setError(err?.message ?? "Could not save."); } finally { setBusy(false); }
+                try { await onDecide(deciding.dispute.id, deciding.outcome, note.trim()); setDeciding(null); } catch (err: any) { setError(popProblem(err?.message ?? "Could not save.")); } finally { setBusy(false); }
               }} className={`!min-h-0 rounded-xl px-4 py-2 text-[13px] font-bold text-white disabled:opacity-40 ${deciding.outcome === "cancel" ? "bg-emerald-600" : "bg-gray-900"}`}>{deciding.outcome === "cancel" ? "Cancel the charge" : "Keep the charge"}</button>
             </div>
           </div>

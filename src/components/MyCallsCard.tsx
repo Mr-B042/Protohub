@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bookmark, Headphones, MessageCircle, Pause, PhoneCall, Play, Smartphone, Star } from "lucide-react";
 import { callRecordingsApi, type MyCall } from "../lib/api";
+import { popProblem } from "../lib/problem-popup";
 
 // My calls (Bright, 7 Dec 2026): a rep's own recorded customer calls from the
 // last 30 days, with the score, notes and marked moments leaders left, so the
@@ -45,7 +46,7 @@ export function MyCallsCard({ source = callRecordingsApi }: { source?: Source })
       setPosition(0);
       setCurrent({ id: call.id, url });
     } catch (err) {
-      setError(`Could not play this call: ${err instanceof Error ? err.message : "try again"}.`);
+      setError(popProblem(`Could not play this call: ${err instanceof Error ? err.message : "try again"}.`));
     } finally {
       setLoadingId(null);
     }
@@ -149,7 +150,7 @@ export function MyCallsCard({ source = callRecordingsApi }: { source?: Source })
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onEnded={() => { setPlaying(false); setPosition(0); }}
           onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
-          onError={() => { setPlaying(false); setError("This call could not be played. Try again in a minute."); }} />
+          onError={() => { setPlaying(false); setError(popProblem("This call could not be played. Try again in a minute.")); }} />
       ) : null}
     </section>
   );

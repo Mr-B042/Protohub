@@ -3,6 +3,7 @@ import { CalendarDays, Plus, Sparkles, Trash2 } from "lucide-react";
 import { loansApi, type LoanEntry, type LoanInterestMode } from "../../lib/api";
 import { money } from "../../lib/money-privacy";
 import { addDaysKey, btnGhost, btnPrimary, ErrorCard, IconLoan, input, label, Modal, parseAmount, todayLagos } from "./loan-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // New loan / change loan. The payments must add up to the amount borrowed +
 // interest; the server checks the same rule (loan-model planProblem).
@@ -31,6 +32,7 @@ export function LoanFormModal({ entry, onClose, onSaved }: { entry: LoanEntry | 
   const [firstDue, setFirstDue] = useState(entry?.summary.installments[0]?.dueOn ?? addDaysKey(todayLagos(), 30));
   const [rows, setRows] = useState<Row[]>(entry?.summary.installments.map((i) => ({ dueOn: i.dueOn, amount: String(i.amount) })) ?? []);
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   const [saving, setSaving] = useState(false);
 
   const amount = parseAmount(amountText);

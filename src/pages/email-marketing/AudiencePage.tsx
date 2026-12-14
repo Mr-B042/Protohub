@@ -10,6 +10,8 @@ import {
 } from "./em-ui";
 import { AllAudienceTab, FieldsTab, ImportSyncTab, ListsTab, TagsTab } from "./AudienceTabs";
 import SegmentEditor from "./SegmentEditor";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 /** Audience & Segments, built to Bright's design (image 52, 8 Nov 2026). */
 
@@ -91,7 +93,7 @@ export default function AudiencePage({ onToast, onUseSegment, openModal, onModal
     setMenu(null);
     try {
       if (action === "delete") {
-        if (!window.confirm(`Delete the group "${segment.name}"? The people stay on the list.`)) return;
+        if (!await askConfirm(`Delete the group "${segment.name}"? The people stay on the list.`)) return;
         await emailMarketingApi.deleteSegment(segment.id);
         onToast("Group deleted.");
       } else {
@@ -334,7 +336,7 @@ function AddContactModal({ onClose, onDone }: { onClose: () => void; onDone: (me
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
-    if (!consent) { setError("Tick that this person agreed to get emails from you."); return; }
+    if (!consent) { setError(popProblem("Tick that this person agreed to get emails from you.")); return; }
     setBusy(true);
     try {
       await emailMarketingApi.addContact({ ...form, consent: true });
@@ -405,16 +407,16 @@ export function ImportModal({ onClose, onDone, onListCreated, fields = [] }: { o
   const pick = async (file: File | undefined) => {
     setError("");
     if (!file) return;
-    if (/\.xlsx?$/i.test(file.name)) { setError("Save the spreadsheet as CSV first (File › Save As › CSV), then upload that."); return; }
+    if (/\.xlsx?$/i.test(file.name)) { setError(popProblem("Save the spreadsheet as CSV first (File › Save As › CSV), then upload that.")); return; }
     const text = await file.text();
     const parsed = parseCsv(text, fields);
-    if (!parsed.length) { setError("No email column was found. The file needs a column of email addresses."); return; }
+    if (!parsed.length) { setError(popProblem("No email column was found. The file needs a column of email addresses.")); return; }
     setRows(parsed);
     setFileName(file.name);
   };
   const upload = async () => {
-    if (!rows?.length) { setError("Choose a CSV file first."); return; }
-    if (!consent) { setError("Tick that everyone on this list agreed to get emails from you."); return; }
+    if (!rows?.length) { setError(popProblem("Choose a CSV file first.")); return; }
+    if (!consent) { setError(popProblem("Tick that everyone on this list agreed to get emails from you.")); return; }
     setBusy(true);
     try {
       const result = await emailMarketingApi.importContacts({ rows, consent: true, source: "csv", details: fileName, ...(makeList && listName.trim() ? { listName: listName.trim() } : {}) });

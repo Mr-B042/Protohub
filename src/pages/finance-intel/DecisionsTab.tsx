@@ -12,6 +12,7 @@ import {
   adSpendIn, addDays, agentTable, buckets, cohort, comparePeriod, counted, daysOf, decide, deliveredFor, periodLabel, productTable,
   recovery, shortDay, stockAtEnd, sum, sundayOf, forecast as buildForecast, type Period
 } from "./model";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /** Tab 6 of Finance & Accounting: what to do next, with the figures behind each call, and what was decided (spec §9 + design). */
 
@@ -112,6 +113,7 @@ export default function DecisionsTab({ ctx, stock, exporter, view, setView, deci
   const [reportOpen, setReportOpen] = useState(false);
   const [busyKey, setBusyKey] = useState("");
   const [saveError, setSaveError] = useState("");
+  useProblemPopup(saveError);
 
   const save = async (r: Rec, patch: Partial<FinanceDecision>) => {
     const cur = saved.get(r.key);

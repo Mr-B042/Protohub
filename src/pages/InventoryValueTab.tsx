@@ -11,6 +11,7 @@ import type { InventoryValueView, StockConditionKey, ValuedProductRow } from "..
 // pages kept showing real figures with privacy mode on.
 import { money, currencySymbol } from "../lib/money-privacy";
 import { LoadingState } from "../components/ui/loading-state";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Inventory Value: how much cash is tied up in stock.
 //
@@ -517,6 +518,7 @@ function SnapshotModal({ view, saving, onClose, onSave }: {
   });
   const [notes, setNotes] = useState(view.snapshot?.notes ?? "");
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const alreadyFinal = view.snapshot?.status === "final";
 
   const parsed = lines.map((line) => {

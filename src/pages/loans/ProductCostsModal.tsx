@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 import { loansApi, type LoanEntry } from "../../lib/api";
 import { money } from "../../lib/money-privacy";
 import { btnGhost, btnPrimary, ErrorCard, IconStock, Modal, parseAmount, pcs } from "./loan-ui";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Cost of one piece per product for THIS loan (Bright, 12 Dec 2026): when the
 // stock was bought dearer or cheaper than the cost in the system. Only this
@@ -16,6 +17,7 @@ export function ProductCostsModal({ entry, onClose, onSaved }: { entry: LoanEntr
   const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(entry.products.map((p) => [keyOf(p), p.loanCost === null ? "" : String(p.loanCost)])));
   const rounds = [...new Set(entry.products.map((p) => p.round))].sort((a, b) => a - b);
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   const [saving, setSaving] = useState(false);
 
   const costOf = (p: Row) => { const t = text[keyOf(p)]?.trim(); const n = t ? parseAmount(t) : NaN; return Number.isFinite(n) ? n : p.tickedCost; };

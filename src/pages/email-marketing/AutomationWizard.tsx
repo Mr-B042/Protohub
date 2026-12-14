@@ -9,6 +9,8 @@ import {
   draftFromAutomation, draftFromTemplate, emailSteps, findNode, insertAt, launchProblems, moveNode, newNode, removeNode, replaceNode, toAutomationInput,
   type ActionKey, type AutoDraft, type Slot
 } from "./automation-model";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 /**
  * Create New Automation, steps 1-4 (Bright's designs 51, A, B, C). Opens on a
@@ -83,9 +85,9 @@ export default function AutomationWizard({ automationId, template, startStep, no
   const undo = past.length && draft ? () => { setFuture((list) => [draft.workflow, ...list]); change({ workflow: past[past.length - 1] }); setPast((list) => list.slice(0, -1)); } : null;
   const redo = future.length && draft ? () => { setPast((list) => [...list, draft.workflow]); change({ workflow: future[0] }); setFuture((list) => list.slice(1)); } : null;
 
-  const pickTemplate = (key: string | null) => {
+  const pickTemplate = async (key: string | null) => {
     if (!draft) return;
-    if (dirty && draft.workflow.nodes.length && !window.confirm("Start from this template? The current flow and its emails are replaced.")) return;
+    if (dirty && draft.workflow.nodes.length && !await askConfirm("Start from this template? The current flow and its emails are replaced.")) return;
     const next = draftFromTemplate(key, designer);
     setDraft({ ...next, id: draft.id, status: draft.status, active: draft.active });
     setPast([]); setFuture([]);
@@ -100,12 +102,12 @@ export default function AutomationWizard({ automationId, template, startStep, no
     // A new step opens straight away so it can be set (an End needs nothing).
     if (node.type !== "exit") setEditing(node.id);
   };
-  const onMenu = (id: string, action: "edit" | "up" | "down" | "delete") => {
+  const onMenu = async (id: string, action: "edit" | "up" | "down" | "delete") => {
     if (!draft) return;
     if (action === "edit") { setEditing(id); return; }
     if (action === "delete") {
       const node = findNode(draft.workflow, id);
-      if (node?.type === "condition" && (node.yes.length || node.no.length) && !window.confirm("Delete this check and every step in its Yes and No branches?")) return;
+      if (node?.type === "condition" && (node.yes.length || node.no.length) && !await askConfirm("Delete this check and every step in its Yes and No branches?")) return;
       setFlow(removeNode(draft.workflow, id));
       return;
     }
@@ -115,7 +117,7 @@ export default function AutomationWizard({ automationId, template, startStep, no
 
   const save = async (launch: boolean) => {
     if (!draft) return null;
-    if (!draft.name.trim()) { setError(`Give the ${noun.toLowerCase()} a name (step 2).`); setStep(2); return null; }
+    if (!draft.name.trim()) { setError(popProblem(`Give the ${noun.toLowerCase()} a name (step 2).`)); setStep(2); return null; }
     const input = toAutomationInput(draft, launch);
     const id = draft.id ? (await emailMarketingApi.updateAutomation(draft.id, input)).id : (await emailMarketingApi.createAutomation(input)).id;
     setDraft((current) => (current ? { ...current, id } : current));
@@ -126,7 +128,7 @@ export default function AutomationWizard({ automationId, template, startStep, no
     if (!draft) return;
     setError("");
     const problems = mode === "launch" && draft.active ? launchProblems(draft, designer) : [];
-    if (problems.length) { setError(problems.join(" ")); return; }
+    if (problems.length) { setError(popProblem(problems.join(" "))); return; }
     setBusy(mode === "draft" ? "save" : "launch");
     try {
       const launch = mode === "launch" && draft.active;
@@ -143,8 +145,8 @@ export default function AutomationWizard({ automationId, template, startStep, no
       setBusy("");
     }
   };
-  const close = () => {
-    if (dirty && !window.confirm("Close without saving? Your changes will be lost.")) return;
+  const close = async () => {
+    if (dirty && !await askConfirm("Close without saving? Your changes will be lost.")) return;
     onClose();
   };
 

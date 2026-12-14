@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Award, BarChart3, CheckCircle2, Clock, Settings, ShoppingCart, TrendingUp, TriangleAlert, Wallet } from "lucide-react";
 import { Modal } from "../components/WeeklyReportParts";
 import { salesScriptingApi, type ScriptHealth, type ScriptLibrary, type ScriptSettings, type ScriptUsageReport } from "../lib/api";
+import { popProblem } from "../lib/problem-popup";
 
 /**
  * Head of Sales Rep -> Script Usage Report (Bright, 1 Oct 2026). Not "how
@@ -296,7 +297,7 @@ function SettingsModal({ settings, onClose, onSaved }: { settings: ScriptSetting
               const offers = Object.fromEntries(Object.entries(draft.productDeliveryOffers).filter(([, value]) => value.trim()));
               await salesScriptingApi.saveSettings({ ...draft, productDeliveryOffers: offers });
               await onSaved();
-            } catch (err: any) { setError(err?.message ?? "Could not save."); setBusy(false); }
+            } catch (err: any) { setError(popProblem(err?.message ?? "Could not save.")); setBusy(false); }
           }} className="!min-h-0 rounded-lg bg-[#1F8FE0] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save settings</button>
         </div>
       </div>

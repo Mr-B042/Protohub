@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, Headphones, Pause, PhoneIncoming, PhoneOutgoing, Play, Plus } from "lucide-react";
 import { callRecordingsApi, type CallMark, type CallRecordingRow } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Recorded calls on an order or cart (Bright, 6 Dec 2026). Leaders hear every
 // call, a rep only their own; the server decides. Hidden for everyone else.
@@ -43,6 +44,7 @@ export function CallRecordingsList({ orderId, cartId }: { orderId?: string; cart
   const [showHow, setShowHow] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   const [current, setCurrent] = useState<{ id: string; url: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);

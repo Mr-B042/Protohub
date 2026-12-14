@@ -37,6 +37,7 @@ import {
 // and the hide-money toggle - it is how this page printed naira against cedi.
 import { money, payMoney } from "../lib/money-privacy";
 import { CopyPhoneButton } from "../components/CopyPhoneButton";
+import { useProblemPopup } from "../lib/problem-popup";
 
 export type SalesCloserSection =
   | "overview"
@@ -1388,6 +1389,7 @@ function MyBonusesSection({
 export function SalesCloserWorkspacePage({ section, products, assignees, currentUserId, saving, error, onSaveLead, onCancelAddLead, onAction, leads, leadsLoading, leadsError, onUpdateLeadStatus, onOpenOrder, onConvertLead, overview, overviewLoading, overviewError, followUps, followUpsLoading, followUpsError, orders, ordersLoading, ordersError, performance, performanceLoading, performanceError, bonus, bonusLoading, bonusError, canManageBonus, bonusActionPending, onSaveBonus, onMarkBonusPaid, myBonusesTop }: Props) {
   const [draft, setDraft] = useState<SalesLeadDraft>(() => defaultDraft(currentUserId));
   const [formError, setFormError] = useState("");
+  useProblemPopup(formError);
   const [showProductPicker, setShowProductPicker] = useState(false);
 
   const activeProducts = useMemo(() => products.filter((product) => product.active), [products]);

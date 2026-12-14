@@ -10,6 +10,7 @@ import { ModalShell } from "./AudiencePage";
 import { Avatar, Card, Donut, ErrorNote, IconTile, Loading, Pill, btn, count, downloadCsv, input, lagosDate, naira, pct, phoneText, select } from "./em-ui";
 import { Legend } from "./health-ui";
 import { LevelBadge, LevelPill, LevelsEditor, MonthChart, RowMenu, Tile, levelLook } from "./loyalty-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /** The Loyalty & Rewards tabs after Programs (Bright's design 55, 8 Nov 2026). */
 
@@ -350,7 +351,7 @@ export function RewardsTab({ data, onToast, onChanged, onOpenTiers }: { data: Em
   const [editing, setEditing] = useState<{ id: string | null; input: EmLoyaltyRewardInput } | null>(null);
   const [busy, setBusy] = useState(false);
   const act = async (row: EmLoyaltyReward, action: "pause" | "resume" | "archive" | "unarchive" | "delete") => {
-    if (action === "delete" && !window.confirm(`Delete "${row.name}"? This can't be undone.`)) return;
+    if (action === "delete" && !await askConfirm(`Delete "${row.name}"? This can't be undone.`)) return;
     setBusy(true);
     try {
       if (action === "delete") { await emailMarketingApi.deleteLoyaltyReward(row.id); onToast("Reward deleted."); }

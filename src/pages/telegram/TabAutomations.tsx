@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Loader2, Pencil, Plus, Send, Trash2, Users, X } from "lucide-react";
 import { telegramApi, type TelegramAutomation, type TelegramAutomationSettings, type TelegramRecipients, type TelegramStaff, type TelegramTrigger } from "../../lib/api";
 import { Card, HOURS, IconBubble, Toggle, WEEKDAYS, btn, roleShort } from "./tg-ui";
+import { askConfirm } from "../../lib/ask-confirm";
 
 const GROUP_TITLES: Array<{ key: string; title: string }> = [
   { key: "new_orders", title: "New orders" },
@@ -217,7 +218,7 @@ export default function TabAutomations({ automations, loaded, onCreate, onEdit, 
                   </button>
                   <button type="button" className={btn.ghost} onClick={() => onEdit(row)}><Pencil className="h-4 w-4" /><span className="hidden sm:inline">Edit</span></button>
                   {!row.builtIn && (
-                    <button type="button" aria-label="Delete" className={btn.danger} disabled={busy === `del-${row.id}`} onClick={() => { if (window.confirm(`Delete "${row.name}"?`)) void act(`del-${row.id}`, () => telegramApi.deleteAutomation(row.id), "Automation deleted."); }}><Trash2 className="h-4 w-4" /></button>
+                    <button type="button" aria-label="Delete" className={btn.danger} disabled={busy === `del-${row.id}`} onClick={async () => { if (await askConfirm(`Delete "${row.name}"?`)) void act(`del-${row.id}`, () => telegramApi.deleteAutomation(row.id), "Automation deleted."); }}><Trash2 className="h-4 w-4" /></button>
                   )}
                   <Toggle on={row.enabled} disabled={busy === row.id} label={`${row.name} on or off`} onChange={(next) => act(row.id, () => telegramApi.updateAutomation(row.id, { enabled: next }), next ? "Automation on." : "Automation paused.")} />
                 </div>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, Box, CalendarDays, Layers, X } from "lucide-react";
 import { stockBuyingApi, type BuyPlanRow, type ExtraReason } from "../../lib/api";
 import { currencySymbol, money } from "../../lib/money-privacy";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Record stock buy (design 1b, Bright 5 Dec 2026). Buying more than the
 // Buy Plan's safe amount is allowed, but only with a reason on record.
@@ -44,6 +45,7 @@ export function RecordBuyModal({ rows, initialProductId, onClose, onSaved }: {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useProblemPopup(error);
   // Stock Fund (Part 2): the buy is paid from the fund first, the rest from profit.
   const [fund, setFund] = useState<{ balance: number; startedOn: string } | null>(null);
   useEffect(() => {

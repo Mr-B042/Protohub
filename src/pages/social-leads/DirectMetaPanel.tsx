@@ -5,6 +5,7 @@ import { FacebookIcon, InstagramIcon } from "../../components/SocialIcons";
 import { Pill, Switch, btn, field, timeAgo } from "./sl-ui";
 import { Box, ToggleRow, copyText } from "./SettingsTab";
 import type { Shared } from "./SocialLeadsPage";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Direct Meta (free): Protohub is the Meta app, no ManyChat (Bright, 13 Nov 2026).
@@ -96,7 +97,7 @@ export default function DirectMetaPanel({ shared }: { shared: Shared }) {
           <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900" role="radiogroup" aria-label="Send messages through">
             {[{ v: true, l: "Direct Meta" }, { v: false, l: "ManyChat" }].map((o) => (
               <button key={o.l} type="button" role="radio" aria-checked={m.active === o.v} disabled={busy === "switch"}
-                onClick={() => { if (m.active === o.v) return; if (!o.v && !window.confirm("Switch to ManyChat? Protohub stops answering on Facebook and Instagram. In Meta Business Suite › Inbox settings, make ManyChat the app that controls conversations.")) return; void run("switch", () => socialLeadsApi.saveMetaDirect({ active: o.v }), o.v ? "Direct Meta is on." : "ManyChat sends from now on."); }}
+                onClick={async () => { if (m.active === o.v) return; if (!o.v && !await askConfirm("Switch to ManyChat? Protohub stops answering on Facebook and Instagram. In Meta Business Suite › Inbox settings, make ManyChat the app that controls conversations.")) return; void run("switch", () => socialLeadsApi.saveMetaDirect({ active: o.v }), o.v ? "Direct Meta is on." : "ManyChat sends from now on."); }}
                 className={`!min-h-0 rounded-lg px-3.5 py-1.5 text-[13px] font-semibold ${m.active === o.v ? "bg-[#5B3FD9] text-white" : "text-gray-700 hover:bg-gray-50 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{o.l}</button>
             ))}
           </div>
@@ -155,7 +156,7 @@ export default function DirectMetaPanel({ shared }: { shared: Shared }) {
                   {p.subscribed ? <Pill tone="green">Receiving</Pill> : <Pill tone="red">Not receiving</Pill>}
                   <span className="ml-auto flex gap-1">
                     <button type="button" className={`${btn.ghost} !px-2.5 !py-1.5 !text-[12.5px]`} disabled={busy === `re-${p.id}`} onClick={() => void run(`re-${p.id}`, () => socialLeadsApi.metaResubscribe(p.id), "Meta will send this Page's events.")}><RefreshCw className="h-3.5 w-3.5" />Reconnect</button>
-                    <button type="button" className={`${btn.ghost} !px-2.5 !py-1.5 !text-[12.5px] !text-rose-600`} disabled={busy === `rm-${p.id}`} onClick={() => { if (window.confirm(`Remove ${p.name}? Its comments and messages stop coming in.`)) void run(`rm-${p.id}`, () => socialLeadsApi.metaRemovePage(p.id), "Page removed."); }}><Trash2 className="h-3.5 w-3.5" />Remove</button>
+                    <button type="button" className={`${btn.ghost} !px-2.5 !py-1.5 !text-[12.5px] !text-rose-600`} disabled={busy === `rm-${p.id}`} onClick={async () => { if (await askConfirm(`Remove ${p.name}? Its comments and messages stop coming in.`)) void run(`rm-${p.id}`, () => socialLeadsApi.metaRemovePage(p.id), "Page removed."); }}><Trash2 className="h-3.5 w-3.5" />Remove</button>
                   </span>
                   {p.error && <span className="w-full text-[12px] text-rose-700">{p.error}</span>}
                 </li>

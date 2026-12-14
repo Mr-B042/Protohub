@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { AlertTriangle, Check, Clock, Truck, Undo2, User } from "lucide-react";
 import { Modal, nf, type LateSendWeek } from "./WeeklyReportParts";
 import type { MissingFeeDetail, OrderDecisionView } from "../pages/weekly-report-model";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // ── Charge or skip each flagged order (Bright, 28 Oct 2026) ─────────────────
 // One window per rep with the week's "Sent out late" and "No delivery fee"
@@ -291,6 +292,7 @@ function OrderCard({ kind, orderId, sym, repName, decision, title, children, onD
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const cleaned = amountText.replace(/[₦,\s]/g, "");
   const amount = /^\d+$/.test(cleaned) ? Number(cleaned) : Number.NaN;
   const amountOk = Number.isFinite(amount) && amount > 0;

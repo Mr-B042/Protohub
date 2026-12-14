@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Crown, PauseCircle } from "lucide-react";
 import { Avatar, Panel, longDate, nf, pctText, shortDateTime } from "./WeeklyReportParts";
 import { salesScriptApi, type HeadOfSalesRepInfluence, type HeadOfSalesReview } from "../lib/api";
+import { useProblemPopup } from "../lib/problem-popup";
 
 /**
  * The Head of Sales bonus on the weekly report and the Owner's release of it
@@ -78,6 +79,7 @@ export function HeadOfSalesReviewPanel({ review, loading, error, isOwner, sym = 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  useProblemPopup(formError);
 
   useEffect(() => {
     setUpsellImprovement(Boolean(review?.qualitative?.upsellImprovement));

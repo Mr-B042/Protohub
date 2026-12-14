@@ -13,6 +13,7 @@ import { LogsModal } from "./AutomationsTab";
 import { SlaSection, LeadConversationSection, NotificationsSection, TemplatesSection, WorkingHoursSection, AccessSection, AdvancedSection } from "./SettingsSections";
 import type { Shared } from "./SocialLeadsPage";
 import DirectMetaPanel from "./DirectMetaPanel";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /** Settings: ten sections, each to Bright's design (12 Nov 2026). */
 
@@ -321,7 +322,7 @@ function IntegrationsSection({ ctx }: { ctx: Ctx }) {
       <DirectMetaPanel shared={shared} />
       <Box icon={InfinityIcon} title="ManyChat connection" sub={s.connected ? `Connected to ${s.pageName ?? "your Page"} · key ${s.keyHint}` : "Paste your ManyChat API key to send replies and read flows."} right={s.connected && <span className="flex gap-2">
         <button type="button" className={`${btn.ghost} !py-2`} onClick={async () => { try { const r = await socialLeadsApi.testConnection(); shared.onToast(`ManyChat answered: ${r.pageName}.`); } catch (e) { shared.onToast((e as Error).message); } }}>Test</button>
-        <button type="button" className={`${btn.ghost} !py-2 !text-rose-600`} onClick={async () => { if (!window.confirm("Disconnect ManyChat? Replies stop until you connect it again.")) return; ctx.replace(await socialLeadsApi.saveSettings({ disconnect: true })); data.reload(); }}>Disconnect</button>
+        <button type="button" className={`${btn.ghost} !py-2 !text-rose-600`} onClick={async () => { if (!await askConfirm("Disconnect ManyChat? Replies stop until you connect it again.")) return; ctx.replace(await socialLeadsApi.saveSettings({ disconnect: true })); data.reload(); }}>Disconnect</button>
       </span>}>
         {s.connectionError && <p className="m-0 mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">{s.connectionError}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -359,7 +360,7 @@ function IntegrationsSection({ ctx }: { ctx: Ctx }) {
             <div className="mt-1 flex items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg border border-gray-200 px-2 py-2 text-[12px] dark:border-slate-700">{s.webhookUrl}</code><button type="button" aria-label="Copy" onClick={() => copyText(shared, s.webhookUrl)} className={`${btn.icon} !h-9 !w-9`}><Copy className="h-4 w-4" /></button></div>
             <span className="mt-3 block text-[12.5px] font-semibold">ManyChat API Key</span>
             <div className="mt-1 flex items-center gap-2"><code className="min-w-0 flex-1 truncate rounded-lg border border-gray-200 px-2 py-2 text-[12px] dark:border-slate-700">{i?.keyHint ?? "Not added"}</code><button type="button" disabled className={`${btn.icon} !h-9 !w-9`} title="The key is never shown again after saving"><Copy className="h-4 w-4" /></button></div>
-            <div className="mt-3 flex gap-2"><button type="button" onClick={() => setModal("docs")} className={`${btn.ghost} flex-1 !py-2 !text-[13px]`}><FileText className="h-4 w-4" />API Docs</button><button type="button" onClick={async () => { if (!window.confirm("Make a new address? The old one stops working, so update it in every ManyChat flow.")) return; ctx.replace(await socialLeadsApi.newAddress()); data.reload(); shared.onToast("New address made. Paste it into ManyChat."); }} className={`${btn.primary} flex-1 !py-2 !text-[13px]`}><RotateCcw className="h-4 w-4" />Regenerate</button></div>
+            <div className="mt-3 flex gap-2"><button type="button" onClick={() => setModal("docs")} className={`${btn.ghost} flex-1 !py-2 !text-[13px]`}><FileText className="h-4 w-4" />API Docs</button><button type="button" onClick={async () => { if (!await askConfirm("Make a new address? The old one stops working, so update it in every ManyChat flow.")) return; ctx.replace(await socialLeadsApi.newAddress()); data.reload(); shared.onToast("New address made. Paste it into ManyChat."); }} className={`${btn.primary} flex-1 !py-2 !text-[13px]`}><RotateCcw className="h-4 w-4" />Regenerate</button></div>
           </Box>
           <Box icon={RefreshCw} title="Sync & Automation" sub="Control how data syncs across your tools.">
             <ToggleRow label="Auto-sync new leads" on={d.prefs.autoCreate} onChange={(v) => setPrefs({ autoCreate: v })} />

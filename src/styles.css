@@ -10766,3 +10766,21 @@ body:has(.waybill-create-modal) .waybill-modal-subtitle {
 @media (prefers-reduced-motion: reduce) {
   .error-popup, .error-popup.error-popup-shake, .error-popup-wrap, .error-popup-list li, .error-popup-fix, .error-field-flash { animation: none !important; }
 }
+
+/* "Are you sure?" popup - components/ConfirmPopup.tsx. Shares the error popup's card and motion. */
+.confirm-popup::before { background: linear-gradient(180deg, rgba(14, 165, 233, 0.12), transparent); }
+.confirm-popup-danger::before { background: linear-gradient(180deg, rgba(244, 63, 94, 0.12), transparent); }
+.confirm-popup-icon { background: #0ea5e9; box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.16); }
+.confirm-popup-danger .confirm-popup-icon { background: #f43f5e; box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.16); }
+.confirm-popup-title { font-size: 16px; line-height: 1.35; padding-top: 1px; }
+.confirm-popup .error-popup-head { align-items: flex-start; }
+.confirm-popup-detail { font-weight: 500; color: #475569; }
+.confirm-popup-cancel { border: 1px solid #e2e8f0; background: #fff; color: #334155; }
+.confirm-popup-cancel:hover { background: #f8fafc; }
+.confirm-popup-ok { border: 0; background: #1F8FE0; color: #fff; min-width: 96px; }
+.confirm-popup-ok:hover { background: #1877c2; }
+.confirm-popup-ok-danger { border: 0; background: #e11d48; color: #fff; min-width: 96px; }
+.confirm-popup-ok-danger:hover { background: #be123c; }
+.dark .confirm-popup-detail { color: #94a3b8; }
+.dark .confirm-popup-cancel { background: transparent; border-color: rgba(148, 163, 184, 0.3); color: #e2e8f0; }
+.dark .confirm-popup-cancel:hover { background: rgba(148, 163, 184, 0.12); }

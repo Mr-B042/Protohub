@@ -8,6 +8,7 @@ import type { WeeklyRepReport, WeeklyReportCorrection } from "../lib/api";
 import type { LateSendWeek } from "./WeeklyReportParts";
 import type { SnapshotDifference, WeeklyReportSnapshot } from "../pages/weekly-report-model";
 import { CORRECTION_SECTION_LABEL } from "../pages/weekly-report-model";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Rep weekly report review window, built to Bright's image (8 Oct 2026):
 // header with the 3-step approval, five match cards, Verification Check,
@@ -54,6 +55,7 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
   const { repName, report, frozen, live, differences, editedAfterSubmit, weekStart, weekEnd, sym, canAct, canFlag, corrections, onClose, onApprove, onReturn, onFlag, ownerView, lateSend, onOpenDecisions, escapePaused } = props;
   const [approving, setApproving] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [openCheck, setOpenCheck] = useState<Set<CheckKey>>(new Set());
   const [tile, setTile] = useState<"paid" | "base" | "upsell" | "cross" | "zero">("paid");
   const [search, setSearch] = useState("");

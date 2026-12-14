@@ -2,6 +2,8 @@ import { useState } from "react";
 import { KeyRound, Plus, RefreshCw } from "lucide-react";
 import { trackingHubApi, type HubTikTokConnection } from "../../lib/api";
 import { ActionMenu, Card, CopyButton, Modal, PlatformIcon, StatusPill, Toggle, ago, input, labelCls, outlineButton, primaryButton, smallButton, useLoad, type Toast } from "./HubParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // TikTok Ads Manager (Bright, 8 Oct 2026): a Marketing API token plus the
 // advertiser accounts it was authorised to, so Ad Spend reads TikTok's spend
@@ -13,6 +15,7 @@ function ConnectTikTok({ connection, onClose, onSaved }: { connection: HubTikTok
   const [ids, setIds] = useState(connection ? connection.advertisers.map((row) => row.id).join(", ") : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const save = async () => {
     setBusy(true); setError("");
     try {
@@ -83,7 +86,7 @@ export default function TikTokConnections({ onToast }: { onToast: Toast }) {
               <ActionMenu items={[
                 { label: "Edit token / advertisers", onClick: () => setEditing(connection) },
                 { label: "Remove", danger: true, onClick: async () => {
-                  if (!window.confirm(`Remove ${connection.name}? Its TikTok spend stops coming in.`)) return;
+                  if (!await askConfirm(`Remove ${connection.name}? Its TikTok spend stops coming in.`)) return;
                   try { await trackingHubApi.removeTikTok(connection.id); onToast("TikTok connection removed."); reload(); } catch (err: any) { onToast(`Couldn't remove: ${err?.message ?? "try again."}`); }
                 } }
               ]} />

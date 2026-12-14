@@ -2,6 +2,8 @@ import { useState } from "react";
 import { CheckCircle2, KeyRound, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { trackingHubApi, type HubConnection } from "../../lib/api";
 import { ActionMenu, Card, Modal, PlatformIcon, StatusPill, ago, darkButton, input, labelCls, primaryButton, smallButton, type Toast } from "./HubParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Meta Business connections (Bright, 2 Oct 2026): connect the business once
 // with a System User token; Sync Assets finds its Pixels and ad accounts and
@@ -75,8 +77,8 @@ function ConnectionCard({ connection, onToast, onChanged, onAddManually, onOpenP
           <button type="button" className={smallButton} disabled={Boolean(busy) || !connection.hasToken} onClick={() => void test()}>{busy === "test" ? "Testing…" : "Test"}</button>
           <ActionMenu items={[
             { label: "Replace token / settings", onClick: () => setEditing(true) },
-            { label: "Remove connection", danger: true, onClick: () => { if (!window.confirm(`Remove ${connection.name}? Its Pixels stay listed but lose this token, so they stop sending server events until they get a token again.`)) return; void run("remove", async () => { await trackingHubApi.removeConnection(connection.id); onToast("Connection removed."); onChanged(); }); } },
-            { label: "Disconnect", danger: true, onClick: () => { if (!window.confirm(`Disconnect ${connection.name}? The token is removed: its Pixels stop sending server events and Meta's numbers cannot be read until you paste a token again.`)) return; void run("disconnect", async () => { await trackingHubApi.disconnectConnection(connection.id); onToast("Disconnected."); onChanged(); }); } }
+            { label: "Remove connection", danger: true, onClick: async () => { if (!await askConfirm(`Remove ${connection.name}? Its Pixels stay listed but lose this token, so they stop sending server events until they get a token again.`)) return; void run("remove", async () => { await trackingHubApi.removeConnection(connection.id); onToast("Connection removed."); onChanged(); }); } },
+            { label: "Disconnect", danger: true, onClick: async () => { if (!await askConfirm(`Disconnect ${connection.name}? The token is removed: its Pixels stop sending server events and Meta's numbers cannot be read until you paste a token again.`)) return; void run("disconnect", async () => { await trackingHubApi.disconnectConnection(connection.id); onToast("Disconnected."); onChanged(); }); } }
           ]} />
         </div>
       </div>
@@ -144,6 +146,7 @@ export function ConnectModal({ onClose, onDone, onToast }: { onClose: () => void
   const [timezone, setTimezone] = useState("Africa/Lagos");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [note, setNote] = useState("");
   const connect = async () => {
     setError("");
@@ -205,6 +208,7 @@ function EditConnection({ connection, onClose, onSaved }: { connection: HubConne
   const [timezone, setTimezone] = useState(connection.timezone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   return (
     <Modal title={`Edit ${connection.name}`} subtitle={`Business ${connection.businessId}`} onClose={onClose}>
       <div className="space-y-3">

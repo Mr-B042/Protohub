@@ -13,6 +13,8 @@ import { TestFlowModal } from "./NodeEditor";
 import { TEMPLATE_ICON } from "./AutomationSteps";
 import { TEMPLATES, USE_CASES, draftFromAutomation, draftFromTemplate, durationText, goalText, toAutomationInput, triggerText } from "./automation-model";
 import { autopilotPlan, type PlanItem } from "./autopilot";
+import { askConfirm } from "../../lib/ask-confirm";
+import { popProblem } from "../../lib/problem-popup";
 
 /** Automations, built to Bright's design 50 (8 Nov 2026). */
 
@@ -64,7 +66,7 @@ export default function AutomationsPage({ onOpenWizard, onToast, refreshKey }: {
     try {
       if (action === "duplicate") { const { id } = await emailMarketingApi.duplicateAutomation(row.id); onToast(`Copied as a draft: "${row.name} (copy)".`); setSelected(id); }
       else if (action === "delete") {
-        if (!window.confirm(`Delete "${row.name}"? This can't be undone.`)) return;
+        if (!await askConfirm(`Delete "${row.name}"? This can't be undone.`)) return;
         await emailMarketingApi.deleteAutomation(row.id); onToast("Automation deleted.");
       } else {
         await emailMarketingApi.automationAction(row.id, action);
@@ -453,7 +455,7 @@ function AutopilotModal({ existing, onClose, onToast, onDone }: { existing: Arra
       onToast(`Autopilot set up: ${launched} running, ${made - launched} saved as drafts.`);
       await onDone();
     } catch (err) {
-      setError(`${(err as Error).message || "Something went wrong."} ${made} were set up before this; run Autopilot again to finish the rest.`);
+      setError(popProblem(`${(err as Error).message || "Something went wrong."} ${made} were set up before this; run Autopilot again to finish the rest.`));
       setBusy(false);
     }
   };

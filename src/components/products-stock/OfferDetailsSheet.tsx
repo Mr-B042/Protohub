@@ -7,6 +7,7 @@ import {
 import { productMediaApi, productsApi } from "../../lib/api";
 import { offerStockFrom } from "./EditOfferSheet";
 import { MenuItem, PopoverMenu, type CatalogProduct } from "./shared";
+import { askConfirm } from "../../lib/ask-confirm";
 
 // Offer Details (Bright's design, 17 Oct 2026). Read-only view of one offer
 // (= one product package). Availability breaks each state down to the agents
@@ -104,7 +105,7 @@ export function OfferDetailsSheet({ product, pkg, products, states, hubs, stockO
     finally { setBusy(""); }
   };
   const toggleActive = async () => {
-    if (!window.confirm(pkg.active ? "Hide this offer from the order form?" : "Show this offer on the order form?")) return;
+    if (!await askConfirm(pkg.active ? "Hide this offer from the order form?" : "Show this offer on the order form?")) return;
     setBusy("active");
     try { await productsApi.updatePackage(product.id, pkg.id, { active: !pkg.active }); onChanged({ active: !pkg.active }); onToast(pkg.active ? "Offer hidden from the order form." : "Offer now shows on the order form."); }
     catch (error: any) { onToast(error?.message ?? "Could not save."); }

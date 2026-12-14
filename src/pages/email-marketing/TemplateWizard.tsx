@@ -13,6 +13,8 @@ import StepDesign from "./StepDesign";
 import { ErrorNote, btn, input, select } from "./em-ui";
 
 import { fieldsFor, newDraft, type Draft } from "./wizard-model";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /**
  * Create Custom Template (Bright's design, 8 Nov 2026): details, layout,
@@ -52,6 +54,7 @@ export default function TemplateWizard({ start, designer, onClose, onDone, onToa
   const [saveAs, setSaveAs] = useState<"template" | "draft" | "campaign">("template");
   const [mobile, setMobile] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const label = "block text-[14px] font-bold text-gray-900 dark:text-slate-100";
@@ -60,12 +63,12 @@ export default function TemplateWizard({ start, designer, onClose, onDone, onToa
     setLayout(key);
     if (!start.id && !form.name) set({ templateType: typeOf(key) });
   };
-  const go = (next: number) => {
+  const go = async (next: number) => {
     setError("");
     if (next > 1 && (!form.name.trim() || !form.category)) { setError("Give the template a name and a category."); setStep(1); return; }
     // A new layout replaces the design (after a warning if it was changed by hand).
     if (next === 3 && layout && layout !== designLayout) {
-      if (designLayout !== null && draft.design.touched && step === 2 && !window.confirm("Switch layout? Changes made in Design Content will be replaced.")) { setLayout(designLayout); }
+      if (designLayout !== null && draft.design.touched && step === 2 && !await askConfirm("Switch layout? Changes made in Design Content will be replaced.")) { setLayout(designLayout); }
       else { setDraft((current) => ({ ...current, design: buildStarterDesign(layout, fields) })); setDesignLayout(layout); }
     }
     setStep(next);

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Gauge, Loader2, Lock, RotateCcw, Target, Truck, Unlock, X } from "lucide-react";
 import { logisticsBonusApi, type LbReviewPage, type LbWaybillCheck } from "../lib/api";
 import { dayLabel, naira } from "../pages/stock-check/dash-ui";
+import { popProblem, useProblemPopup } from "../lib/problem-popup";
 
 /**
  * Inventory Manager weekly review (Bright, 11 Dec 2026). Her weekly bonus
@@ -47,6 +48,7 @@ export default function InventoryWeeklyReviewCard({ weekStart, onToast }: { week
   const [returning, setReturning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  useProblemPopup(actionError);
   const [showFlags, setShowFlags] = useState(false);
 
   const load = useCallback(async () => {
@@ -277,12 +279,12 @@ function ScoreModal({ data, onClose, onSaved }: { data: LbReviewPage; onClose: (
   const off = (Number.isFinite(acc) && acc < 100 ? per : 0) + (Number.isFinite(spd) && spd < 100 ? per : 0);
   const save = async () => {
     for (const [label, v, note] of [["Accuracy", acc, form.accuracyNote], ["Speed", spd, form.speedNote]] as const) {
-      if (!Number.isInteger(v) || v < 0 || v > 100) { setError(`Give ${label} a whole number from 0 to 100.`); return; }
-      if (v < 100 && note.trim().length < 5) { setError(`${label} is below 100: write what went wrong, so she knows why.`); return; }
+      if (!Number.isInteger(v) || v < 0 || v > 100) { setError(popProblem(`Give ${label} a whole number from 0 to 100.`)); return; }
+      if (v < 100 && note.trim().length < 5) { setError(popProblem(`${label} is below 100: write what went wrong, so she knows why.`)); return; }
     }
     setSaving(true); setError("");
     try { await logisticsBonusApi.saveReview({ week: data.weekStart, accuracy: acc, accuracyNote: form.accuracyNote.trim() || null, speed: spd, speedNote: form.speedNote.trim() || null }); onSaved(); }
-    catch (saveError: any) { setError(String(saveError?.message ?? "The scores did not save. Check your connection and try again.")); }
+    catch (saveError: any) { setError(popProblem(String(saveError?.message ?? "The scores did not save. Check your connection and try again."))); }
     finally { setSaving(false); }
   };
   return (
@@ -345,7 +347,7 @@ function ReturnModal({ week, onClose, onDone }: { week: string; onClose: () => v
   const submit = async () => {
     setSaving(true); setError("");
     try { await logisticsBonusApi.decideReview({ week, action: "return", note: note.trim() }); onDone(); }
-    catch (saveError: any) { setError(String(saveError?.message ?? "It did not save. Try again.")); }
+    catch (saveError: any) { setError(popProblem(String(saveError?.message ?? "It did not save. Try again."))); }
     finally { setSaving(false); }
   };
   return (

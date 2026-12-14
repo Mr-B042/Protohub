@@ -7,6 +7,7 @@ import {
 import { WhatsAppIcon } from "../WhatsAppIcon";
 import { customerReviewsApi, productMediaApi, type ReviewAmounts, type ReviewChannel, type ReviewMediaShows, type ReviewOrderChoice, type ReviewType } from "../../lib/api";
 import { PHOTO_MAX_BYTES, fileProblem, kindOfFile, mimeOf, shrinkPhoto, uploadWithProgress, videoCover } from "../../lib/media-upload";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 /**
  * Submit Customer Review, built to Bright's three designs (7 Nov 2026):
@@ -231,6 +232,7 @@ export function SubmitReviewWizard({ limits, imageOf, initialFiles = [], onClose
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const [viewing, setViewing] = useState<Array<{ url: string; kind: "image" | "video" }> | null>(null);
   // The review is only started on Submit; a retry after a failed send reuses it if nothing changed.
   const draft = useRef<{ id: string; productId: string; signature: string; sent: Set<string> } | null>(null);

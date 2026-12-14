@@ -14,6 +14,7 @@ import { AccountMark } from "./BankAccountsTab";
 // ignores the topbar "hide money" toggle - which is exactly how these
 // pages kept showing real figures with privacy mode on.
 import { money, signedMoney, currencySymbol } from "../lib/money-privacy";
+import { useProblemPopup } from "../lib/problem-popup";
 
 // Weekly Reconciliation: does the cash we think we have actually exist?
 //
@@ -606,6 +607,7 @@ function VerifyClosingCashModal({ view, saving, onClose, onSave, onInvestigate }
   });
   const [notes, setNotes] = useState(view.verification?.notes ?? "");
   const [error, setError] = useState("");
+  useProblemPopup(error);
 
   const parsed = rows.map((row) => {
     const actual = Number(String(row.actual).replace(/,/g, ""));
@@ -855,6 +857,7 @@ function VarianceInvestigationModal({ view, variance, saving, onClose, onSave }:
   const [category, setCategory] = useState(existing?.category ?? "");
   const [evidenceName, setEvidenceName] = useState(existing?.evidenceName ?? "");
   const [error, setError] = useState("");
+  useProblemPopup(error);
 
   const total = Math.abs(variance);
   const explainedRaw = Number(String(amountExplained).replace(/,/g, ""));

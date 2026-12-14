@@ -10,6 +10,8 @@ import {
   SearchBox, SetupGuide, SplitLayout, StatusPill, UnderlineTabs, ago, darkButton, input, labelCls, nf, outlineButton, primaryButton, rowCls, smallButton,
   sourceTone, listTableCls, tableCls, useLoad, type Toast
 } from "./HubParts";
+import { askConfirm } from "../../lib/ask-confirm";
+import { useProblemPopup } from "../../lib/problem-popup";
 
 // Data Sources tab - built to Bright's image (2 Oct 2026).
 
@@ -134,7 +136,7 @@ export default function DataSourcesTab({ tabBar, onToast }: { tabBar: ReactNode;
                         <td className="py-3 text-right"><ActionMenu items={[
                           { label: "Open", onClick: () => { setSelected(source.id); setClosed(false); } },
                           { label: "Edit", onClick: () => setEditing(source) },
-                          { label: "Delete", danger: true, onClick: async () => { if (!window.confirm(`Delete ${source.name}? Links using it stop sending server events.`)) return; await trackingHubApi.deleteDataSource(source.id); if (selected === source.id) setSelected(null); reload(); } }
+                          { label: "Delete", danger: true, onClick: async () => { if (!await askConfirm(`Delete ${source.name}? Links using it stop sending server events.`)) return; await trackingHubApi.deleteDataSource(source.id); if (selected === source.id) setSelected(null); reload(); } }
                         ]} /></td>
                       </tr>
                     );
@@ -226,7 +228,7 @@ function SourcePanel({ id, onClose, onToast, onChanged, onEdit }: { id: string; 
           <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
             <a href={data.eventsManagerUrl} target="_blank" rel="noreferrer" className="!min-h-0 inline-flex items-center justify-center gap-2 rounded-lg border border-blue-500 px-4 py-2.5 text-[13.5px] font-semibold text-blue-600 hover:bg-blue-50">Open in Meta Events Manager <ExternalLink className="h-4 w-4" /></a>
             <button type="button" disabled={!data.hasToken && data.status === "paused"} className="!min-h-0 inline-flex items-center justify-center gap-2 rounded-lg border border-rose-300 bg-rose-50/40 px-4 py-2.5 text-[13.5px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
-              onClick={() => { if (!window.confirm(`Disconnect ${data.name}? The token is removed: server events stop and Meta's numbers cannot be read until you paste a token again.`)) return; void run("disconnect", async () => { await trackingHubApi.disconnectDataSource(data.id); onToast("Disconnected."); reload(); onChanged(); }); }}><Trash2 className="h-4 w-4" /> Disconnect</button>
+              onClick={async () => { if (!await askConfirm(`Disconnect ${data.name}? The token is removed: server events stop and Meta's numbers cannot be read until you paste a token again.`)) return; void run("disconnect", async () => { await trackingHubApi.disconnectDataSource(data.id); onToast("Disconnected."); reload(); onChanged(); }); }}><Trash2 className="h-4 w-4" /> Disconnect</button>
           </div>
         </div>
       ) : null}
@@ -306,6 +308,7 @@ export function SourceForm({ source, onCancel, onSaved }: { source: HubDataSourc
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useProblemPopup(error);
   const save = async () => {
     setBusy(true);
     setError("");

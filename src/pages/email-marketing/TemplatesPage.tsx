@@ -13,6 +13,7 @@ import { Card, ErrorNote, Loading, btn, count, input, lagosDate, select } from "
 import { RowMenu } from "./loyalty-ui";
 import TemplateWizard, { type TemplateWizardStart } from "./TemplateWizard";
 import { fieldsFor, newDraft } from "./wizard-model";
+import { askConfirm } from "../../lib/ask-confirm";
 
 /**
  * Templates tab (Bright's design, 8 Nov 2026). Ready-made emails are built
@@ -92,7 +93,7 @@ export default function TemplatesPage({ onToast, refreshKey, onUseTemplate, onCr
     onUseTemplate({ key: card.key, name: card.saved ? card.name : "", design: card.design, subject: card.subject, preheader: card.preheader });
   };
   const remove = async (card: TCard) => {
-    if (!card.saved || !window.confirm(`Delete "${card.name}"? Campaigns already made from it keep their design.`)) return;
+    if (!card.saved || !await askConfirm(`Delete "${card.name}"? Campaigns already made from it keep their design.`)) return;
     try { await emailMarketingApi.deleteTemplate(card.saved.id); onToast("Template deleted."); await load(); }
     catch (err) { onToast((err as Error).message || "Could not delete the template."); }
   };
