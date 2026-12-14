@@ -29,7 +29,13 @@ export type CheckLog = {
   reached: boolean | null;
 };
 
-export type Flag = { level: "red" | "amber"; code: "slot_late" | "other_day" | "burst" | "same_words" | "no_recording" | "late_hour" | "pair"; text: string };
+/** A log shown under a flag (the burst / same-words evidence). */
+export type FlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string };
+export type Flag = { level: "red" | "amber"; code: "slot_late" | "other_day" | "burst" | "same_words" | "no_recording" | "late_hour" | "pair"; text: string; logs?: FlagLog[] };
+
+const asFlagLog = (l: CheckLog, self: boolean): FlagLog => ({ orderId: l.orderId, savedAt: l.savedAt, savedTime: lagosTime(l.savedAt), outcome: l.outcome, channels: l.channels, self });
+/** This log and the others, in save order. */
+const evidence = (log: CheckLog, others: CheckLog[]) => [asFlagLog(log, true), ...others.map((o) => asFlagLog(o, false))].sort((a, b) => a.savedAt.localeCompare(b.savedAt));
 
 const lagos = (iso: string) => new Date(Date.parse(iso) + LAGOS_OFFSET_MS);
 export const lagosDay = (iso: string) => lagos(iso).toISOString().slice(0, 10);
@@ -86,15 +92,17 @@ export function checkLogs(args: {
       const times = [log, ...burst].map((l) => l.savedAt).sort();
       flags.push({
         level: burst.length >= 4 ? "red" : "amber", code: "burst",
-        text: `${burst.length} other orders logged within 2 minutes (${lagosTime(times[0])}–${lagosTime(times[times.length - 1])}). Calling and messaging each customer takes longer than that.`
+        text: `${burst.length} other orders logged within 2 minutes (${lagosTime(times[0])}–${lagosTime(times[times.length - 1])}). Calling and messaging each customer takes longer than that.`,
+        logs: evidence(log, burst)
       });
     }
 
     // 3. The same words on many orders that day.
     const key = sameWordsKey(log.outcome);
     if (key.length >= 6) {
-      const same = new Set(sameDay.filter((o) => o.orderId !== log.orderId && sameWordsKey(o.outcome) === key).map((o) => o.orderId));
-      if (same.size >= 4) flags.push({ level: "amber", code: "same_words", text: `The same words were logged on ${same.size} other orders that day.` });
+      const sameLogs = sameDay.filter((o) => o.orderId !== log.orderId && sameWordsKey(o.outcome) === key);
+      const same = new Set(sameLogs.map((o) => o.orderId));
+      if (same.size >= 4) flags.push({ level: "amber", code: "same_words", text: `The same words were logged on ${same.size} other orders that day.`, logs: evidence(log, sameLogs) });
     }
 
     // 4. Says they talked on a call, recorder on, no recording with this customer that day.

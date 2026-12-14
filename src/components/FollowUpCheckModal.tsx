@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Info, Mic, MicOff, ShieldAlert, X } from "lucide-react";
-import { followUpKpiApi, type FollowUpCheck } from "../lib/api";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Info, Mic, MicOff, ShieldAlert, X } from "lucide-react";
+import { followUpKpiApi, type FollowUpCheck, type FollowUpCheckFlag } from "../lib/api";
 
 // Leaders' follow-up check (Bright, 15 Dec 2026): tap a log on the Daily Log
 // grid → everything this rep did on the order, the timings, and anything that
@@ -29,22 +29,62 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
   );
 }
 
-export function FollowUpCheckModal({ orderId, repId, focusAt, onClose, onOpenOrder }: {
+/** The logs behind a burst / same-words flag: time, gap to the one before, customer, words. */
+function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (orderId: string, savedAt: string) => void }) {
+  const logs = flag.logs ?? [];
+  const burst = flag.code === "burst";
+  return (
+    <ol className="fu-check-in m-0 mt-1.5 list-none overflow-hidden rounded-lg border border-black/5 bg-white p-0 dark:border-white/10 dark:bg-slate-900">
+      {logs.map((l, i) => {
+        const gap = i > 0 ? Math.round((Date.parse(l.savedAt) - Date.parse(logs[i - 1].savedAt)) / 1000) : null;
+        const row = (
+          <>
+            <span className="w-12 shrink-0 font-mono text-[12px] font-black text-gray-900 dark:text-slate-50">{l.savedTime}</span>
+            {burst && <span className={`w-14 shrink-0 text-right text-[11px] font-bold ${gap !== null && gap <= 30 ? "text-rose-600" : "text-gray-400"}`}>{gap === null ? "" : gap < 60 ? `+${gap}s` : `+${Math.floor(gap / 60)}m ${gap % 60}s`}</span>}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{l.customer || "Customer"} <span className="font-semibold text-gray-400">#{l.orderId}</span></span>
+              <span className="block truncate text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{l.outcome || "No words"} · {l.channels.map((c) => CHANNEL[c] ?? c).join(", ") || "no channel"}</span>
+            </span>
+            {l.self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This order</span> : <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" />}
+          </>
+        );
+        const cls = `flex w-full items-center gap-2 border-t border-gray-100 px-2.5 py-2 text-left first:border-t-0 dark:border-slate-800 ${l.self ? "bg-violet-50/70 dark:bg-violet-500/10" : ""}`;
+        return (
+          <li key={`${l.orderId}-${l.savedAt}`}>
+            {l.self
+              ? <div className={cls}>{row}</div>
+              : <button type="button" className={`!min-h-0 ${cls} hover:bg-gray-50 dark:hover:bg-slate-800`} title={`Check ${l.customer || "this order"}'s follow-up`} onClick={() => onCheck(l.orderId, l.savedAt)}>{row}</button>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propFocusAt, onClose, onOpenOrder }: {
   orderId: string; repId: string | null; focusAt: string | null; onClose: () => void; onOpenOrder?: (orderId: string) => void;
 }) {
+  // Orders opened from a flag's list stack up; Back returns to the one before.
+  const [stack, setStack] = useState<Array<{ orderId: string; focusAt: string | null }>>([{ orderId: propOrderId, focusAt: propFocusAt }]);
+  const { orderId, focusAt } = stack[stack.length - 1];
   const [data, setData] = useState<FollowUpCheck | null>(null);
   const [error, setError] = useState("");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [openFlag, setOpenFlag] = useState<string | null>(null);
   const focusRef = useRef<HTMLLIElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
-    setData(null); setError("");
+    setData(null); setError(""); setOpenFlag(null);
+    bodyRef.current?.scrollTo({ top: 0 });
     followUpKpiApi.check(orderId, repId)
       .then((d) => { if (live) setData(d); })
       .catch((e: any) => { if (live) setError(e?.message || "Could not load the follow-up check."); });
     return () => { live = false; };
   }, [orderId, repId]);
+  const checkOrder = (id: string, savedAt: string) => setStack((s) => [...s, { orderId: id, focusAt: savedAt }]);
+  const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); onClose(); } };
@@ -57,7 +97,7 @@ export function FollowUpCheckModal({ orderId, repId, focusAt, onClose, onOpenOrd
     if (!data || !focusAt) return null;
     const t = Date.parse(focusAt);
     return data.timeline.reduce<{ id: string; d: number } | null>((best, l) => {
-      const d = Math.abs(Date.parse(l.at) - t);
+      const d = Math.min(Math.abs(Date.parse(l.at) - t), Math.abs(Date.parse(l.savedAt) - t));
       return !best || d < best.d ? { id: l.id, d } : best;
     }, null)?.id ?? null;
   }, [data, focusAt]);
@@ -80,7 +120,9 @@ export function FollowUpCheckModal({ orderId, repId, focusAt, onClose, onOpenOrd
       <div className="fu-check-sheet flex max-h-[92vh] w-full max-w-[720px] flex-col overflow-hidden rounded-t-3xl bg-gray-50 shadow-2xl dark:bg-slate-950 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         {/* Head */}
         <div className="flex items-start gap-3 border-b border-gray-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-violet-600 text-white shadow-lg shadow-violet-600/25"><Clock className="h-5 w-5" /></div>
+          {stack.length > 1
+            ? <button type="button" onClick={back} aria-label="Back to the order before" className="!min-h-0 grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-200"><ArrowLeft className="h-5 w-5" /></button>
+            : <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-violet-600 text-white shadow-lg shadow-violet-600/25"><Clock className="h-5 w-5" /></div>}
           <div className="min-w-0 flex-1">
             <h3 id="fu-check-title" className="m-0 truncate text-[17px] font-black text-gray-900 dark:text-slate-50">Follow-up check{data ? ` · ${data.rep.name}` : ""}</h3>
             <p className="m-0 mt-0.5 truncate text-[12.5px] font-semibold text-gray-500 dark:text-slate-400">
@@ -91,7 +133,7 @@ export function FollowUpCheckModal({ orderId, repId, focusAt, onClose, onOpenOrd
           <button type="button" onClick={onClose} aria-label="Close" className="!min-h-0 grid h-9 w-9 place-items-center rounded-xl text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-800"><X className="h-5 w-5" /></button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div ref={bodyRef} className="flex-1 overflow-y-auto px-5 py-4">
           {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[13px] font-semibold text-rose-800 dark:border-rose-400/30 dark:bg-rose-500/10 dark:text-rose-100">{error}</div>}
           {!data && !error && (
             <div className="space-y-3" aria-busy="true">
@@ -166,11 +208,24 @@ export function FollowUpCheckModal({ orderId, repId, focusAt, onClose, onOpenOrd
                             <p className="m-0 mt-1.5 whitespace-pre-wrap break-words text-[13.5px] font-semibold text-gray-900 dark:text-slate-50">{l.outcome || "No words logged"}</p>
                             {l.flags.length > 0 && (
                               <ul className="m-0 mt-2 list-none space-y-1 p-0">
-                                {l.flags.map((x, i) => (
-                                  <li key={i} className={`flex items-start gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-semibold ${x.level === "red" ? "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200" : "bg-amber-50 text-amber-900 dark:bg-amber-400/10 dark:text-amber-100"}`}>
-                                    {x.level === "red" ? <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />}{x.text}
-                                  </li>
-                                ))}
+                                {l.flags.map((x, i) => {
+                                  const key = `${l.id}-${i}`;
+                                  const has = (x.logs?.length ?? 0) > 0;
+                                  const open = openFlag === key;
+                                  const tone = x.level === "red" ? "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200" : "bg-amber-50 text-amber-900 dark:bg-amber-400/10 dark:text-amber-100";
+                                  const body = <>{x.level === "red" ? <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />}<span className="flex-1">{x.text}</span></>;
+                                  return (
+                                    <li key={i} className={`rounded-lg px-2 py-1.5 text-[12px] font-semibold ${tone}`}>
+                                      {has ? (
+                                        <button type="button" aria-expanded={open} onClick={() => setOpenFlag(open ? null : key)} className="!min-h-0 flex w-full items-start gap-1.5 text-left">
+                                          {body}
+                                          <span className="ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-md bg-white/70 px-1.5 py-0.5 text-[10.5px] font-black dark:bg-white/10">{open ? "Hide" : `See all ${x.logs!.length}`}<ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} /></span>
+                                        </button>
+                                      ) : <div className="flex items-start gap-1.5">{body}</div>}
+                                      {open && <FlagEvidence flag={x} onCheck={checkOrder} />}
+                                    </li>
+                                  );
+                                })}
                               </ul>
                             )}
                           </li>

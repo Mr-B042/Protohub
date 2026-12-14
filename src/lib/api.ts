@@ -2154,7 +2154,8 @@ export const salesExpansionApi = {
 };
 
 // ── Follow-up KPI: daily logging scoreboard + miss review ────
-export type FollowUpCheckFlag = { level: "red" | "amber"; code: string; text: string };
+export type FollowUpCheckFlagLog = { orderId: string; savedAt: string; savedTime: string; outcome: string; channels: string[]; self: boolean; customer?: string };
+export type FollowUpCheckFlag = { level: "red" | "amber"; code: string; text: string; logs?: FollowUpCheckFlagLog[] };
 export type FollowUpCheck = {
   order: { id: string; customer: string; phone: string; product: string; status: string; buyerHealth: string | null; nextFollowUpAt: string | null };
   rep: { id: string; name: string };
