@@ -293,3 +293,42 @@ test("a free gift from loan stock earns none of the order's money; the main prod
   assert.equal(gift.sold, 4);
   assert.equal(gift.costOfSold, 1000);
 });
+
+test("pieces count the main product only; add-ons still count in money (Bright, 15 Dec 2026)", () => {
+  // Round 1: 30 racks (main) + 300 hooks + 30 glue riding along.
+  const lots = [
+    lot({ waybillId: "WB-R", productId: "P", productName: "5-in-1 Corner Racks", pieces: 30, unitCost: 10_000 }),
+    lot({ waybillId: "WB-R", productId: "H", productName: "Adhesive Hook", pieces: 300, unitCost: 100, main: false }),
+    lot({ waybillId: "WB-R", productId: "G", productName: "Oily Glue", pieces: 30, unitCost: 250, main: false })
+  ];
+  // One order: 1 rack with its 10 hooks and 1 glue.
+  const sale = order({ lines: [{ productId: "P", pieces: 1 }, { productId: "H", pieces: 10, gift: true }, { productId: "G", pieces: 1, gift: true }], net: 20_000, remitted: 20_000 });
+  const { lots: out, takes } = matchLots(lots, [sale], cost);
+  const s = summarizeLoan({ terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" });
+  const r1 = s.rounds[0];
+  assert.equal(r1.pieces, 30);
+  assert.equal(r1.sold, 1);
+  assert.equal(r1.left, 29);
+  assert.equal(s.pieces, 30);
+  assert.equal(s.sold, 1);
+  // Money still counts every product: 30×10,000 + 300×100 + 30×250
+  assert.equal(r1.stockCost, 337_500);
+  assert.equal(s.costOfSold, 10_000 + 1_000 + 250);
+  assert.equal(s.earned, 20_000);
+  // Hub total = main pieces; the add-ons keep their own line, marked.
+  const hub = hubRows(out)[0];
+  assert.equal(hub.pieces, 30);
+  assert.equal(hub.sold, 1);
+  assert.deepEqual(hub.products.map((p) => [p.productName, p.pieces, p.main]), [["5-in-1 Corner Racks", 30, true], ["Adhesive Hook", 300, false], ["Oily Glue", 30, false]]);
+  // Landed cost per rack carries the hooks and glue: 337,500 / 30
+  assert.equal(hub.landedPerPiece, 11_250);
+  assert.equal(hub.profit, 20_000 - 11_250);
+});
+
+test("a hub that only got add-ons still works out its profit from every piece", () => {
+  const out = matchLots([lot({ productId: "H", pieces: 10, unitCost: 100, main: false })], [order({ lines: [{ productId: "H", pieces: 2 }], net: 600 })], cost).lots;
+  const hub = hubRows(out)[0];
+  assert.equal(hub.pieces, 0);
+  assert.equal(hub.landedPerPiece, 100);
+  assert.equal(hub.profit, 600 - 200);
+});

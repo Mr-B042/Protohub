@@ -118,11 +118,16 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
         productId: item.productId, productName: item.productName, pieces: item.quantity,
         unitCost: num(snap[item.productId]), fee: shares.get(item.productId) ?? 0,
         dispatchedOn: w.dispatched_date ? String(w.dispatched_date) : null,
-        receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)) : null
+        receivedOn: w.status === "Received" ? String(w.received_date ?? w.dispatched_date ?? String(w.created_at).slice(0, 10)) : null,
+        main: mainIds.has(item.productId)
       });
       tickedCost.set(lots[lots.length - 1], num(snap[item.productId]));
     }
   }
+  // Loan pieces = main products only (hooks and glue riding with a rack are not
+  // extra pieces). A round with no main product at all counts every piece.
+  const roundsWithMain = new Set(lots.filter((l) => l.main).map((l) => `${l.loanId}|${l.round}`));
+  for (const lot of lots) if (!roundsWithMain.has(`${lot.loanId}|${lot.round}`)) lot.main = true;
 
   // Loan stock follows hub-to-hub waybills (Bright, 13 Dec 2026: Abuja sends most
   // stock on to the northern states). Read every waybill out of an agent hub

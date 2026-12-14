@@ -38,7 +38,16 @@ export type LoanLot = {
   via?: string[];
   /** Day the loan stock first left your store (for days-to-sell). */
   firstSentOn?: string | null;
+  /**
+   * false = an add-on or free gift riding with the main product (hooks, glue).
+   * Its cost and money still count; it is NOT counted as loan pieces (Bright,
+   * 15 Dec 2026: "360 pcs is wrong, it's supposed to be 30, the main product").
+   */
+  main?: boolean;
 };
+
+/** Counted as loan pieces: main products (anything not marked otherwise). */
+export const countsAsPiece = (lot: Pick<LoanLot, "main">) => lot.main !== false;
 
 /** A waybill out of an agent hub: loan stock there moves with it (Bright, 13 Dec 2026). */
 export type LoanTransfer = {
@@ -153,7 +162,7 @@ export function planProblem(args: { amount: number; receivedOn: string; interest
 const sameHub = (lot: LoanLot, agentId: string, locationId: string | null) =>
   lot.agentId === agentId && (!lot.locationId || !locationId || lot.locationId === locationId);
 
-export type LotTake = { loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number; cost: number };
+export type LotTake = { loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number; cost: number; main: boolean };
 
 /**
  * Follow loan stock from the ticked waybills to where it sells. In date order:
@@ -212,7 +221,7 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
             hubLabel: t.toLabel, state: t.toState, productId: lot.productId, productName: lot.productName, pieces: take,
             unitCost: lot.unitCost, fee: carried + lineFeeEach * take, dispatchedOn: t.dispatchedOn, receivedOn: t.receivedOn,
             forwardedFrom: { waybillId: lot.waybillId, agentId: lot.agentId, locationId: lot.locationId, hubLabel: lot.hubLabel, state: lot.state },
-            via: [...(lot.via ?? []), lot.hubLabel], firstSentOn: lot.firstSentOn
+            via: [...(lot.via ?? []), lot.hubLabel], firstSentOn: lot.firstSentOn, main: lot.main
           });
           child.ownFee = lineFeeEach * take;
           results.push(child);
@@ -244,7 +253,7 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
         lot.costOfSold += lot.unitCost * take;
         if (lot.firstSentOn) lot.sellDaysSum += Math.max(0, daysBetween(lot.firstSentOn, d.deliveredOn)) * take;
         if (!lot.lastSale || d.deliveredOn > lot.lastSale) lot.lastSale = d.deliveredOn;
-        takes.push({ loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share, cost: lot.unitCost * take });
+        takes.push({ loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share, cost: lot.unitCost * take, main: countsAsPiece(lot) });
       }
     }
   }
@@ -252,13 +261,13 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
   return { lots: results, takes };
 }
 
-/** Pieces and money per day for one loan, from the takes matchLots logged. */
+/** Pieces (main products only) and money (everything) per day for one loan, from the takes matchLots logged. */
 export function dailySales(takes: LotTake[], loanId: string) {
   const days = new Map<string, { pieces: number; earned: number; cost: number }>();
   for (const take of takes) {
     if (take.loanId !== loanId) continue;
     const day = days.get(take.day) ?? { pieces: 0, earned: 0, cost: 0 };
-    day.pieces += take.pieces;
+    if (take.main !== false) day.pieces += take.pieces;
     day.earned += take.earned;
     day.cost += take.cost;
     days.set(take.day, day);
@@ -298,19 +307,20 @@ export function summarizeLoan(args: {
   // Rounds = turnovers.
   // Ticked lots carry the stock; lots reached by a transfer (forwardedFrom) are the same
   // pieces further on, so they add sales and their own fee but never pieces or stock cost.
+  // Pieces count main products only (countsAsPiece); money counts everything.
   const roundMap = new Map<number, { round: number; pieces: number; arrived: number; sold: number; returned: number; stockCost: number; fees: number; tickedFees: number; earned: number; paidIn: number; withAgent: number; costOfSold: number; waybills: Set<string>; firstArrived: string | null; lastSale: string | null }>();
   for (const lot of lots) {
     const root = !lot.forwardedFrom;
     const r = roundMap.get(lot.round) ?? { round: lot.round, pieces: 0, arrived: 0, sold: 0, returned: 0, stockCost: 0, fees: 0, tickedFees: 0, earned: 0, paidIn: 0, withAgent: 0, costOfSold: 0, waybills: new Set<string>(), firstArrived: null, lastSale: null };
+    const counted = countsAsPiece(lot);
     if (root) {
-      r.pieces += lot.pieces;
-      if (lot.receivedOn) { r.arrived += lot.pieces; if (!r.firstArrived || lot.receivedOn < r.firstArrived) r.firstArrived = lot.receivedOn; }
+      if (counted) r.pieces += lot.pieces;
+      if (lot.receivedOn) { if (counted) r.arrived += lot.pieces; if (!r.firstArrived || lot.receivedOn < r.firstArrived) r.firstArrived = lot.receivedOn; }
       r.stockCost += lot.pieces * lot.unitCost;
       r.tickedFees += lot.ownFee;
       r.waybills.add(lot.waybillId);
     }
-    r.sold += lot.sold;
-    r.returned += lot.returned;
+    if (counted) { r.sold += lot.sold; r.returned += lot.returned; }
     r.fees += lot.ownFee;
     r.earned += lot.earned;
     r.paidIn += lot.paidIn;
@@ -330,12 +340,12 @@ export function summarizeLoan(args: {
 
   const sum = (pick: (l: LotResult) => number) => round2(lots.reduce((s, l) => s + pick(l), 0));
   const rootSum = (pick: (l: LotResult) => number) => round2(lots.filter((l) => !l.forwardedFrom).reduce((s, l) => s + pick(l), 0));
-  const pieces = rootSum((l) => l.pieces);
-  const sold = sum((l) => l.sold);
-  const piecesReturned = sum((l) => l.returned);
+  const pieces = rootSum((l) => (countsAsPiece(l) ? l.pieces : 0));
+  const sold = sum((l) => (countsAsPiece(l) ? l.sold : 0));
+  const piecesReturned = sum((l) => (countsAsPiece(l) ? l.returned : 0));
   const piecesLeft = pieces - sold - piecesReturned;
   // Not yet at a hub: ticked waybills still on the road, and loan stock on a transfer still on the road.
-  const piecesOnTheWay = sum((l) => (l.receivedOn ? 0 : l.pieces));
+  const piecesOnTheWay = sum((l) => (l.receivedOn || !countsAsPiece(l) ? 0 : l.pieces));
   const stockCost = rootSum((l) => l.pieces * l.unitCost);
   const fees = sum((l) => l.ownFee);
   const forwardFees = sum((l) => (l.forwardedFrom ? l.ownFee : 0));
@@ -454,7 +464,9 @@ export function hubRows(lots: LotResult[]) {
     earned: number; paidIn: number; withAgent: number; stockCost: number; keptCost: number; keptPieces: number;
     sellDaysSum: number; relayDaysSum: number; lastSale: string | null; waybills: Set<string>;
     routes: Map<string, number>; sentTo: Map<string, number>;
-    products: Map<string, { productId: string; productName: string; pieces: number; sold: number }>;
+    products: Map<string, { productId: string; productName: string; pieces: number; sold: number; main: boolean }>;
+    /** Pieces kept here of every product, for the landed cost when no main product came here. */
+    keptAll: number; soldAll: number;
   };
   const map = new Map<string, Row>();
   const keyOf = (agentId: string, locationId: string | null) => `${agentId}|${locationId ?? ""}`;
@@ -463,30 +475,36 @@ export function hubRows(lots: LotResult[]) {
     const row = map.get(key) ?? {
       key, agentId: lot.agentId, locationId: lot.locationId, hubLabel: lot.hubLabel, state: lot.state,
       pieces: 0, sold: 0, left: 0, onTheWay: 0, forwarded: 0, returned: 0, earned: 0, paidIn: 0, withAgent: 0, stockCost: 0,
-      keptCost: 0, keptPieces: 0, sellDaysSum: 0, relayDaysSum: 0, lastSale: null, waybills: new Set<string>(),
+      keptCost: 0, keptPieces: 0, keptAll: 0, soldAll: 0, sellDaysSum: 0, relayDaysSum: 0, lastSale: null, waybills: new Set<string>(),
       routes: new Map(), sentTo: new Map(), products: new Map()
     };
-    row.pieces += lot.pieces;
-    row.sold += lot.sold;
-    row.left += lot.left;
-    row.forwarded += lot.forwarded;
-    row.returned += lot.returned;
-    if (!lot.receivedOn) row.onTheWay += lot.pieces;
+    // Hub totals count main-product pieces; add-ons and gifts show on their own product line.
+    const counted = countsAsPiece(lot);
+    if (counted) {
+      row.pieces += lot.pieces;
+      row.sold += lot.sold;
+      row.left += lot.left;
+      row.forwarded += lot.forwarded;
+      row.returned += lot.returned;
+      if (!lot.receivedOn) row.onTheWay += lot.pieces;
+    }
     row.earned += lot.earned;
     row.paidIn += lot.paidIn;
     row.withAgent += lot.withAgent;
     row.stockCost += lot.pieces * lot.unitCost;
     // Pieces that stayed here (sold, left, returned) with the fees they carry.
+    // Landed cost per MAIN piece carries the add-ons' cost with it.
     const kept = lot.pieces - lot.forwarded;
-    row.keptPieces += kept;
+    if (counted) row.keptPieces += kept;
+    row.keptAll += kept;
+    row.soldAll += lot.sold;
     row.keptCost += kept * lot.unitCost + lot.fee;
-    row.sellDaysSum += lot.sellDaysSum;
-    row.relayDaysSum += lot.relayDaysSum;
+    if (counted) { row.sellDaysSum += lot.sellDaysSum; row.relayDaysSum += lot.relayDaysSum; }
     row.waybills.add(lot.waybillId);
     const route = lot.via && lot.via.length ? lot.via.join(" → ") : "";
-    if (route) row.routes.set(route, (row.routes.get(route) ?? 0) + lot.pieces);
+    if (route && counted) row.routes.set(route, (row.routes.get(route) ?? 0) + lot.pieces);
     if (lot.lastSale && (!row.lastSale || lot.lastSale > row.lastSale)) row.lastSale = lot.lastSale;
-    const p = row.products.get(lot.productId) ?? { productId: lot.productId, productName: lot.productName, pieces: 0, sold: 0 };
+    const p = row.products.get(lot.productId) ?? { productId: lot.productId, productName: lot.productName, pieces: 0, sold: 0, main: counted };
     p.pieces += lot.pieces;
     p.sold += lot.sold;
     row.products.set(lot.productId, p);
@@ -497,10 +515,14 @@ export function hubRows(lots: LotResult[]) {
     if (!lot.forwardedFrom) continue;
     const row = map.get(keyOf(lot.forwardedFrom.agentId, lot.forwardedFrom.locationId));
     const to = `${lot.hubLabel}${lot.state ? ` (${lot.state})` : ""}`;
-    if (row) row.sentTo.set(to, (row.sentTo.get(to) ?? 0) + lot.pieces);
+    if (row && countsAsPiece(lot)) row.sentTo.set(to, (row.sentTo.get(to) ?? 0) + lot.pieces);
   }
   return [...map.values()].map((r) => {
-    const landed = r.keptPieces > 0 ? r.keptCost / r.keptPieces : null;
+    // No main product here (only add-ons came): fall back to every piece.
+    const onlyAddOns = r.keptPieces === 0;
+    const landedPieces = onlyAddOns ? r.keptAll : r.keptPieces;
+    const landed = landedPieces > 0 ? r.keptCost / landedPieces : null;
+    const soldForProfit = onlyAddOns ? r.soldAll : r.sold;
     const avgSellDays = r.sold > 0 ? Math.round((r.sellDaysSum / r.sold) * 10) / 10 : null;
     const moved = r.forwarded + r.returned;
     return {
@@ -510,13 +532,13 @@ export function hubRows(lots: LotResult[]) {
       soldPct: r.pieces > 0 ? Math.round((r.sold / r.pieces) * 1000) / 10 : 0,
       landedPerPiece: landed === null ? null : round2(landed),
       netPerPiece: r.sold > 0 ? round2(r.earned / r.sold) : null,
-      profit: landed === null ? round2(r.earned) : round2(r.earned - landed * r.sold),
+      profit: landed === null ? round2(r.earned) : round2(r.earned - landed * soldForProfit),
       avgSellDays,
       relayDays: moved > 0 ? Math.round((r.relayDaysSum / moved) * 10) / 10 : null,
       relay: r.forwarded > 0,
       routes: [...r.routes.entries()].map(([via, pieces]) => ({ via, pieces })),
       sentTo: [...r.sentTo.entries()].map(([to, pieces]) => ({ to, pieces })).sort((x, y) => y.pieces - x.pieces),
-      lastSale: r.lastSale, waybills: r.waybills.size, products: [...r.products.values()].sort((a, b) => b.pieces - a.pieces)
+      lastSale: r.lastSale, waybills: r.waybills.size, products: [...r.products.values()].sort((a, b) => Number(b.main) - Number(a.main) || b.pieces - a.pieces)
     };
   }).sort((a, b) => Number(b.relay) - Number(a.relay) || b.pieces - a.pieces);
 }
