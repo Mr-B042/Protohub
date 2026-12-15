@@ -1,3 +1,4 @@
+import WinBackModal from "./components/WinBackModal";
 import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason } from "./components/FestiveSeason";
 import WaybillDetailsView from "./components/WaybillDetailsView";
 import { CallRecordingsList } from "./components/CallRecordingsList";
@@ -1471,6 +1472,12 @@ type TrackedOrder = {
   // The order is still "New" but not auto-assigned; Owner/Admin releases or rejects.
   reviewHold?: boolean;
   reviewReason?: string;
+  /** Failed/Cancelled sorted on Closed Orders (mig 393). */
+  winBack?: "can_win" | "cannot_win";
+  winBackReason?: string;
+  winBackNote?: string;
+  winBackByName?: string;
+  winBackAt?: string;
   // Product Launch (1 Nov 2026): the stage the order came in under. "silent"
   // orders are the Owner's alone; "silent" and "soft" are left out of the
   // weekly report's delivery rate. revealedAt = when its rep could first see it.
@@ -7503,6 +7510,11 @@ const normalizeTrackedOrder = (value: any): TrackedOrder => {
     sentOutStatus: value?.sentOutStatus ?? value?.sent_out_status ?? undefined,
     groupSentAt: value?.groupSentAt ?? value?.group_sent_at ?? undefined,
     reviewReason: value?.reviewReason ?? value?.review_reason ?? undefined,
+    winBack: (value?.winBack ?? value?.win_back) === "can_win" || (value?.winBack ?? value?.win_back) === "cannot_win" ? (value?.winBack ?? value?.win_back) : undefined,
+    winBackReason: value?.winBackReason ?? value?.win_back_reason ?? undefined,
+    winBackNote: value?.winBackNote ?? value?.win_back_note ?? undefined,
+    winBackByName: value?.winBackByName ?? value?.win_back_by_name ?? undefined,
+    winBackAt: value?.winBackAt ?? value?.win_back_at ?? undefined,
     outageRecovered: value?.outageRecovered ?? value?.outage_recovered ?? false,
     remittanceReason: value?.remittanceReason ?? value?.remittance_reason ?? undefined,
     remittanceVarianceStatus: value?.remittanceVarianceStatus ?? value?.remittance_variance_status ?? null,
@@ -20942,8 +20954,18 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const orderSearchPhoneKey = /^[\d\s+()-]+$/.test(orderSearch.trim())
     ? orderPhoneSearchKey(orderSearch).replace(/^(?:234|0)(?=\d{3})/, "")
     : "";
+  // Win back or not on Closed Orders (Bright, 15 Dec 2026).
+  const [winBackFilter, setWinBackFilter] = useState<"all" | "can" | "cannot" | "unsorted">("all");
+  const [winBackFor, setWinBackFor] = useState<TrackedOrder | null>(null);
   const filteredOrderRows = periodOrders.filter((order) => {
     const status = order.status ?? "New";
+    // Closed Orders: win back or not (15 Dec 2026).
+    if (orderWorkspacePage === "Closed Orders" && winBackFilter !== "all") {
+      if (status !== "Failed" && status !== "Cancelled") return false;
+      if (winBackFilter === "can" && order.winBack !== "can_win") return false;
+      if (winBackFilter === "cannot" && order.winBack !== "cannot_win") return false;
+      if (winBackFilter === "unsorted" && order.winBack) return false;
+    }
     const source = order.source ?? orderSourceFromUtm(order.utmSource);
     const location = order.location ?? orderLocationFromFields(order.city ?? "", order.state ?? "");
     const search = orderSearch.trim().toLowerCase();
@@ -21106,6 +21128,38 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     ? pfOrdersBase
     : pfOrdersBase.filter(o => matchesProductFilter(o.productId, o.productName, orderProductIds));
   const pfDelivered = pfOrders.filter(o => (o.status ?? "New") === "Delivered");
+  const winBackLost = pfOrders.filter((o) => { const st = o.status ?? "New"; return st === "Failed" || st === "Cancelled"; });
+  const winBackSum = (rows: TrackedOrder[]) => rows.reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
+  const winBackCanRows = winBackLost.filter((o) => o.winBack === "can_win");
+  const winBackCannotRows = winBackLost.filter((o) => o.winBack === "cannot_win");
+  const winBackUnsortedRows = winBackLost.filter((o) => !o.winBack);
+  const winBackTopReasons = (rows: TrackedOrder[]) => {
+    const m = new Map<string, number>();
+    for (const o of rows) if (o.winBackReason) m.set(o.winBackReason, (m.get(o.winBackReason) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  };
+  const canSortWinBack = (o: TrackedOrder) => {
+    if (!["Owner", "Admin", "Manager", "Sales Rep", "Recovery Rep", "Head of Sales"].includes(currentRole)) return false;
+    if (["Sales Rep", "Recovery Rep"].includes(currentRole) && viewerScopeRepId && o.assignedRepId !== viewerScopeRepId) return false;
+    return true;
+  };
+  const renderWinBackChip = (o: TrackedOrder, extra = "") => {
+    const st = o.status ?? "New";
+    if (orderWorkspacePage !== "Closed Orders" || (st !== "Failed" && st !== "Cancelled")) return null;
+    const tone = o.winBack === "can_win" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+      : o.winBack === "cannot_win" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+      : "border-dashed border-gray-300 bg-white text-gray-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400";
+    const label = o.winBack === "can_win" ? "♻ Can win back" : o.winBack === "cannot_win" ? "✕ Can't win back" : "＋ Win back?";
+    const title = o.winBack ? `${o.winBackReason ?? ""}${o.winBackNote ? ` - ${o.winBackNote}` : ""}${o.winBackByName ? ` (by ${o.winBackByName})` : ""}` : "Sort this order: can we win this customer back?";
+    const can = canSortWinBack(o);
+    return (
+      <button type="button" disabled={!can} data-why={can ? undefined : "Only a manager or the rep on this order can sort it."}
+        className={`!min-h-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${tone} ${can ? "hover:brightness-95" : "opacity-80"} ${extra}`}
+        title={title} onClick={(e) => { e.stopPropagation(); if (can) setWinBackFor(o); }}>
+        {label}
+      </button>
+    );
+  };
   const pfRevenue = pfDelivered.reduce((sum, o) => sum + o.amount, 0);
   const pfDeliveryRateExact = pfOrders.length === 0 ? 0 : (pfDelivered.length / pfOrders.length) * 100;
   const pfDeliveryRate = Math.round(pfDeliveryRateExact);
@@ -80825,6 +80879,48 @@ ${waybillLineItems(w).length > 1
                 ))}
               </section>
 
+              {orderWorkspacePage === "Closed Orders" && winBackLost.length > 0 && (
+                <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#0c1722] sm:p-5" aria-label="Win back or not">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="m-0 text-sm font-black text-gray-900 dark:text-slate-100">Failed and cancelled: can we win them back?</h2>
+                      <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">{winBackLost.length} order{winBackLost.length === 1 ? "" : "s"} worth {formatMoney(winBackSum(winBackLost))} in this period. Tap the tag on each order to sort it. "Can't win back" orders leave the Recovery queue.</p>
+                    </div>
+                    {winBackFilter !== "all" && <button type="button" className="!min-h-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-300" onClick={() => setWinBackFilter("all")}>Show all closed orders</button>}
+                  </div>
+                  <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800 flex">
+                    <div className="bg-emerald-500" style={{ width: `${(winBackCanRows.length / winBackLost.length) * 100}%` }} />
+                    <div className="bg-rose-500" style={{ width: `${(winBackCannotRows.length / winBackLost.length) * 100}%` }} />
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {([
+                      { key: "can", label: "Can win back", rows: winBackCanRows, dot: "bg-emerald-500", ring: "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10", sub: "Keep calling these customers" },
+                      { key: "cannot", label: "Can't win back", rows: winBackCannotRows, dot: "bg-rose-500", ring: "border-rose-500 bg-rose-50 dark:bg-rose-500/10", sub: "Settled. Out of Recovery" },
+                      { key: "unsorted", label: "Not sorted yet", rows: winBackUnsortedRows, dot: "bg-gray-300", ring: "border-gray-400 bg-gray-50 dark:bg-slate-800", sub: "Someone needs to look at these" }
+                    ] as const).map((t) => {
+                      const on = winBackFilter === t.key;
+                      const top = t.key === "unsorted" ? [] : winBackTopReasons(t.rows);
+                      return (
+                        <button key={t.key} type="button" onClick={() => setWinBackFilter(on ? "all" : t.key)}
+                          className={`!min-h-0 flex flex-col items-stretch justify-start rounded-xl border-2 p-3 text-left transition-all ${on ? t.ring : "border-gray-100 hover:border-gray-200 dark:border-slate-800 dark:hover:border-slate-700"}`}>
+                          <span className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-gray-500 dark:text-slate-400"><span className={`h-2 w-2 rounded-full ${t.dot}`} />{t.label}</span>
+                          <span className="mt-1 flex items-baseline gap-2">
+                            <span className="text-2xl font-black tabular-nums text-gray-900 dark:text-slate-100">{t.rows.length}</span>
+                            <span className="text-sm font-bold tabular-nums text-gray-600 dark:text-slate-300">{formatMoney(winBackSum(t.rows))}</span>
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-gray-400">{t.sub}</span>
+                          {top.length > 0 && (
+                            <span className="mt-2 block border-t border-gray-100 pt-2 text-[11px] text-gray-500 dark:border-slate-800 dark:text-slate-400">
+                              {top.map(([reason, n]) => <span key={reason} className="block truncate">{n} · {reason}</span>)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {orderWorkspacePage === "Orders" && (() => {
                 const m = orderUpsellMetrics;
                 const repName = (id: string) => users.find((user) => user.id === id)?.name ?? "Unassigned";
@@ -81252,6 +81348,7 @@ ${waybillLineItems(w).length > 1
                                   title={order.reviewReason || "Held for review - possible duplicate"}
                                 >⏸ Review</span>
                               )}
+                              {renderWinBackChip(order)}
                               {order.outageRecovered && (
                                 <span
                                   className="rounded-full bg-sky-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-sky-800 dark:bg-sky-500/15 dark:text-sky-200"
@@ -81539,6 +81636,7 @@ ${waybillLineItems(w).length > 1
                                     title={order.reviewReason || "Held for review - possible duplicate"}
                                   >⏸ Review</span>
                                 )}
+                                {renderWinBackChip(order, "mt-1.5")}
                                 {order.outageRecovered && (
                                   <span
                                     className="mt-1.5 inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-sky-800 dark:bg-sky-500/15 dark:text-sky-200"
@@ -116283,6 +116381,19 @@ ${waybillLineItems(w).length > 1
         </div>
         );
       })()}
+      {winBackFor && (
+        <WinBackModal
+          order={{ id: winBackFor.id, customer: winBackFor.customer, status: winBackFor.status ?? "Failed", amountText: formatMoney(winBackFor.amount), product: winBackFor.productName,
+            lastOutcome: (winBackFor.callOutcome ?? "").split("\n").filter(Boolean).pop() || winBackFor.response || null,
+            winBack: winBackFor.winBack, winBackReason: winBackFor.winBackReason, winBackNote: winBackFor.winBackNote, winBackByName: winBackFor.winBackByName, winBackAt: winBackFor.winBackAt }}
+          onClose={() => setWinBackFor(null)}
+          onSaved={(row, message) => {
+            const next = normalizeTrackedOrder(row);
+            setTrackedOrders((prev) => prev.map((o) => o.id === next.id ? { ...o, winBack: next.winBack, winBackReason: next.winBackReason, winBackNote: next.winBackNote, winBackByName: next.winBackByName, winBackAt: next.winBackAt } : o));
+            setWinBackFor(null);
+            showToast(message);
+          }} />
+      )}
       {/* Waybill cost popups sit OUTSIDE the {modal && ...} block, so Mark Received and Costs in the waybill list open them with no other window up (14 Dec 2026). */}
       {waybillReceiveCostsFor && (
         <WaybillCostsModal mode="receive"
