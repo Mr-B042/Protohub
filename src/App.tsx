@@ -20961,7 +20961,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (o.winBack) return { decision: o.winBack, reason: o.winBackReason, auto: false };
     const st = o.status ?? "New";
     if (st !== "Failed" && st !== "Cancelled") return { decision: null, auto: false };
-    const s = suggestWinBack([o.response, o.callOutcome]);
+    const s = suggestWinBack([o.lastContactAttemptOutcome, o.response, o.callOutcome]);
     return s ? { decision: s.decision, reason: s.reason, auto: true, fromNote: s.fromNote } : { decision: null, auto: false };
   };
   const [winBackFilter, setWinBackFilter] = useState<"all" | "can" | "cannot" | "unsorted">("all");
