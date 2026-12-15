@@ -1,4 +1,5 @@
 import { tidyOrderState } from "../lib/order-state.js";
+import { cartFollowUpCheck, cartFoulPlaySummary } from "../lib/cart-follow-up-check.js";
 import { writtenReasonProblem } from "../lib/cart-written-reason.js";
 import { sendRepCallNow } from "../lib/cart-call-alerts.js";
 import {
@@ -2032,6 +2033,30 @@ router.get("/follow-up-integrity", requireRole(...INTEGRITY_VIEWERS), async (req
     res.json({ from, to, ...result, flagged: result.flagged.slice(0, 300) });
   } catch (error: any) {
     res.status(500).json({ error: error?.message ?? "Could not check the follow-up logs." });
+  }
+});
+
+// ── Cart follow-up check + foul-play summary (Bright, 15 Dec 2026) ────────
+// The order follow-up check, for carts: one cart's logs by its rep with the
+// timings and anything that looks like a log without real work, and every
+// rep's foul play in a period. Leaders only. Rules: cart-follow-up-check-model.ts.
+router.get("/follow-up-check/:cartId", requireRole(...INTEGRITY_VIEWERS), async (req, res) => {
+  try {
+    const repId = typeof req.query.repId === "string" && req.query.repId ? req.query.repId : null;
+    res.json(await cartFollowUpCheck(req.user!.orgId, String(req.params.cartId), repId));
+  } catch (error: any) {
+    res.status(error?.status ?? 500).json({ error: error?.message ?? "Could not check this cart's follow-up." });
+  }
+});
+
+router.get("/follow-up-foul-play", requireRole(...INTEGRITY_VIEWERS), async (req, res) => {
+  try {
+    const from = String(req.query.from ?? ""), to = String(req.query.to ?? "");
+    if (!dayKeyOk(from) || !dayKeyOk(to)) return res.status(400).json({ error: "Pick a start and end day (YYYY-MM-DD)." });
+    if (from > to) return res.status(400).json({ error: "The start day must be on or before the end day." });
+    res.json(await cartFoulPlaySummary(req.user!.orgId, from, to));
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message ?? "Could not load the cart foul-play summary." });
   }
 });
 

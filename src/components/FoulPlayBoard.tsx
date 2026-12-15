@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronDown, Clock, Copy, Moon, RefreshCw, ShieldAlert, ShieldCheck, Sunrise, Zap } from "lucide-react";
-import { followUpKpiApi, type FoulPlayRep, type FoulPlaySummary } from "../lib/api";
+import { AlertTriangle, ChevronDown, Clock, Copy, Moon, RefreshCw, ShieldAlert, ShieldCheck, Sunrise, Zap, PhoneCall, PhoneOff } from "lucide-react";
+import { cartsApi, followUpKpiApi, type FoulPlayRep, type FoulPlaySummary } from "../lib/api";
 
 // Follow-up foul-play summary (Bright, 15 Dec 2026): one card per rep who logged
 // follow-ups, ranked by who games the most. Same rules as the per-order check
@@ -55,7 +55,7 @@ function Stat({ icon: Icon, label, value, of, tone }: { icon: typeof Zap; label:
   );
 }
 
-function RepCard({ r, rank, onCheck, onPickRep, picked }: { r: FoulPlayRep; rank: number; onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void; picked?: boolean }) {
+function RepCard({ r, rank, onCheck, onPickRep, picked, kind = "order" }: { kind?: "order" | "cart"; r: FoulPlayRep; rank: number; onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void; picked?: boolean }) {
   const [open, setOpen] = useState(false);
   const s = severity(r);
   return (
@@ -83,16 +83,22 @@ function RepCard({ r, rank, onCheck, onPickRep, picked }: { r: FoulPlayRep; rank
       </div>
 
       <div className="mt-3 space-y-1.5 px-4">
-        <Stat icon={Sunrise} label="Morning saved late" value={r.morningLate} of={r.logs} tone="red" />
-        <Stat icon={Moon} label="Both slots in one go" value={r.pairs} of={Math.max(1, Math.ceil(r.logs / 2))} tone="amber" />
-        <Stat icon={Zap} label="Speed-run logs" value={r.burstLogs} of={r.logs} tone="red" />
+        {kind === "cart" ? <>
+          <Stat icon={Zap} label="Speed-run logs" value={r.burstLogs} of={r.logs} tone="red" />
+          <Stat icon={PhoneCall} label='"Talked" too fast' value={r.quickTap ?? 0} of={r.logs} tone="red" />
+          <Stat icon={PhoneOff} label="No Call/WhatsApp tap" value={r.noTap ?? 0} of={r.logs} tone="amber" />
+        </> : <>
+          <Stat icon={Sunrise} label="Morning saved late" value={r.morningLate} of={r.logs} tone="red" />
+          <Stat icon={Moon} label="Both slots in one go" value={r.pairs} of={Math.max(1, Math.ceil(r.logs / 2))} tone="amber" />
+          <Stat icon={Zap} label="Speed-run logs" value={r.burstLogs} of={r.logs} tone="red" />
+        </>}
         <Stat icon={Copy} label="Same words copied" value={r.sameWords} of={r.logs} tone="amber" />
         <Stat icon={Clock} label="Saved after 9 pm" value={r.lateHour} of={r.logs} tone="amber" />
       </div>
 
       <div className="mx-4 mt-3 space-y-1 rounded-xl bg-white/80 px-3 py-2 text-[11.5px] font-semibold text-gray-600 dark:bg-slate-900/70 dark:text-slate-300">
         {r.busiestHour !== null && <p className="m-0">Most logs saved <b className="text-gray-900 dark:text-slate-50">{hourLabel(r.busiestHour)}</b> · {r.eveningPct}% after 4 pm</p>}
-        {r.worstBurst && <p className="m-0">Fastest run: <b className="text-rose-600">{r.worstBurst.count} orders in 2 min</b> ({r.worstBurst.from}–{r.worstBurst.to}, {dayLabel(r.worstBurst.day)})</p>}
+        {r.worstBurst && <p className="m-0">Fastest run: <b className="text-rose-600">{r.worstBurst.count} {kind === "cart" ? "carts" : "orders"} in 2 min</b> ({r.worstBurst.from}–{r.worstBurst.to}, {dayLabel(r.worstBurst.day)})</p>}
       </div>
 
       <div className="mt-auto flex items-center gap-2 px-4 pb-4 pt-3">
@@ -112,7 +118,7 @@ function RepCard({ r, rank, onCheck, onPickRep, picked }: { r: FoulPlayRep; rank
               <button type="button" onClick={() => onCheck(w.orderId, r.repId, w.savedAt)} className="!min-h-0 flex w-full items-center gap-2 border-t border-gray-100 px-4 py-2 text-left first:border-t-0 hover:bg-gray-50 dark:border-slate-800 dark:hover:bg-slate-800">
                 {w.level === "red" ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{w.customer || "Customer"} <span className="font-semibold text-gray-400">#{w.orderId}</span></span>
+                  <span className="block truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{w.customer || "Customer"} {kind !== "cart" && <span className="font-semibold text-gray-400">#{w.orderId}</span>}</span>
                   <span className="block text-[11.5px] leading-snug font-semibold text-gray-500 dark:text-slate-400">{dayLabel(w.day)} · saved {w.savedTime} · {w.why}</span>
                 </span>
               </button>
@@ -125,7 +131,9 @@ function RepCard({ r, rank, onCheck, onPickRep, picked }: { r: FoulPlayRep; rank
 }
 
 /** `range` + `toolbar`: the page's own date bar (Today … This Year, Pick a date range, arrows) drives the card. */
-export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar }: {
+export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar, kind = "order" }: {
+  /** "cart": abandoned-cart follow-ups (onCheck gets the cart id). */
+  kind?: "order" | "cart";
   onCheck: (orderId: string, repId: string, at: string) => void; onPickRep?: (repId: string) => void; pickedRepId?: string;
   range?: { from: string; to: string }; toolbar?: ReactNode;
 }) {
@@ -141,12 +149,12 @@ export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar 
     const { from, to } = range ?? rangeOf(period);
     if (!from || !to) return;
     setLoading(true); setError("");
-    followUpKpiApi.foulPlay(from, to)
+    (kind === "cart" ? cartsApi.followUpFoulPlay : followUpKpiApi.foulPlay)(from, to)
       .then((d) => { if (live) setData(d); })
       .catch((e: any) => { if (live) setError(e?.message || "Could not load the foul-play summary."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [period, tick, range?.from, range?.to]);
+  }, [period, tick, range?.from, range?.to, kind]);
 
   const reps = data?.reps ?? [];
   const totalRed = reps.reduce((s, r) => s + r.red, 0);
@@ -157,7 +165,7 @@ export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar 
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-3 text-white dark:border-slate-800">
         <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/20"><ShieldAlert className="h-5 w-5" /></span>
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-[15px] font-black">Follow-up foul play</h3>
+          <h3 className="m-0 text-[15px] font-black">{kind === "cart" ? "Abandoned cart follow-up foul play" : "Follow-up foul play"}</h3>
           <p className="m-0 text-[12px] font-semibold text-white/85">
             {loading && !data ? "Checking every rep's logs…" : worst ? `${worst.name} has the most: ${worst.red} red sign${worst.red === 1 ? "" : "s"}. ${totalRed} red across ${reps.length} rep${reps.length === 1 ? "" : "s"}.` : reps.length ? `No red signs across ${reps.length} rep${reps.length === 1 ? "" : "s"}.` : "No follow-up logs in this period."}
           </p>
@@ -178,12 +186,14 @@ export function FoulPlayBoard({ onCheck, onPickRep, pickedRepId, range, toolbar 
           {data && reps.length === 0 && <p className="m-0 flex items-center gap-2 text-[13px] font-semibold text-gray-500"><ShieldCheck className="h-4 w-4 text-emerald-600" />No follow-up logs in this period.</p>}
           {reps.length > 0 && (
             <div className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-3 ${loading ? "opacity-60" : ""}`}>
-              {reps.map((r, i) => <RepCard key={r.repId} r={r} rank={i + 1} onCheck={onCheck} onPickRep={onPickRep} picked={!!pickedRepId && pickedRepId === r.repId} />)}
+              {reps.map((r, i) => <RepCard key={r.repId} r={r} rank={i + 1} kind={kind} onCheck={onCheck} onPickRep={onPickRep} picked={!!pickedRepId && pickedRepId === r.repId} />)}
             </div>
           )}
           {data?.truncated && <p className="m-0 mt-3 text-[11.5px] font-semibold text-amber-700">Too many logs to check them all in this period. Pick a shorter one for exact numbers.</p>}
           <p className="m-0 mt-3 text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">
-            Red = a Morning chase saved after noon, or 5+ orders logged within 2 minutes. Amber = Morning and Afternoon saved together, 3–4 orders in 2 minutes, the same words on 5+ orders a day, or saved after 9 pm. Tap a log to open its full check.
+            {kind === "cart"
+              ? "Red = 5+ carts logged within 2 minutes, or \"talked to the customer\" saved less than 45 seconds after tapping Call. Amber = 3–4 carts in 2 minutes, no Call or WhatsApp tap before the log, the same words on 5+ carts a day, or saved after 9 pm. Tap a log to open its full check."
+              : "Red = a Morning chase saved after noon, or 5+ orders logged within 2 minutes. Amber = Morning and Afternoon saved together, 3–4 orders in 2 minutes, the same words on 5+ orders a day, or saved after 9 pm. Tap a log to open its full check."}
           </p>
         </div>
       )}

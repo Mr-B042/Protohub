@@ -2159,15 +2159,21 @@ export type FoulPlayRep = {
   repId: string; name: string; role: string; logs: number; flaggedLogs: number; flaggedPct: number; red: number; amber: number;
   morningLate: number; pairs: number; burstLogs: number; burstRed: number; sameWords: number; lateHour: number; eveningPct: number; busiestHour: number | null;
   worstBurst: { count: number; from: string; to: string; day: string } | null;
+  /** Carts only: "talked" saved seconds after tapping Call, and logs with no Call/WhatsApp tap first. */
+  quickTap?: number; noTap?: number;
   worst: Array<{ orderId: string; savedAt: string; savedTime: string; day: string; why: string; level: "red" | "amber"; customer: string }>;
 };
 export type FoulPlaySummary = { from: string; to: string; truncated: boolean; reps: FoulPlayRep[] };
 export type FollowUpCheckFlag = { level: "red" | "amber"; code: string; text: string; logs?: FollowUpCheckFlagLog[] };
 export type FollowUpCheck = {
+  /** "cart": an abandoned cart's check (order.id is the cart id). */
+  kind?: "order" | "cart";
   order: { id: string; customer: string; phone: string; product: string; status: string; buyerHealth: string | null; nextFollowUpAt: string | null };
   rep: { id: string; name: string };
   frame: { assignedAt: string; firstLogAt: string | null; hoursToFirst: number | null; lastLogAt: string | null; logs: number; daysLogged: number; workingDays: number; missedDays: number; longestGapDays: number };
-  timeline: Array<{ id: string; orderId: string; at: string; savedAt: string; day: string; savedDay: string; slot: "morning" | "later" | null; savedTime: string; shownTime: string; channels: string[]; outcome: string; reached: boolean | null; others: number; flags: FollowUpCheckFlag[] }>;
+  timeline: Array<{ id: string; orderId: string; at: string; savedAt: string; day: string; savedDay: string; slot: "morning" | "later" | null; savedTime: string; shownTime: string; channels: string[]; outcome: string; reached: boolean | null; others: number; flags: FollowUpCheckFlag[];
+    /** Carts: seconds from the Call/WhatsApp tap to the save, and which was tapped. */
+    tapGapSeconds?: number | null; tapChannel?: string | null }>;
   red: number; amber: number; verdict: "clean" | "check" | "suspicious";
   recorderOn: boolean; recordedCalls: number; talkTimeSeconds: number; logsByOtherReps: number;
 };
@@ -4136,6 +4142,10 @@ export const cartsApi = {
   },
   reviewLogPenalty: (body: { repId: string; missDate: string; status: "approved" | "waived"; note: string }) =>
     post<{ ok: boolean }>("/api/carts/log-penalties/review", body),
+  /** Leaders only: one cart's follow-up by its rep, with timings and checks (same shape as the order check). */
+  followUpCheck: (cartId: string, repId?: string | null) => get<FollowUpCheck>(`/api/carts/follow-up-check/${encodeURIComponent(cartId)}${repId ? `?repId=${encodeURIComponent(repId)}` : ""}`),
+  /** Leaders only: every rep's cart follow-up logs in a period, run through the foul-play checks. */
+  followUpFoulPlay: (from: string, to: string) => get<FoulPlaySummary>(`/api/carts/follow-up-foul-play?from=${from}&to=${to}`),
   followUpGrid: (params?: { weekStart?: string; repId?: string }) => {
     const qs = new URLSearchParams();
     if (params?.weekStart) qs.set("weekStart", params.weekStart);
