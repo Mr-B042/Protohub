@@ -405,15 +405,19 @@ export async function waybillCostDetail(orgId: string, waybillId: string) {
   const [costs, links, main] = await Promise.all([costsFor(orgId, [waybillId]), walletLinksFor(orgId, [waybillId]), mainProductIds(orgId)]);
   const names = await agentNamesFor(orgId, [w.from_agent_id, w.to_agent_id].filter(Boolean).map(String));
   const agent = (id: any) => id ? { id: String(id), name: names.get(String(id)) ?? "Agent" } : null;
+  const rows = costs.get(waybillId) ?? [];
+  const lines = waybillLines(w);
+  // Each product's part of the total, split the same way the expenses are booked.
+  const shares = shareWaybillCost(lines, rows.reduce((sum, c) => sum + Number(c.amount || 0), 0), (id) => main.has(id));
   return {
     waybill: {
       id: String(w.id), status: String(w.status), sentOn: w.dispatched_date ? String(w.dispatched_date).slice(0, 10) : null,
       receivedOn: w.received_date ? String(w.received_date).slice(0, 10) : null, route: [w.from_location, w.to_location].filter(Boolean).join(" → "),
       fromAgent: agent(w.from_agent_id), toAgent: agent(w.to_agent_id),
-      products: waybillLines(w).map((l) => ({ productId: l.productId, productName: l.productName ?? "", quantity: l.quantity, main: main.has(l.productId) })),
+      products: lines.map((l) => ({ productId: l.productId, productName: l.productName ?? "", quantity: l.quantity, main: main.has(l.productId), share: shares.get(l.productId) ?? 0 })),
       usesCosts: usesWaybillCosts(w), carryOver: isCarryOverWaybill(w), locked: (await weekRow(orgId, w.branch_id ?? null, weekOf(w)))?.status === "locked"
     },
-    costs: costs.get(waybillId) ?? [],
+    costs: rows,
     wallet: links.map((l) => ({ txnId: l.txnId, amount: l.amount, description: l.description, byName: l.byName, sharedWith: l.waybillIds.length }))
   };
 }
