@@ -1,3 +1,4 @@
+import { suggestWinBack } from "./lib/win-back";
 import WinBackModal from "./components/WinBackModal";
 import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason } from "./components/FestiveSeason";
 import WaybillDetailsView from "./components/WaybillDetailsView";
@@ -20955,6 +20956,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     ? orderPhoneSearchKey(orderSearch).replace(/^(?:234|0)(?=\d{3})/, "")
     : "";
   // Win back or not on Closed Orders (Bright, 15 Dec 2026).
+  // A saved decision wins; otherwise the order is sorted from its notes ("from note").
+  const winBackOf = (o: TrackedOrder): { decision: "can_win" | "cannot_win" | null; reason?: string; auto: boolean; fromNote?: string } => {
+    if (o.winBack) return { decision: o.winBack, reason: o.winBackReason, auto: false };
+    const st = o.status ?? "New";
+    if (st !== "Failed" && st !== "Cancelled") return { decision: null, auto: false };
+    const s = suggestWinBack([o.response, o.callOutcome]);
+    return s ? { decision: s.decision, reason: s.reason, auto: true, fromNote: s.fromNote } : { decision: null, auto: false };
+  };
   const [winBackFilter, setWinBackFilter] = useState<"all" | "can" | "cannot" | "unsorted">("all");
   const [winBackFor, setWinBackFor] = useState<TrackedOrder | null>(null);
   const filteredOrderRows = periodOrders.filter((order) => {
@@ -20962,9 +20971,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // Closed Orders: win back or not (15 Dec 2026).
     if (orderWorkspacePage === "Closed Orders" && winBackFilter !== "all") {
       if (status !== "Failed" && status !== "Cancelled") return false;
-      if (winBackFilter === "can" && order.winBack !== "can_win") return false;
-      if (winBackFilter === "cannot" && order.winBack !== "cannot_win") return false;
-      if (winBackFilter === "unsorted" && order.winBack) return false;
+      const wb = winBackOf(order).decision;
+      if (winBackFilter === "can" && wb !== "can_win") return false;
+      if (winBackFilter === "cannot" && wb !== "cannot_win") return false;
+      if (winBackFilter === "unsorted" && wb) return false;
     }
     const source = order.source ?? orderSourceFromUtm(order.utmSource);
     const location = order.location ?? orderLocationFromFields(order.city ?? "", order.state ?? "");
@@ -21130,12 +21140,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const pfDelivered = pfOrders.filter(o => (o.status ?? "New") === "Delivered");
   const winBackLost = pfOrders.filter((o) => { const st = o.status ?? "New"; return st === "Failed" || st === "Cancelled"; });
   const winBackSum = (rows: TrackedOrder[]) => rows.reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
-  const winBackCanRows = winBackLost.filter((o) => o.winBack === "can_win");
-  const winBackCannotRows = winBackLost.filter((o) => o.winBack === "cannot_win");
-  const winBackUnsortedRows = winBackLost.filter((o) => !o.winBack);
+  const winBackCanRows = winBackLost.filter((o) => winBackOf(o).decision === "can_win");
+  const winBackCannotRows = winBackLost.filter((o) => winBackOf(o).decision === "cannot_win");
+  const winBackUnsortedRows = winBackLost.filter((o) => !winBackOf(o).decision);
+  const winBackByHand = winBackLost.filter((o) => o.winBack).length;
+  const winBackFromNotes = winBackLost.filter((o) => !o.winBack && winBackOf(o).decision).length;
   const winBackTopReasons = (rows: TrackedOrder[]) => {
     const m = new Map<string, number>();
-    for (const o of rows) if (o.winBackReason) m.set(o.winBackReason, (m.get(o.winBackReason) ?? 0) + 1);
+    for (const o of rows) { const why = winBackOf(o).reason; if (why) m.set(why, (m.get(why) ?? 0) + 1); }
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   };
   const canSortWinBack = (o: TrackedOrder) => {
@@ -21146,15 +21158,17 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const renderWinBackChip = (o: TrackedOrder, extra = "") => {
     const st = o.status ?? "New";
     if (orderWorkspacePage !== "Closed Orders" || (st !== "Failed" && st !== "Cancelled")) return null;
-    const tone = o.winBack === "can_win" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
-      : o.winBack === "cannot_win" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+    const wb = winBackOf(o);
+    const tone = wb.decision === "can_win" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+      : wb.decision === "cannot_win" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
       : "border-dashed border-gray-300 bg-white text-gray-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400";
-    const label = o.winBack === "can_win" ? "♻ Can win back" : o.winBack === "cannot_win" ? "✕ Can't win back" : "＋ Win back?";
-    const title = o.winBack ? `${o.winBackReason ?? ""}${o.winBackNote ? ` - ${o.winBackNote}` : ""}${o.winBackByName ? ` (by ${o.winBackByName})` : ""}` : "Sort this order: can we win this customer back?";
+    const label = (wb.decision === "can_win" ? "♻ Can win back" : wb.decision === "cannot_win" ? "✕ Can't win back" : "＋ Win back?") + (wb.auto ? " · from note" : "");
+    const title = o.winBack ? `${o.winBackReason ?? ""}${o.winBackNote ? ` - ${o.winBackNote}` : ""}${o.winBackByName ? ` (by ${o.winBackByName})` : ""}`
+      : wb.auto ? `Sorted from the note "${wb.fromNote}": ${wb.reason}. Tap to confirm or change.` : "Sort this order: can we win this customer back?";
     const can = canSortWinBack(o);
     return (
       <button type="button" disabled={!can} data-why={can ? undefined : "Only a manager or the rep on this order can sort it."}
-        className={`!min-h-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${tone} ${can ? "hover:brightness-95" : "opacity-80"} ${extra}`}
+        className={`!min-h-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${tone} ${wb.auto ? "!border-dashed" : ""} ${can ? "hover:brightness-95" : "opacity-80"} ${extra}`}
         title={title} onClick={(e) => { e.stopPropagation(); if (can) setWinBackFor(o); }}>
         {label}
       </button>
@@ -80884,7 +80898,7 @@ ${waybillLineItems(w).length > 1
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h2 className="m-0 text-sm font-black text-gray-900 dark:text-slate-100">Failed and cancelled: can we win them back?</h2>
-                      <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">{winBackLost.length} order{winBackLost.length === 1 ? "" : "s"} worth {formatMoney(winBackSum(winBackLost))} in this period. Tap the tag on each order to sort it. "Can't win back" orders leave the Recovery queue.</p>
+                      <p className="m-0 mt-0.5 text-xs text-gray-500 dark:text-slate-400">{winBackLost.length} order{winBackLost.length === 1 ? "" : "s"} worth {formatMoney(winBackSum(winBackLost))} in this period. {winBackFromNotes > 0 ? `${winBackFromNotes} sorted from the reps' notes, ${winBackByHand} by hand. ` : ""}Tap an order's tag to confirm or change it. Orders a person marks "can't win back" leave the Recovery queue.</p>
                     </div>
                     {winBackFilter !== "all" && <button type="button" className="!min-h-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-600 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-300" onClick={() => setWinBackFilter("all")}>Show all closed orders</button>}
                   </div>
@@ -116385,7 +116399,8 @@ ${waybillLineItems(w).length > 1
         <WinBackModal
           order={{ id: winBackFor.id, customer: winBackFor.customer, status: winBackFor.status ?? "Failed", amountText: formatMoney(winBackFor.amount), product: winBackFor.productName,
             lastOutcome: (winBackFor.callOutcome ?? "").split("\n").filter(Boolean).pop() || winBackFor.response || null,
-            winBack: winBackFor.winBack, winBackReason: winBackFor.winBackReason, winBackNote: winBackFor.winBackNote, winBackByName: winBackFor.winBackByName, winBackAt: winBackFor.winBackAt }}
+            winBack: winBackFor.winBack, winBackReason: winBackFor.winBackReason, winBackNote: winBackFor.winBackNote, winBackByName: winBackFor.winBackByName, winBackAt: winBackFor.winBackAt,
+            suggestion: winBackFor.winBack ? null : (() => { const w = winBackOf(winBackFor); return w.auto && w.decision ? { decision: w.decision, reason: w.reason ?? "", fromNote: w.fromNote ?? "" } : null; })() }}
           onClose={() => setWinBackFor(null)}
           onSaved={(row, message) => {
             const next = normalizeTrackedOrder(row);
