@@ -32,8 +32,19 @@ export function useFestiveSeason() {
 }
 
 /** Gentle snowfall over the whole app. Pure CSS, ~40 flakes. */
+// Phones get far fewer flakes; every animation only moves or fades (no layout,
+// no shadows, no filters) so it stays on the GPU and the app keeps scrolling.
+const isSmallScreen = () => typeof window !== "undefined" && (window.matchMedia?.("(max-width: 1023px)").matches || window.matchMedia?.("(pointer: coarse)").matches);
+
 export function FestiveSnow() {
-  const flakes = useMemo(() => Array.from({ length: 56 }, (_, i) => {
+  const count = isSmallScreen() ? 14 : 36;
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  useEffect(() => {
+    const onVis = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  const flakes = useMemo(() => Array.from({ length: count }, (_, i) => {
     const r = (n: number) => { const x = Math.sin(i * 9301 + n * 49297) * 233280; return x - Math.floor(x); };
     return {
       left: r(1) * 100,
@@ -44,7 +55,8 @@ export function FestiveSnow() {
       opacity: 0.6 + r(6) * 0.4,
       glyph: r(7) > 0.6
     };
-  }), []);
+  }), [count]);
+  if (hidden) return null;
   return (
     <div className="festive-snow" aria-hidden="true">
       {flakes.map((f, i) => (
@@ -57,8 +69,8 @@ export function FestiveSnow() {
             height: f.glyph ? undefined : f.size,
             fontSize: f.glyph ? f.size + 6 : undefined,
             opacity: f.opacity,
-            animationDuration: `${f.duration}s, ${f.duration / 3}s`,
-            animationDelay: `${f.delay}s, ${f.delay}s`,
+            animationDuration: `${f.duration}s`,
+            animationDelay: `${f.delay}s`,
             ["--drift" as any]: `${f.drift}px`
           }}
         >{f.glyph ? "❄" : null}</span>
@@ -71,7 +83,7 @@ const BULB_COLOURS = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#f97316", "#e
 
 /** A string of twinkling bulbs hanging under the top bar. */
 export function FestiveLights() {
-  const bulbs = Array.from({ length: 48 }, (_, i) => i);
+  const bulbs = Array.from({ length: isSmallScreen() ? 16 : 36 }, (_, i) => i);
   return (
     <div className="festive-lights" aria-hidden="true">
       <svg className="festive-lights-wire" preserveAspectRatio="none" viewBox="0 0 100 6"><path d="M0 1 Q 2.5 6 5 1 T 10 1 T 15 1 T 20 1 T 25 1 T 30 1 T 35 1 T 40 1 T 45 1 T 50 1 T 55 1 T 60 1 T 65 1 T 70 1 T 75 1 T 80 1 T 85 1 T 90 1 T 95 1 T 100 1" fill="none" stroke="currentColor" strokeWidth="0.35" vectorEffect="non-scaling-stroke" /></svg>
