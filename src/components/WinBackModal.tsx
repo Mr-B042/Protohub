@@ -13,6 +13,8 @@ type Props = {
   order: {
     id: string; customer: string; status: string; amountText: string; product: string;
     lastOutcome?: string | null; winBack?: Decision; winBackReason?: string; winBackNote?: string; winBackByName?: string; winBackAt?: string;
+    /** Sorted from the reps' notes, not saved by a person yet. */
+    suggestion?: { decision: Decision; reason: string; fromNote: string } | null;
   };
   onClose: () => void;
   onSaved: (row: any, message: string) => void;
@@ -25,8 +27,8 @@ const when = (iso?: string) => {
 };
 
 export default function WinBackModal({ order, onClose, onSaved }: Props) {
-  const [decision, setDecision] = useState<Decision | null>(order.winBack ?? null);
-  const [reason, setReason] = useState<string>(order.winBackReason ?? "");
+  const [decision, setDecision] = useState<Decision | null>(order.winBack ?? order.suggestion?.decision ?? null);
+  const [reason, setReason] = useState<string>(order.winBackReason ?? order.suggestion?.reason ?? "");
   const [note, setNote] = useState<string>(order.winBackNote ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +97,12 @@ export default function WinBackModal({ order, onClose, onSaved }: Props) {
           {order.lastOutcome && (
             <div className="rounded-xl bg-gray-50 px-3.5 py-2.5 text-xs text-gray-600 dark:bg-slate-800/60 dark:text-slate-300">
               <span className="font-bold text-gray-800 dark:text-slate-100">Last note on this order: </span>{order.lastOutcome}
+            </div>
+          )}
+
+          {order.suggestion && (
+            <div className="rounded-xl border border-dashed border-sky-300 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-200">
+              <span className="font-bold">Sorted from the note </span>"{order.suggestion.fromNote}". Check it is right, change it if not, then tap Save to confirm.
             </div>
           )}
 
