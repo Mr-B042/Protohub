@@ -140,7 +140,8 @@ import {
   ArrowDown,
   ArrowUp,
   Tag,
-  Route
+  Route,
+  ShieldAlert,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { SendOutTimer } from "./components/SendOutTimer";
@@ -14145,6 +14146,16 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [foulPlayNavStart, setFoulPlayNavStart] = useState(getSundayKey);
   const [foulPlayNavSpan, setFoulPlayNavSpan] = useState<NavSpan>("1W");
   const [showFoulPlayDateRange, setShowFoulPlayDateRange] = useState(false);
+  // The same date bar for the abandoned-cart foul-play card.
+  const [cartFoulPlayPeriod, setCartFoulPlayPeriod] = useState<Period>("This Week");
+  const [cartFoulPlayDateRange, setCartFoulPlayDateRange] = useState<DateRange>({ start: "", end: "" });
+  const [cartFoulPlayNavStart, setCartFoulPlayNavStart] = useState(getSundayKey);
+  const [cartFoulPlayNavSpan, setCartFoulPlayNavSpan] = useState<NavSpan>("1W");
+  const [showCartFoulPlayDateRange, setShowCartFoulPlayDateRange] = useState(false);
+  // Leaders' check of one abandoned cart's follow-up (same window as orders).
+  const [cartCheckFor, setCartCheckFor] = useState<{ cartId: string; repId: string | null; focusAt: string | null } | null>(null);
+  const orderFoulPlayDates = { period: foulPlayPeriod, setPeriod: setFoulPlayPeriod, range: foulPlayDateRange, setRange: setFoulPlayDateRange, navStart: foulPlayNavStart, setNavStart: setFoulPlayNavStart, navSpan: foulPlayNavSpan, setNavSpan: setFoulPlayNavSpan, show: showFoulPlayDateRange, setShow: setShowFoulPlayDateRange };
+  const cartFoulPlayDates = { period: cartFoulPlayPeriod, setPeriod: setCartFoulPlayPeriod, range: cartFoulPlayDateRange, setRange: setCartFoulPlayDateRange, navStart: cartFoulPlayNavStart, setNavStart: setCartFoulPlayNavStart, navSpan: cartFoulPlayNavSpan, setNavSpan: setCartFoulPlayNavSpan, show: showCartFoulPlayDateRange, setShow: setShowCartFoulPlayDateRange };
   const [followUpSearch, setFollowUpSearch] = useState("");
   const [followUpClockNow, setFollowUpClockNow] = useState(() => Date.now());
   const [cellEditor, setCellEditor] = useState<{ orderId: string; date: string; customer: string; top: number; left: number; maxHeight: number; chase?: boolean; targetSlot?: "morning" | "later" | null } | null>(null);
@@ -38961,6 +38972,33 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     );
   };
 
+  // Foul-play cards' date bar (orders and carts): the same Today … This Year
+  // pills, "Pick a date range" calendar and arrows as the Orders page.
+  type FoulPlayDates = { period: Period; setPeriod: (p: Period) => void; range: DateRange; setRange: Dispatch<SetStateAction<DateRange>>; navStart: string; setNavStart: (s: string) => void; navSpan: NavSpan; setNavSpan: (s: NavSpan) => void; show: boolean; setShow: Dispatch<SetStateAction<boolean>> };
+  const foulPlayRangeOf = (d: FoulPlayDates) => { const x = explicitPeriodRange(d.period, d.range); return { from: x.start, to: x.end }; };
+  const renderFoulPlayDateBar = (d: FoulPlayDates, panelId: string) => (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="grid grid-cols-4 items-center rounded-lg bg-gray-100 p-1 sm:inline-flex dark:bg-slate-800">
+          {periods.map((item) => (
+            <button key={item} type="button" onClick={() => { d.setPeriod(item); d.setRange({ start: "", end: "" }); d.setShow(false); }}
+              className={`!min-h-0 rounded-md px-2 py-2 text-center text-xs font-medium leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-sm ${d.period === item ? "bg-white text-gray-900 shadow-sm dark:bg-slate-950 dark:text-slate-50" : "text-gray-500 hover:text-gray-700 dark:text-slate-400"}`}>{item}</button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-auto">
+          <button type="button" onClick={() => d.setShow((v) => !v)} className="!min-h-0 inline-flex w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto sm:py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+            <CalendarDays className="h-4 w-4" /> {d.period === "Custom" ? "Edit date range" : "Pick a date range"}
+          </button>
+          {d.show && renderDateRangeCalendar(panelId, d.range, d.setRange, () => {
+            if (!d.range.start || !d.range.end) { showToast("Choose both a start date and an end date."); return; }
+            if (d.range.start > d.range.end) { showToast("The start date must be before the end date."); return; }
+            d.setPeriod("Custom"); d.setShow(false);
+          }, () => d.setShow(false))}
+        </div>
+      </div>
+      {renderWeekNav(d.navStart, d.setNavStart, d.navSpan, d.setNavSpan, d.setPeriod, d.setRange, d.period, d.range, { onPickRange: () => d.setShow(true) })}
+    </div>
+  );
   const renderDateRangeCalendar = (
     testId: string,
     range: DateRange,
@@ -67504,7 +67542,7 @@ ${waybillLineItems(w).length > 1
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        <div id="cart-grid-top" className="scroll-mt-20 overflow-x-auto">
           <table className="w-full min-w-[1000px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50/70 text-[10px] font-black uppercase tracking-[0.12em] text-gray-500">
@@ -67659,7 +67697,7 @@ ${waybillLineItems(w).length > 1
                     const future = day.key > todayKey;
                     return (
                       <td key={day.key} className={`border-r border-gray-200 px-2 py-3 text-center align-top last:border-r-0 ${day.isToday ? "bg-blue-50/40" : ""}`}>
-                        {cell ? (
+                        {cell ? (<>
                           <button type="button" onClick={() => openCartFollowUpFromGrid(row)}
                             className={`!min-h-0 mx-auto flex w-full max-w-[150px] flex-col items-center gap-0.5 rounded-lg border px-2 py-1.5 ${outcomeTone(cell.outcome)}`}
                             title={cell.entries.map((e) => `${new Date(e.attemptedAt).toLocaleTimeString([], { timeStyle: "short" })} · ${e.outcome}${e.note ? ` · ${e.note}` : ""}`).join("\n")}>
@@ -67668,7 +67706,14 @@ ${waybillLineItems(w).length > 1
                               {cell.channels.join(", ") || "Call"}{cell.attempts > 1 ? ` ×${cell.attempts}` : ""}
                             </span>
                           </button>
-                        ) : beforeCart || future ? (
+                          {(currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager") && (
+                            <button type="button" title="See this rep's follow-up on this cart: timings and anything that looks like foul play"
+                              onClick={() => setCartCheckFor({ cartId: row.id, repId: row.repId || null, focusAt: cell.entries[cell.entries.length - 1]?.attemptedAt ?? null })}
+                              className="!min-h-0 mx-auto mt-1 inline-flex items-center gap-1 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10px] font-black text-white shadow-sm hover:bg-violet-700">
+                              <ShieldAlert className="h-3 w-3" />Check
+                            </button>
+                          )}
+                        </>) : beforeCart || future ? (
                           <span className="text-gray-200">·</span>
                         ) : row.closed ? (
                           // Finished. Asking a rep to log a call on an order
@@ -79945,6 +79990,21 @@ ${waybillLineItems(w).length > 1
                       setModal("convertCart");
                     })()}
                   />
+                  {(currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager") && (
+                    <FoulPlayBoard kind="cart"
+                      range={foulPlayRangeOf(cartFoulPlayDates)}
+                      toolbar={renderFoulPlayDateBar(cartFoulPlayDates, "cart-foul-play-date-range-panel")}
+                      onCheck={(cartId, repId, at) => setCartCheckFor({ cartId, repId, focusAt: at })}
+                      pickedRepId={cartFollowUpRep !== "All reps" ? cartFollowUpRep : ""}
+                      onPickRep={(repId) => {
+                        const next = repId || "All reps";
+                        setCartFollowUpLayout("grid");
+                        setCartFollowUpRep(next);
+                        void loadCartFollowUpGrid(cartFollowUpWeekStart, next);
+                        // The board is below the card: take the user to it so the change is seen.
+                        if (repId) window.setTimeout(() => document.getElementById("cart-grid-top")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+                      }} />
+                  )}
                   {renderCartFollowUpTab()}
                 </div>
               )}
@@ -80176,30 +80236,8 @@ ${waybillLineItems(w).length > 1
                       )}
                       {canCheckFollowUp && (
                         <FoulPlayBoard
-                          range={(() => { const x = explicitPeriodRange(foulPlayPeriod, foulPlayDateRange); return { from: x.start, to: x.end }; })()}
-                          toolbar={
-                            <div className="flex flex-col gap-2">
-                              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                                <div className="grid grid-cols-4 items-center rounded-lg bg-gray-100 p-1 sm:inline-flex dark:bg-slate-800">
-                                  {periods.map((item) => (
-                                    <button key={item} type="button" onClick={() => { setFoulPlayPeriod(item); setFoulPlayDateRange({ start: "", end: "" }); setShowFoulPlayDateRange(false); }}
-                                      className={`!min-h-0 rounded-md px-2 py-2 text-center text-xs font-medium leading-tight transition-colors sm:px-3 sm:py-1.5 sm:text-sm ${foulPlayPeriod === item ? "bg-white text-gray-900 shadow-sm dark:bg-slate-950 dark:text-slate-50" : "text-gray-500 hover:text-gray-700 dark:text-slate-400"}`}>{item}</button>
-                                  ))}
-                                </div>
-                                <div className="relative w-full sm:w-auto">
-                                  <button type="button" onClick={() => setShowFoulPlayDateRange((v) => !v)} className="!min-h-0 inline-flex w-full items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto sm:py-1.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                                    <CalendarDays className="h-4 w-4" /> {foulPlayPeriod === "Custom" ? "Edit date range" : "Pick a date range"}
-                                  </button>
-                                  {showFoulPlayDateRange && renderDateRangeCalendar("foul-play-date-range-panel", foulPlayDateRange, setFoulPlayDateRange, () => {
-                                    if (!foulPlayDateRange.start || !foulPlayDateRange.end) { showToast("Choose both a start date and an end date."); return; }
-                                    if (foulPlayDateRange.start > foulPlayDateRange.end) { showToast("The start date must be before the end date."); return; }
-                                    setFoulPlayPeriod("Custom"); setShowFoulPlayDateRange(false);
-                                  }, () => setShowFoulPlayDateRange(false))}
-                                </div>
-                              </div>
-                              {renderWeekNav(foulPlayNavStart, setFoulPlayNavStart, foulPlayNavSpan, setFoulPlayNavSpan, setFoulPlayPeriod, setFoulPlayDateRange, foulPlayPeriod, foulPlayDateRange, { onPickRange: () => setShowFoulPlayDateRange(true) })}
-                            </div>
-                          }
+                          range={foulPlayRangeOf(orderFoulPlayDates)}
+                          toolbar={renderFoulPlayDateBar(orderFoulPlayDates, "foul-play-date-range-panel")}
                           onCheck={(orderId, repId, at) => setFollowUpCheckFor({ orderId, repId, focusAt: at })}
                           pickedRepId={followUpRepFilter}
                           onPickRep={(repId) => {
@@ -103083,6 +103121,11 @@ ${waybillLineItems(w).length > 1
         <FollowUpCheckModal orderId={followUpCheckFor.orderId} repId={followUpCheckFor.repId} focusAt={followUpCheckFor.focusAt}
           onClose={() => setFollowUpCheckFor(null)}
           onOpenOrder={(id) => { setFollowUpCheckFor(null); openAdminOrderDetail(id); }} />
+      )}
+      {cartCheckFor && (currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager") && (
+        <FollowUpCheckModal kind="cart" orderId={cartCheckFor.cartId} repId={cartCheckFor.repId} focusAt={cartCheckFor.focusAt}
+          onClose={() => setCartCheckFor(null)}
+          onOpenOrder={(id) => { setCartCheckFor(null); setSelectedCartId(id); setModal("cartDetails"); }} />
       )}
 
       {managerActionDialog && (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Info, Mic, MicOff, ShieldAlert, X } from "lucide-react";
-import { followUpKpiApi, type FollowUpCheck, type FollowUpCheckFlag } from "../lib/api";
+import { cartsApi, followUpKpiApi, type FollowUpCheck, type FollowUpCheckFlag } from "../lib/api";
 
 // Leaders' follow-up check (Bright, 15 Dec 2026): tap a log on the Daily Log
 // grid → everything this rep did on the order, the timings, and anything that
@@ -112,7 +112,7 @@ function SlotCompare({ slot, savedTime, otherDay, note }: { slot: Slot; savedTim
 }
 
 /** The logs behind a burst / same-words flag: time, gap to the one before, customer, words. */
-function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (orderId: string, savedAt: string) => void }) {
+function FlagEvidence({ flag, onCheck, noun = "order" }: { flag: FollowUpCheckFlag; onCheck: (orderId: string, savedAt: string) => void; noun?: "order" | "cart" }) {
   const logs = flag.logs ?? [];
   const burst = flag.code === "burst";
   const gapText = (a: string, b: string) => { const g = Math.round((Date.parse(b) - Date.parse(a)) / 1000); return g < 60 ? `${g} seconds` : `${Math.floor(g / 60)} min`; };
@@ -139,8 +139,8 @@ function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (or
           const card = (
             <>
               <span className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-black text-gray-900 dark:text-slate-50">{l.customer || "Customer"} <span className="font-semibold text-gray-400">#{l.orderId}</span></span>
-                {self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This order</span> : <span className="inline-flex shrink-0 items-center text-[11px] font-bold text-violet-700 dark:text-violet-300">Open<ChevronRight className="h-4 w-4" /></span>}
+                <span className="min-w-0 flex-1 truncate text-[13px] font-black text-gray-900 dark:text-slate-50">{l.customer || "Customer"} {noun !== "cart" && <span className="font-semibold text-gray-400">#{l.orderId}</span>}</span>
+                {self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This {noun}</span> : <span className="inline-flex shrink-0 items-center text-[11px] font-bold text-violet-700 dark:text-violet-300">Open<ChevronRight className="h-4 w-4" /></span>}
               </span>
               <span className="mt-1 flex items-start gap-1.5 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[12px] font-bold text-white">
                 <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" />
@@ -169,7 +169,7 @@ function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (or
             {burst && <span className={`w-14 shrink-0 text-right text-[11px] font-bold ${gap !== null && gap <= 30 ? "text-rose-600" : "text-gray-400"}`}>{gap === null ? "" : gap < 60 ? `+${gap}s` : `+${Math.floor(gap / 60)}m ${gap % 60}s`}</span>}
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{l.customer || "Customer"} <span className="font-semibold text-gray-400">#{l.orderId}</span></span>
+                <span className="truncate text-[12.5px] font-bold text-gray-900 dark:text-slate-50">{l.customer || "Customer"} {noun !== "cart" && <span className="font-semibold text-gray-400">#{l.orderId}</span>}</span>
                 {i > 0 && logs[i - 1].orderId === l.orderId && <span className="shrink-0 rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">Same customer again</span>}
               </span>
               {l.slot && (() => {
@@ -185,7 +185,7 @@ function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (or
               })()}
               <span className="block truncate text-[11.5px] font-semibold text-gray-500 dark:text-slate-400">{l.outcome || "No words"} · {l.channels.map((c) => CHANNEL[c] ?? c).join(", ") || "no channel"}</span>
             </span>
-            {l.self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This order</span> : <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" />}
+            {l.self ? <span className="shrink-0 rounded-md bg-violet-600 px-1.5 py-0.5 text-[10.5px] font-black text-white">This {noun}</span> : <ChevronRight className="h-4 w-4 shrink-0 text-gray-300" />}
           </>
         );
         const cls = `flex w-full items-center gap-2 border-t border-gray-100 px-2.5 py-2 text-left first:border-t-0 dark:border-slate-800 ${l.self ? "bg-violet-50/70 dark:bg-violet-500/10" : ""}`;
@@ -202,9 +202,12 @@ function FlagEvidence({ flag, onCheck }: { flag: FollowUpCheckFlag; onCheck: (or
   );
 }
 
-export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propFocusAt, onClose, onOpenOrder }: {
+export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propFocusAt, onClose, onOpenOrder, kind = "order" }: {
   orderId: string; repId: string | null; focusAt: string | null; onClose: () => void; onOpenOrder?: (orderId: string) => void;
+  /** "cart": an abandoned cart (orderId is the cart id). */
+  kind?: "order" | "cart";
 }) {
+  const noun = kind === "cart" ? "cart" : "order";
   // Orders opened from a flag's list stack up; Back returns to the one before.
   const [stack, setStack] = useState<Array<{ orderId: string; focusAt: string | null }>>([{ orderId: propOrderId, focusAt: propFocusAt }]);
   const { orderId, focusAt } = stack[stack.length - 1];
@@ -219,11 +222,11 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
     let live = true;
     setData(null); setError(""); setOpenFlag(null);
     bodyRef.current?.scrollTo({ top: 0 });
-    followUpKpiApi.check(orderId, repId)
+    (kind === "cart" ? cartsApi.followUpCheck : followUpKpiApi.check)(orderId, repId)
       .then((d) => { if (live) setData(d); })
       .catch((e: any) => { if (live) setError(e?.message || "Could not load the follow-up check."); });
     return () => { live = false; };
-  }, [orderId, repId]);
+  }, [orderId, repId, kind]);
   const checkOrder = (id: string, savedAt: string) => setStack((s) => [...s, { orderId: id, focusAt: savedAt }]);
   const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
 
@@ -267,10 +270,10 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
           <div className="min-w-0 flex-1">
             <h3 id="fu-check-title" className="m-0 truncate text-[17px] font-black text-gray-900 dark:text-slate-50">Follow-up check{data ? ` · ${data.rep.name}` : ""}</h3>
             <p className="m-0 mt-0.5 truncate text-[12.5px] font-semibold text-gray-500 dark:text-slate-400">
-              {data ? `${data.order.customer || "Customer"} · #${data.order.id}${data.order.product ? ` · ${data.order.product}` : ""}` : `Order #${orderId}`}
+              {data ? `${kind === "cart" ? "Abandoned cart · " : ""}${data.order.customer || "Customer"}${kind === "cart" ? "" : ` · #${data.order.id}`}${data.order.product ? ` · ${data.order.product}` : ""}` : kind === "cart" ? "Abandoned cart" : `Order #${orderId}`}
             </p>
           </div>
-          {onOpenOrder && <button type="button" onClick={() => onOpenOrder(orderId)} className="!min-h-0 hidden items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-[12px] font-bold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 sm:inline-flex"><ExternalLink className="h-3.5 w-3.5" />Open order</button>}
+          {onOpenOrder && <button type="button" onClick={() => onOpenOrder(orderId)} className="!min-h-0 hidden items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-[12px] font-bold text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 sm:inline-flex"><ExternalLink className="h-3.5 w-3.5" />Open {noun}</button>}
           <button type="button" onClick={onClose} aria-label="Close" className="!min-h-0 grid h-9 w-9 place-items-center rounded-xl text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-800"><X className="h-5 w-5" /></button>
         </div>
 
@@ -303,17 +306,22 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
                 <Tile label="Assigned" value={dateTime(f.assignedAt)} />
                 <Tile label="First follow-up" value={hours(f.hoursToFirst)} note={f.firstLogAt ? `after assigning · ${dateTime(f.firstLogAt)}` : "never logged"} tone={f.hoursToFirst === null || f.hoursToFirst > 24 ? "warn" : undefined} />
                 <Tile label="Days logged" value={`${f.daysLogged} of ${f.workingDays}`} note={`${f.logs} log${f.logs === 1 ? "" : "s"} · working days`} tone={f.daysLogged < f.workingDays - 1 ? "warn" : undefined} />
-                <Tile label="Longest gap" value={`${f.longestGapDays} day${f.longestGapDays === 1 ? "" : "s"}`} note={f.missedDays ? `${f.missedDays} missed day${f.missedDays === 1 ? "" : "s"} fined` : "no fined days"} tone={f.longestGapDays >= 2 ? "bad" : undefined} />
+                <Tile label="Longest gap" value={`${f.longestGapDays} day${f.longestGapDays === 1 ? "" : "s"}`} note={kind === "cart" ? (f.missedDays ? `${f.missedDays} working day${f.missedDays === 1 ? "" : "s"} with no log` : "logged every working day") : f.missedDays ? `${f.missedDays} missed day${f.missedDays === 1 ? "" : "s"} fined` : "no fined days"} tone={f.longestGapDays >= 2 ? "bad" : undefined} />
               </div>
 
               {/* What can't be checked */}
               <div className="fu-check-in mt-3 flex flex-col gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-[12px] font-semibold text-gray-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                {kind === "cart" ? <>
+                  <span className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />Each log shows how long after tapping Call or WhatsApp in Protohub it was saved. "Talked to the customer" saved within seconds of tapping Call is not a real call.</span>
+                  <span className="flex items-start gap-2"><MicOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />Cart calls are not recorded, and WhatsApp chats leave no trace in Protohub, so the words are judged by their timing.</span>
+                </> : <>
                 <span className="flex items-start gap-2">{data.recorderOn ? <Mic className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <MicOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />}
                   {data.recorderOn
                     ? `Call recorder is on: ${data.recordedCalls} recorded call${data.recordedCalls === 1 ? "" : "s"} with this customer (${Math.round(data.talkTimeSeconds / 60)} min talk).`
                     : "Call recorder is off for this rep, so calls can't be checked against recordings."}
                 </span>
                 <span className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />Unanswered calls and WhatsApp messages leave no trace in Protohub, so "Not responding" logs are judged by their timing and words.</span>
+                </>}
                 {data.logsByOtherReps > 0 && <span className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" />{data.logsByOtherReps} log{data.logsByOtherReps === 1 ? " is" : "s are"} by another rep and not shown here.</span>}
               </div>
 
@@ -326,7 +334,7 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
                   </label>
                 )}
               </div>
-              {days.length === 0 && <p className="m-0 rounded-xl bg-white px-3 py-4 text-center text-[13px] font-semibold text-gray-500 dark:bg-slate-900">{data.timeline.length ? "No flagged logs." : "This rep has not logged a follow-up on this order."}</p>}
+              {days.length === 0 && <p className="m-0 rounded-xl bg-white px-3 py-4 text-center text-[13px] font-semibold text-gray-500 dark:bg-slate-900">{data.timeline.length ? "No flagged logs." : `This rep has not logged a follow-up on this ${noun}.`}</p>}
               <ol className="m-0 list-none space-y-4 p-0">
                 {days.map(([day, logs]) => (
                   <li key={day}>
@@ -342,6 +350,11 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                               <span className="rounded-md bg-gray-900 px-1.5 py-0.5 text-white dark:bg-slate-100 dark:text-slate-900">Saved {l.savedTime}{l.savedDay !== l.day ? ` on ${dayLabel(l.savedDay)}` : ""}</span>
                               {l.channels.map((c) => <span key={c} className="rounded-md bg-emerald-100 px-1.5 py-0.5 uppercase text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200">{CHANNEL[c] ?? c}</span>)}
+                              {kind === "cart" && (l.tapGapSeconds == null
+                                ? <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-100">No Call/WhatsApp tap</span>
+                                : <span className={`rounded-md px-1.5 py-0.5 ${l.reached && l.tapChannel === "call" && l.tapGapSeconds < 45 ? "bg-rose-600 text-white" : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-200"}`}>
+                                    Tapped {l.tapChannel === "whatsapp" ? "WhatsApp" : l.tapChannel === "sms" ? "SMS" : "Call"} {l.tapGapSeconds < 60 ? `${l.tapGapSeconds} s` : l.tapGapSeconds < 3600 ? `${Math.round(l.tapGapSeconds / 60)} min` : `${Math.round(l.tapGapSeconds / 360) / 10} h`} before saving
+                                  </span>)}
                               {l.reached && <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-400/15 dark:text-sky-200">Reached</span>}
                               {focused && <span className="ml-auto rounded-md bg-violet-600 px-1.5 py-0.5 text-white">The one you tapped</span>}
                             </div>
@@ -368,7 +381,7 @@ export function FollowUpCheckModal({ orderId: propOrderId, repId, focusAt: propF
                                           <span className="ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-md bg-white/70 px-1.5 py-0.5 text-[10.5px] font-black dark:bg-white/10">{open ? "Hide" : `See all ${x.logs!.length}`}<ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} /></span>
                                         </button>
                                       ) : <div className="flex items-start gap-1.5">{body}</div>}
-                                      {open && <FlagEvidence flag={x} onCheck={checkOrder} />}
+                                      {open && <FlagEvidence flag={x} onCheck={checkOrder} noun={noun} />}
                                     </li>
                                   );
                                 })}
