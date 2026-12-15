@@ -6912,7 +6912,7 @@ export type WaybillCostDetail = {
   waybill: {
     id: string; status: string; sentOn: string | null; receivedOn: string | null; route: string;
     fromAgent: { id: string; name: string } | null; toAgent: { id: string; name: string } | null;
-    products: Array<{ productId: string; productName: string; quantity: number; main: boolean }>; usesCosts: boolean; carryOver?: boolean; locked: boolean;
+    products: Array<{ productId: string; productName: string; quantity: number; main: boolean; share?: number }>; usesCosts: boolean; carryOver?: boolean; locked: boolean;
   };
   costs: WaybillCostRow[]; wallet: WaybillCostWallet[];
 };
