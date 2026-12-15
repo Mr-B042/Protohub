@@ -1,3 +1,4 @@
+import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason } from "./components/FestiveSeason";
 import WaybillDetailsView from "./components/WaybillDetailsView";
 import { CallRecordingsList } from "./components/CallRecordingsList";
 import { rememberWhatsAppCall } from "./lib/call-recorder";
@@ -9256,6 +9257,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // helper can read it, including the ones defined outside this component.
   const moneyHidden = useSyncExternalStore(subscribeMoneyHidden, isMoneyHidden);
   const [collapsed, setCollapsed] = useState(false);
+  const festive = useFestiveSeason();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [branchOptions, setBranchOptions] = useState<BranchWorkspace[]>([]);
   const [activeBranchId, setActiveBranchId] = useState(() => {
@@ -78269,6 +78271,7 @@ ${waybillLineItems(w).length > 1
       >
         {/* Logo */}
         <div className={`flex items-center border-b border-white/10 shrink-0 ${collapsed ? "justify-center px-2 pb-3" : "gap-3 px-5 pb-5"}`}>
+          <span className="relative shrink-0">
           {companyLogo ? (
             <img
               src={companyLogo}
@@ -78281,6 +78284,8 @@ ${waybillLineItems(w).length > 1
               {(companyName || "P").charAt(0).toUpperCase()}
             </div>
           )}
+          {festive.active && <SantaHat small={collapsed} />}
+          </span>
           {!collapsed && (
             <div className="flex flex-col">
               <span className="font-bold text-[15px] leading-tight text-white">{companyName || "Protohub"}</span>
@@ -78298,6 +78303,7 @@ ${waybillLineItems(w).length > 1
             <X className="w-5 h-5" />
           </button>
         </div>
+        {festive.active && <FestiveGreeting collapsed={collapsed} snowOn={festive.snowOn} onToggleSnow={festive.toggleSnow} />}
 
         {/* Branch picker, phone only.
             ⚠️ THE TOP BAR'S PICKER IS `hidden sm:flex`, SO IT DOES NOT EXIST
@@ -78784,6 +78790,7 @@ ${waybillLineItems(w).length > 1
       <div style={{ overflowX: "clip", paddingTop: "var(--sat)" }} className={`flex-1 flex flex-col min-w-0 ${collapsed ? "lg:ml-[72px]" : "lg:ml-[280px]"} ${repGoldHonorActive ? "bg-gradient-to-b from-amber-50/60 via-transparent to-transparent" : ""}`}>
         {/* Top Bar */}
         <header style={{ top: "var(--sat)" }} className={`app-topbar fixed inset-x-0 top-0 z-30 h-14 bg-white border-b border-gray-200 px-4 flex items-center justify-between shrink-0 overflow-visible lg:right-0 lg:z-40 ${collapsed ? "lg:left-[72px]" : "lg:left-[280px]"} ${isSpying ? "!top-9" : ""} ${repGoldHonorActive ? "!border-b-2 !border-amber-300/60 bg-gradient-to-r from-amber-50/80 via-white to-amber-50/80" : ""}`}>
+          {festive.active && <FestiveLights />}
           <div className="flex items-center gap-2 lg:hidden">
             <button
               type="button"
@@ -79046,6 +79053,7 @@ ${waybillLineItems(w).length > 1
         {/* Page Content Scrollable Area */}
         {/* Smart sticky filter bars + column headings on every long table (Bright, 21 Nov 2026). */}
         <SmartSticky />
+        {festive.snowOn && <FestiveSnow />}
         <main
           ref={mainScrollRef}
           className={`app-main-scroll flex-1 min-h-0 overscroll-y-contain overflow-y-auto px-4 pt-16 pb-2 sm:pb-3 lg:overflow-visible lg:overscroll-auto lg:px-8 lg:pb-8 lg:pt-[5.5rem] ${isSpying && repGoldHonorActive ? "!pt-[8.75rem] sm:!pt-[6.25rem] lg:!pt-[7.75rem]" : isSpying ? "!pt-[6.25rem] lg:!pt-[7.75rem]" : repGoldHonorActive ? "!pt-28 sm:!pt-16 lg:!pt-[5.5rem]" : ""}`}
