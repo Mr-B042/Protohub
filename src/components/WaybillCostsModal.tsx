@@ -118,7 +118,30 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
     try {
       const r = await waybillCostsApi.save(waybill.id, entries);
       onSaved(mode === "receive" ? (r.total > 0 ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`);
-    } catch (err) { setError((err as Error).message || "The costs were not saved. Try again."); }
+    } catch (err) {
+      const message = (err as Error).message || "";
+      // "Already saved" means the database already holds these costs (another tap
+      // or another person got there first). Look at what is saved: when it is what
+      // was typed, carry on instead of stopping the person (15 Dec 2026).
+      if (/already saved|duplicate key/i.test(message)) {
+        try {
+          const saved = await waybillCostsApi.get(waybill.id);
+          const same = entries.every((e) => {
+            const row = saved.costs.find((c) => c.kind === e.kind);
+            if (e.amount === null) return !row;
+            return Boolean(row) && Math.abs(Number(row!.amount) - e.amount) < 0.01 && (row!.paidBy ?? null) === (e.paidBy ?? null) && (e.paidBy !== "agent" || (row!.paidByAgentId ?? null) === (e.paidByAgentId ?? null));
+          });
+          if (same) {
+            const total = saved.costs.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+            onSaved(mode === "receive" ? (total > 0 ? `Costs logged (${money(total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(total)} in all.`);
+            return;
+          }
+          setError("Someone else changed this waybill's costs while you were typing. Close this window, open it again to see what is saved now, then fix anything that is wrong and save.");
+          return;
+        } catch { /* fall through to the server's message */ }
+      }
+      setError(message || "The costs were not saved. Try again.");
+    }
     finally { savingRef.current = false; setSaving(false); }
   };
 
