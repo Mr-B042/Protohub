@@ -19,6 +19,7 @@ import { logger } from "../lib/logger.js";
 import { syncOrderDeliveryExpense } from "../lib/order-delivery-expense.js";
 import { supabase } from "../lib/supabase.js";
 import { applyBranchScope, requireAuth, requireRole, scopeOf } from "../middleware/auth.js";
+import { winBackProblem } from "../lib/win-back.js";
 import { isFrontlineRepRole } from "../lib/roles.js";
 import {
   sendOrderStatusEmail, sendNewOrderEmail,
@@ -2554,6 +2555,35 @@ router.patch("/:id/date", requireRole("Owner", "Admin"), async (req, res) => {
 
 // Owner approves or rejects a pending remittance variance (the cash is already
 // recorded — this is the after-the-fact sign-off). Owner-only.
+// Win back or not (Bright, 15 Dec 2026): sort a failed or cancelled order into
+// "can win back" or "can't", with a listed reason. A rep may sort only their own.
+router.post("/:id/win-back", requireRole("Owner", "Admin", "Manager", "Sales Rep", "Recovery Rep", "Head of Sales"), async (req, res) => {
+  const decision = req.body?.decision ?? null;
+  const reason = req.body?.reason ?? null;
+  const note = typeof req.body?.note === "string" ? req.body.note.trim() : null;
+  const { data: order, error: loadError } = await supabase
+    .from("orders").select("id, status, assigned_rep_id")
+    .eq("id", req.params.id).eq("org_id", req.user!.orgId).maybeSingle();
+  if (loadError) { res.status(500).json({ error: loadError.message }); return; }
+  if (!order) { res.status(404).json({ error: "Order not found. Refresh the page and try again." }); return; }
+  const scopeRole = req.user!.effectiveUserRole ?? req.user!.role;
+  const scopeId = req.user!.effectiveUserId ?? req.user!.id;
+  if (isFrontlineRepRole(scopeRole) && order.assigned_rep_id !== scopeId) {
+    res.status(403).json({ error: "You can only sort orders assigned to you. Ask a manager to sort this one." });
+    return;
+  }
+  const problem = winBackProblem({ decision, reason, note, status: String(order.status ?? "") });
+  if (problem) { res.status(400).json({ error: problem }); return; }
+  const now = new Date().toISOString();
+  const patch = decision === null
+    ? { win_back: null, win_back_reason: null, win_back_note: null, win_back_by: null, win_back_by_name: null, win_back_at: null }
+    : { win_back: decision, win_back_reason: reason, win_back_note: note || null, win_back_by: req.user!.id, win_back_by_name: req.user!.name ?? null, win_back_at: now };
+  const { data, error } = await supabase.from("orders").update({ ...patch, updated_at: now })
+    .eq("id", req.params.id).eq("org_id", req.user!.orgId).select().single();
+  if (error) { res.status(500).json({ error: error.message }); return; }
+  res.json(data);
+});
+
 router.patch("/:id/remittance-variance", requireRole("Owner"), async (req, res) => {
   const action = req.body?.action;
   if (action !== "approve" && action !== "reject") {

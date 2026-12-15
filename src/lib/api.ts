@@ -2103,6 +2103,8 @@ export const ordersApi = {
   update: (id: string, body: unknown) => patch<any>(`/api/orders/${id}`, body),
   reviewRemittanceVariance: (id: string, body: { action: "approve" | "reject"; note?: string }) =>
     patch<any>(`/api/orders/${id}/remittance-variance`, body),
+  winBack: (id: string, body: { decision: "can_win" | "cannot_win" | null; reason?: string | null; note?: string | null }) =>
+    post<any>(`/api/orders/${encodeURIComponent(id)}/win-back`, body),
   openRemittanceForEdit: (orderIds: string[]) => post<{ opened: number }>("/api/orders/open-remittance", { orderIds }),
   delete: (id: string) => del<void>(`/api/orders/${id}`),
   audit: (id: string) => get<any[]>(`/api/orders/${id}/audit`),

@@ -851,6 +851,8 @@ router.get("/candidates", requireRole("Owner", "Admin", "Manager", "Recovery Rep
         .eq("org_id", orgId)
         .or(`status.in.(${CANDIDATE_STATUSES.join(",")}),call_outcome.eq.Product Unavailable`)
         .neq("review_hold", true)
+        // "Can't win back" orders are settled: they are not recovery work (15 Dec 2026).
+        .or("win_back.is.null,win_back.neq.cannot_win")
         .order("updated_at", { ascending: false })
         .limit(500),
       repId ? openClaimCount(orgId, repId) : Promise.resolve(0)
@@ -1052,7 +1054,7 @@ router.get("/worklist", requireRole("Owner", "Admin", "Manager", "Recovery Rep")
 
     const { data, error } = await supabase
       .from("orders")
-      .select("id, customer, phone, status, amount, currency, product_name, state, city, call_outcome, response, scheduled_date, next_follow_up_at, created_at, updated_at, delivered_date, assigned_rep_id, review_hold").neq("launch_stage", silentFilterFor(scopeOf(req).role))
+      .select("id, customer, phone, status, amount, currency, product_name, state, city, call_outcome, response, scheduled_date, next_follow_up_at, created_at, updated_at, delivered_date, assigned_rep_id, win_back, review_hold").neq("launch_stage", silentFilterFor(scopeOf(req).role))
       .eq("org_id", orgId)
       .order("created_at", { ascending: false })
       .limit(4000);
@@ -1129,6 +1131,9 @@ router.get("/worklist", requireRole("Owner", "Admin", "Manager", "Recovery Rep")
       }
 
       if (status === "Postponed") return isLapsedPostponement(order) ? "rescheduled" : null;
+
+      // Sorted as "can't win back" on Closed Orders: settled, not recovery work.
+      if (order.win_back === "cannot_win") return null;
 
       // Everything below here is Failed or Cancelled. The outcome decides WHY
       // it died, which is what the rep needs before dialling - so unreachable
