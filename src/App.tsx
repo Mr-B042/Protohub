@@ -36789,7 +36789,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // stuck, etc.) before deciding to Release or Reject the new one.
     const phoneLast10 = (phone?: string | null) => (phone ?? "").replace(/\D/g, "").slice(-10);
     const reviewHoldRows = trackedOrders
-      .filter((order) => order.reviewHold && needsAttentionInScope(order.createdAt))
+      // Rejected duplicates are Cancelled but keep review_hold (so they stay out of every
+      // count) - they are decided, so they leave this list.
+      .filter((order) => order.reviewHold && (order.status ?? "New") !== "Cancelled" && needsAttentionInScope(order.createdAt))
       .map((order) => {
         const targetPhone = phoneLast10(order.phone);
         const heldCreatedMs = new Date(order.createdAt ?? "").getTime();
@@ -78151,7 +78153,7 @@ ${waybillLineItems(w).length > 1
     // and the cards disagree - which is exactly the bug that had the badge
     // showing 194 against a card showing 46.
     const inScope = needsAttentionInScope;
-    const reviewHold = trackedOrders.filter((order) => order.reviewHold && inScope(order.createdAt)).length;
+    const reviewHold = trackedOrders.filter((order) => order.reviewHold && (order.status ?? "New") !== "Cancelled" && inScope(order.createdAt)).length;
     const skippedDeduction = trackedOrders.filter((order) => order.status === "Delivered" && order.stockReconciliationStatus === "exception" && inScope(order.deliveredDate, order.createdAt)).length;
     const stockMismatch = new Set(stockMismatchRows.filter((row) => inScope(row.deliveredDate)).map((row) => row.orderId)).size;
     const unassigned = trackedOrders.filter((order) => {
@@ -81232,7 +81234,7 @@ ${waybillLineItems(w).length > 1
                               <span className={`rounded-full px-3.5 py-2 text-xs font-black ${orderStatusPillClass(status, order.callOutcome)}`}>
                                 {orderStatusLabelFor(order)}
                               </span>
-                              {order.reviewHold && (
+                              {order.reviewHold && (order.status ?? "New") !== "Cancelled" && (
                                 <span
                                   className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
                                   title={order.reviewReason || "Held for review - possible duplicate"}
@@ -81519,7 +81521,7 @@ ${waybillLineItems(w).length > 1
                                   </span>
                                 )}
                                 {renderSameCustomerChip(order, "mt-1")}
-                                {order.reviewHold && (
+                                {order.reviewHold && (order.status ?? "New") !== "Cancelled" && (
                                   <span
                                     className="mt-1.5 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-800 dark:bg-amber-500/15 dark:text-amber-200"
                                     title={order.reviewReason || "Held for review - possible duplicate"}
@@ -105321,7 +105323,7 @@ ${waybillLineItems(w).length > 1
 	                    </div>
 	                  </div>
 	                )}
-	                {selectedOrder.reviewHold && (
+	                {selectedOrder.reviewHold && (selectedOrder.status ?? "New") !== "Cancelled" && (
 	                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
 	                    <div className="flex items-start gap-2.5">
 	                      <span className="text-lg leading-none">⏸</span>
