@@ -6805,6 +6805,16 @@ export type LoanInterestMode = "amount" | "percent" | "percent_month";
 export type LoanHealth = "paid_off" | "safe" | "tight" | "at_risk" | "overdue" | "not_started";
 export type LoanInstallmentState = "paid" | "part_paid" | "overdue" | "due_soon" | "upcoming";
 export type LoanInstallment = { position: number; dueOn: string; amount: number; paid: number; left: number; daysAway: number; state: LoanInstallmentState };
+/** A round's waybill fees, waybill by waybill (16 Dec 2026). */
+export type LoanFeeLine = {
+  waybillId: string; leg: "first" | "onward"; from: string; to: string; sentOn: string | null; receivedOn: string | null;
+  /** The whole waybill's fee, and the part this loan's pieces carry. */
+  waybillFee: number; loanFee: number; loanPieces: number; onBoardPieces: number;
+  products: Array<{ productName: string; pieces: number; main: boolean }>;
+  parts: Array<{ kind: string; amount: number; note: string | null; paidBy: string | null; loggedBy: string | null }>;
+};
+export type LoanFeeRound = { round: number; total: number; lines: LoanFeeLine[] };
+
 export type LoanRound = {
   round: number; pieces: number; arrived: number; sold: number; left: number; stockCost: number; fees: number; earned: number; paidIn: number;
   withAgent: number; costOfSold: number; waybills: number; firstArrived: string | null; lastSale: string | null; soldPct: number;
@@ -6884,7 +6894,7 @@ export type LoanSentOn = {
 };
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
-  track?: LoanOnTrack; sentOn?: LoanSentOn[];
+  track?: LoanOnTrack; sentOn?: LoanSentOn[]; feeRounds?: LoanFeeRound[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };

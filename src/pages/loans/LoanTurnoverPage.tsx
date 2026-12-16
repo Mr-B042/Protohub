@@ -16,6 +16,7 @@ import { RestockAdvice } from "./RestockAdvice";
 import { TurnForecast, turnForecastLine } from "./TurnForecast";
 import { askConfirm } from "../../lib/ask-confirm";
 import { OnTrackCard, SentOnPanel } from "./OnTrack";
+import { RoundFeesModal } from "./RoundFeesModal";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -568,8 +569,10 @@ function SoldWhere({ entry, open, setOpen }: { entry: LoanEntry; open: string | 
 function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: string; onTick: () => void }) {
   const s = entry.summary;
   const target = Math.max(1, s.targetTurnovers);
+  const [feesRound, setFeesRound] = useState<number | null>(null);
   return (
     <div className="space-y-4">
+      {feesRound !== null && <RoundFeesModal entry={entry} round={feesRound} onClose={() => setFeesRound(null)} />}
       <TurnForecast entry={entry} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-violet-100 bg-gradient-to-b from-violet-50 to-white p-5 text-center dark:border-violet-500/20 dark:from-violet-500/10 dark:to-slate-900">
@@ -602,7 +605,12 @@ function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: strin
                   <dt className="text-gray-500">Pieces</dt><dd className="m-0 text-right font-bold">{pcs(r.sold)} / {pcs(r.pieces)}</dd>
                   <dt className="text-gray-500">Money from sales</dt><dd className="m-0 text-right font-bold">{money(r.earned)}</dd>
                   <dt className="text-gray-500">Paid in</dt><dd className="m-0 text-right font-bold text-emerald-700">{money(r.paidIn)}</dd>
-                  <dt className="text-gray-500">Waybills</dt><dd className="m-0 text-right font-bold">{r.waybills}{r.fees > 0 ? ` · fees ${money(r.fees)}` : ""}</dd>
+                  <dt className="text-gray-500">Waybills</dt><dd className="m-0 text-right font-bold">
+                    <button type="button" onClick={() => setFeesRound(r.round)} title="See every waybill fee"
+                      className="!min-h-0 inline-flex items-center gap-1 rounded-md px-1 text-violet-700 underline decoration-dotted underline-offset-2 hover:bg-violet-50 dark:text-violet-300">
+                      {r.waybills}{r.fees > 0 ? ` · fees ${money(r.fees)}` : ""}<ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </dd>
                   <dt className="text-gray-500">Arrived</dt><dd className="m-0 text-right font-bold">{shortDay(r.firstArrived)}</dd>
                 </dl>
               </div>

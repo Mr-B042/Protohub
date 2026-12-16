@@ -12,7 +12,7 @@ import { mainProductIds } from "./waybill-cost-book.js";
 import { isStockWaybill, shareWaybillCost } from "./waybill-cost-rules.js";
 import {
   DEFAULT_LEAD_DAYS, addDays, countsAsPiece, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, onTrack, summarizeLoan, sundayOf,
-  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
+  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer, type LotResult
 } from "./loan-model.js";
 import { CHECK_WEEKS, PREDICT_WEEKS, predictLoan, type HistoryMove, type HistorySale } from "./loan-predict.js";
 
@@ -245,6 +245,14 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
 
   const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfersUsed);
 
+  // Each waybill's cost parts and who paid them, for the round fee breakdown (16 Dec 2026).
+  const feeWaybillIds = [...new Set(matched.map((l) => l.waybillId))];
+  const costPartRows = feeWaybillIds.length
+    ? await inChunks<any>(feeWaybillIds, (part) => supabase.from("waybill_costs")
+      .select("waybill_id, kind, amount, note, paid_by, paid_by_agent_id, logged_by_name").eq("org_id", args.orgId).in("waybill_id", part), "waybill cost parts")
+    : [];
+  const transferById = new Map(transfers.map((t) => [t.waybillId, t]));
+
   // History for predictions: each order's money (after the agent's fee) split
   // over its products by cost, the same rule as the loan's own sales.
   const history: HistorySale[] = historyLines.flatMap(({ row, lines }) => {
@@ -352,8 +360,38 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       const used = loanCost ?? tickedCostEach;
       return { round: p.round, productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
     }).sort((a, b) => a.round - b.round || b.total - a.total);
+    // Round fees, waybill by waybill: what each waybill cost, and the part this loan carries.
+    const PAYER: Record<string, string> = { manager_wallet: "Manager expense wallet", office: "Office", company: "Company account", agent: "Agent" };
+    const feeRounds = summary.rounds.map((rd) => {
+      const byWaybill = new Map<string, LotResult[]>();
+      for (const l of mine.filter((x) => x.round === rd.round)) byWaybill.set(l.waybillId, [...(byWaybill.get(l.waybillId) ?? []), l]);
+      const lines = [...byWaybill.entries()].map(([wid, ls]) => {
+        const onward = Boolean(ls[0].forwardedFrom);
+        const t = transferById.get(wid);
+        const w = waybillById.get(wid);
+        const loanMain = ls.filter((l) => countsAsPiece(l)).reduce((x, l) => x + l.pieces, 0);
+        const onBoardMain = onward
+          ? (t?.lines ?? []).filter((x) => mainIds.has(x.productId)).reduce((x, l) => x + l.pieces, 0)
+          : waybillItems(w ?? {}).filter((i) => mainIds.has(i.productId)).reduce((x, i) => x + i.quantity, 0);
+        const parts = costPartRows.filter((c) => String(c.waybill_id) === wid && num(c.amount) > 0).map((c) => ({
+          kind: String(c.kind), amount: num(c.amount), note: c.note ? String(c.note) : null,
+          paidBy: c.paid_by === "agent" ? `${labels.agent.get(String(c.paid_by_agent_id ?? ""))?.name ?? "Agent"} (agent)` : c.paid_by ? PAYER[String(c.paid_by)] ?? String(c.paid_by) : null,
+          loggedBy: c.logged_by_name ? String(c.logged_by_name) : null
+        }));
+        return {
+          waybillId: wid, leg: onward ? "onward" as const : "first" as const,
+          from: onward ? ls[0].forwardedFrom!.hubLabel : "Your store", to: ls[0].hubLabel,
+          sentOn: ls[0].dispatchedOn ?? null, receivedOn: ls[0].receivedOn ?? null,
+          waybillFee: onward ? num(t?.fee) : num(w?.waybill_fee), loanFee: Math.round(ls.reduce((x, l) => x + l.ownFee, 0)),
+          loanPieces: loanMain, onBoardPieces: onBoardMain || loanMain,
+          products: ls.map((l) => ({ productName: l.productName, pieces: l.pieces, main: countsAsPiece(l) })),
+          parts
+        };
+      }).sort((a, b) => (a.leg === b.leg ? String(a.sentOn).localeCompare(String(b.sentOn)) : a.leg === "first" ? -1 : 1));
+      return { round: rd.round, total: rd.fees, lines };
+    });
     return {
-      loan, summary, prediction, products, track, sentOn,
+      loan, summary, prediction, products, track, sentOn, feeRounds,
       hubs: hubRows(mine),
       waybills: ticks.map((t) => {
         const w = waybillById.get(String(t.waybill_id));
