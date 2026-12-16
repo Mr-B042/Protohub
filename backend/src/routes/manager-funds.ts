@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { recomputeWaybillWeek } from "../lib/waybill-costs.js";
-import { WAYBILL_COSTS_FROM, usesWaybillCosts } from "../lib/waybill-cost-rules.js";
+import { COST_LABEL, WAYBILL_COSTS_FROM, costDay, usesWaybillCosts } from "../lib/waybill-cost-rules.js";
 import { bookWaybillCosts } from "../lib/waybill-cost-book.js";
 import { Router, type Request } from "express";
 import { z } from "zod";
@@ -139,7 +139,7 @@ async function ensureWeek(orgId: string, branchId: string, managerId: string, wa
   return (await resolveOpening(orgId, branchId, managerId, weekStart)).row;
 }
 
-const TXN_COLUMNS = "id, manager_id, wallet_account_id, week_start, kind, category, product_id, product_splits, waybill_own_cost, amount, occurred_at, description, paid_to, payment_method, reference, order_ids, counterparty_account_id, evidence, expense_id, waybill_ids, transfer_id, remittance_transaction_ids, claimed_remittances, status, return_reason, void_reason, voided_at, adjusts_transaction_id, version, created_by, created_by_name, created_at, updated_at";
+const TXN_COLUMNS = "id, manager_id, wallet_account_id, week_start, kind, category, product_id, product_splits, waybill_own_cost, amount, occurred_at, description, paid_to, payment_method, reference, order_ids, counterparty_account_id, evidence, expense_id, waybill_ids, transfer_id, remittance_transaction_ids, claimed_remittances, status, return_reason, void_reason, voided_at, adjusts_transaction_id, version, created_by, created_by_name, created_at, updated_at, auto_from_waybill, auto_logged_by_name, auto_synced_amount, auto_checked_at, auto_checked_by_name";
 
 const toFundTxn = (row: any): FundTxn => ({
   id: row.id, kind: row.kind, category: row.category ?? null, amount: Number(row.amount ?? 0), occurredAt: row.occurred_at,
@@ -180,6 +180,11 @@ const mapTxn = (row: any, settings: FundSettings, countedOnOrders = 0) => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   missingProof: missingProof(toFundTxn(row), settings),
+  /** Made by itself from a waybill's costs paid from this wallet (16 Dec 2026). */
+  autoFromWaybill: row.auto_from_waybill ?? null,
+  autoLoggedByName: row.auto_logged_by_name ?? null,
+  autoCheckedAt: row.auto_checked_at ?? null,
+  autoCheckedByName: row.auto_checked_by_name ?? null,
   /** A customer payment that moved the order's existing payment into the wallet (no new income). */
   movedExistingPayment: Array.isArray(row.claimed_remittances) && row.claimed_remittances.length > 0
 });
@@ -271,6 +276,7 @@ router.get("/week", requireRole(...LEADERSHIP), async (req, res) => {
     // A Manager only ever sees her own wallet.
     if (scopeOf(req).role === "Manager" && manager.id !== scopeOf(req).id) throw httpError(403, "You can only see your own wallet.");
 
+    try { await catchUpWalletWaybills(orgId, branchId); } catch (err) { console.warn("[manager-funds] wallet catch-up failed", err); }
     const fund = await loadFundWeek(orgId, branchId, manager.id, weekStart);
     const [{ data: accounts, error: accountsError }, { data: adjustments, error: adjustmentError }] = await Promise.all([
       supabase.from("bank_accounts").select("id, name, bank_name, holder_user_id").eq("org_id", orgId).eq("branch_id", branchId).eq("active", true),
@@ -1042,6 +1048,8 @@ router.patch("/transactions/:id", requireRole("Manager", "Admin"), async (req, r
       waybill_ids: waybillIds,
       // Fixing a returned entry puts it back in line for the owner.
       status: "recorded",
+      // Editing an entry made from a waybill means she has looked at it.
+      ...(row.auto_from_waybill ? { auto_checked_at: new Date().toISOString(), auto_checked_by_name: req.user!.name ?? "Manager" } : {}),
       version: Number(row.version ?? 1) + 1,
       updated_at: new Date().toISOString()
     }).eq("id", row.id).eq("version", row.version).select("id");
@@ -1360,6 +1368,136 @@ router.put("/settings", requireRole("Owner"), async (req, res) => {
     res.json({ ok: true });
   } catch (error: any) {
     sendError(res, error, "Could not save the proof rules.");
+  }
+});
+
+// ── Waybill costs paid from the wallet land here by themselves ──────────────
+// (Bright, 16 Dec 2026). The Inventory Manager logs a waybill's costs once; the
+// part "paid from Manager wallet" becomes a wallet expense marked "from
+// waybill" for the manager to check, edit or remove. It follows the waybill
+// only when the waybill's wallet total changes, so her own edit is kept. A
+// waybill she already logged herself, or whose entry she removed at the same
+// amount, is left alone.
+
+async function branchManagerWallet(orgId: string, branchId: string) {
+  const { data, error } = await supabase.from("bank_accounts").select("id, holder_user_id")
+    .eq("org_id", orgId).eq("branch_id", branchId).eq("active", true).eq("bank_name", "Manager wallet").not("holder_user_id", "is", null);
+  if (error) throw error;
+  const rows = (data ?? []) as Array<{ id: string; holder_user_id: string }>;
+  if (rows.length <= 1) return rows[0] ? { id: rows[0].id, managerId: rows[0].holder_user_id } : null;
+  // Several wallets: the one held by a Manager, else none (we would be guessing).
+  const { data: users, error: usersError } = await supabase.from("users").select("id, role").in("id", rows.map((row) => row.holder_user_id));
+  if (usersError) throw usersError;
+  const managers = ((users ?? []) as any[]).filter((user) => user.role === "Manager");
+  if (managers.length !== 1) return null;
+  const row = rows.find((item) => item.holder_user_id === managers[0].id)!;
+  return { id: row.id, managerId: row.holder_user_id };
+}
+
+async function weekOpen(orgId: string, branchId: string, managerId: string, weekStart: string) {
+  const [status, resolved] = await Promise.all([companyStatus(orgId, branchId, weekStart), resolveOpening(orgId, branchId, managerId, weekStart)]);
+  return fundsEditable(status, !!resolved.row?.locked_at).ok;
+}
+
+export type WalletAutoResult = { action: "added" | "updated" | "removed" | "none"; amount: number; note?: string };
+
+export async function syncWalletFromWaybill(orgId: string, waybillId: string, byName: string): Promise<WalletAutoResult> {
+  const { data: w, error: wError } = await supabase.from("waybill_records")
+    .select("id, branch_id, status, from_location, to_location, received_date, dispatched_date, created_at").eq("org_id", orgId).eq("id", waybillId).maybeSingle();
+  if (wError) throw wError;
+  if (!w || !w.branch_id) return { action: "none", amount: 0 };
+  const { data: costs, error: costError } = await supabase.from("waybill_costs").select("kind, amount, paid_by").eq("org_id", orgId).eq("waybill_id", waybillId);
+  if (costError) throw costError;
+  const walletCosts = ((costs ?? []) as any[]).filter((c) => c.paid_by === "manager_wallet" && Number(c.amount) > 0);
+  const amount = w.status === "Cancelled" ? 0 : round(walletCosts.reduce((sum, c) => sum + Number(c.amount), 0));
+
+  const { data: linkedRows, error: linkedError } = await supabase.from("manager_fund_transactions")
+    .select("id, status, amount, auto_from_waybill, auto_synced_amount, week_start, version, manager_id").eq("org_id", orgId).overlaps("waybill_ids", [waybillId]);
+  if (linkedError) throw linkedError;
+  const linked = (linkedRows ?? []) as any[];
+  // She logged this waybill herself: nothing to add.
+  if (linked.some((row) => row.status !== "voided" && !row.auto_from_waybill)) return { action: "none", amount };
+  const live = linked.find((row) => row.status !== "voided" && row.auto_from_waybill === waybillId);
+  const route = [w.from_location, w.to_location].filter(Boolean).join(" → ");
+  const parts = walletCosts.map((c) => `${String(COST_LABEL[c.kind as keyof typeof COST_LABEL] ?? c.kind).toLowerCase()} ₦${Math.round(Number(c.amount)).toLocaleString("en-NG")}`).join(", ");
+  const description = `Waybill ${waybillId}${route ? ` · ${route}` : ""}${parts ? ` · ${parts}` : ""}`.slice(0, 500);
+
+  if (live) {
+    if (Number(live.auto_synced_amount ?? live.amount) === amount) return { action: "none", amount };
+    if (!(await weekOpen(orgId, String(w.branch_id), live.manager_id, live.week_start))) {
+      return { action: "none", amount, note: "The manager's wallet week for this waybill is closed, so her wallet entry was not changed. She can ask for an adjustment." };
+    }
+    if (amount <= 0) {
+      const { error } = await supabase.from("manager_fund_transactions").update({
+        status: "voided", void_reason: `The waybill's costs no longer say "paid from Manager wallet" (changed by ${byName}).`, voided_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      }).eq("id", live.id);
+      if (error) throw error;
+      await bookWaybillCosts(orgId, waybillId);
+      return { action: "removed", amount: 0 };
+    }
+    const { error } = await supabase.from("manager_fund_transactions").update({
+      amount, description, auto_synced_amount: amount, auto_logged_by_name: byName, auto_checked_at: null, auto_checked_by_name: null,
+      version: Number(live.version ?? 1) + 1, updated_at: new Date().toISOString()
+    }).eq("id", live.id);
+    if (error) throw error;
+    await bookWaybillCosts(orgId, waybillId);
+    return { action: "updated", amount };
+  }
+  if (amount <= 0) return { action: "none", amount };
+  // She removed the entry and the amount has not changed since: respect that.
+  if (linked.some((row) => row.status === "voided" && row.auto_from_waybill === waybillId && Number(row.auto_synced_amount ?? row.amount) === amount)) return { action: "none", amount };
+
+  const wallet = await branchManagerWallet(orgId, String(w.branch_id));
+  if (!wallet) return { action: "none", amount, note: "No single Manager wallet was found for this branch, so the wallet entry was not made. The manager can log it herself." };
+  // The waybill's day, else today when that week is already closed.
+  let day = costDay(w as any) || lagosDateKey();
+  if (day < WAYBILL_COSTS_FROM) day = WAYBILL_COSTS_FROM;
+  let weekStart = sundayWeekStartForDateKey(day);
+  if (!(await weekOpen(orgId, String(w.branch_id), wallet.managerId, weekStart))) {
+    day = lagosDateKey();
+    weekStart = sundayWeekStartForDateKey(day);
+    if (!(await weekOpen(orgId, String(w.branch_id), wallet.managerId, weekStart))) return { action: "none", amount, note: "The manager's wallet week is closed, so the wallet entry was not made." };
+  }
+  await ensureWeek(orgId, String(w.branch_id), wallet.managerId, wallet.id, weekStart);
+  const nowDay = lagosDateKey();
+  const occurredAt = day === nowDay ? new Date().toISOString() : `${day}T12:00:00+01:00`;
+  const { error } = await supabase.from("manager_fund_transactions").insert({
+    org_id: orgId, branch_id: w.branch_id, manager_id: wallet.managerId, wallet_account_id: wallet.id, week_start: weekStart,
+    kind: "expense", category: "waybill", amount, occurred_at: occurredAt, description, paid_to: null, payment_method: "cash",
+    order_ids: [], waybill_ids: [waybillId], waybill_own_cost: false,
+    created_by: null, created_by_name: byName,
+    auto_from_waybill: waybillId, auto_logged_by_name: byName, auto_synced_amount: amount
+  });
+  if (error) throw error;
+  await bookWaybillCosts(orgId, waybillId);
+  return { action: "added", amount };
+}
+
+/** Waybills whose wallet costs have no wallet entry yet (made before this, or missed). */
+async function catchUpWalletWaybills(orgId: string, branchId: string) {
+  const { data, error } = await supabase.from("waybill_costs").select("waybill_id").eq("org_id", orgId).eq("paid_by", "manager_wallet").gt("amount", 0);
+  if (error) throw error;
+  const ids = Array.from(new Set(((data ?? []) as any[]).map((row) => String(row.waybill_id))));
+  if (ids.length === 0) return;
+  const { data: linked, error: linkedError } = await supabase.from("manager_fund_transactions").select("waybill_ids").eq("org_id", orgId).eq("branch_id", branchId).overlaps("waybill_ids", ids);
+  if (linkedError) throw linkedError;
+  const has = new Set(((linked ?? []) as any[]).flatMap((row) => (row.waybill_ids ?? []).map(String)));
+  for (const id of ids.filter((x) => !has.has(x)).slice(0, 30)) {
+    try { await syncWalletFromWaybill(orgId, id, "Waybill costs"); } catch (err) { console.warn("[manager-funds] wallet catch-up skipped", id, err); }
+  }
+}
+
+router.post("/transactions/:id/check", requireRole("Manager", "Admin"), async (req, res) => {
+  try {
+    const { branchId, row } = await loadOwnTxn(req, String(req.params.id));
+    if (!row.auto_from_waybill) throw httpError(400, "Only entries made from a waybill need checking.");
+    if (row.status === "voided") throw httpError(400, "This entry was removed.");
+    const { error } = await supabase.from("manager_fund_transactions").update({ auto_checked_at: new Date().toISOString(), auto_checked_by_name: req.user!.name ?? "Manager" }).eq("id", row.id);
+    if (error) throw error;
+    await audit(req, branchId, row.week_start, "fund_checked", { managerId: row.manager_id, transactionId: row.id, waybillId: row.auto_from_waybill, amount: Number(row.amount) });
+    res.json({ ok: true });
+  } catch (error: any) {
+    sendError(res, error, "Could not mark this as checked.");
   }
 });
 

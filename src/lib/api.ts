@@ -4518,6 +4518,11 @@ export type ManagerFundTxn = {
   countedOnOrders?: number;
   /** Moved the order's existing payment into the wallet: no new income. */
   movedExistingPayment?: boolean;
+  /** Made by itself from a waybill's costs paid from this wallet (16 Dec 2026). */
+  autoFromWaybill?: string | null;
+  autoLoggedByName?: string | null;
+  autoCheckedAt?: string | null;
+  autoCheckedByName?: string | null;
 };
 export type ManagerFundOrderCheck = {
   orders: Array<{ id: string; customer: string; status: string; amount: number; deliveryFee: number; received: number; expected: number; left: number; remittanceStatus: string | null }>;
@@ -4574,6 +4579,7 @@ export const managerFundsApi = {
   heldOrders: () => get<{ days: number; orders: ManagerFundHeldOrder[] }>("/api/manager-funds/held-orders"),
   edit: (id: string, body: Partial<Omit<ManagerFundLogInput, "kind" | "orderId">>) => patch<{ ok: true }>(`/api/manager-funds/transactions/${encodeURIComponent(id)}`, body),
   void: (id: string, reason: string) => post<{ ok: true }>(`/api/manager-funds/transactions/${encodeURIComponent(id)}/void`, { reason }),
+  check: (id: string) => post<{ ok: true }>(`/api/manager-funds/transactions/${encodeURIComponent(id)}/check`, {}),
   uploadEvidence: (id: string, dataUrl: string, name: string) => post<{ ok: true }>(`/api/manager-funds/transactions/${encodeURIComponent(id)}/evidence`, { dataUrl, name }),
   evidenceUrl: (transactionId: string, path: string) => get<{ url: string }>(`/api/manager-funds/evidence-url?${new URLSearchParams({ transactionId, path }).toString()}`),
   saveWeek: (body: { weekStart: string; actualClosing?: number | null; varianceExplanation?: string | null; notes?: string | null }) =>

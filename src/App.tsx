@@ -27375,6 +27375,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         }}
         onEdit={(id, body) => run(() => managerFundsApi.edit(id, body), "Saved.")}
         onVoid={(id, reason) => run(() => managerFundsApi.void(id, reason), "Removed.")}
+        onCheck={(id) => run(() => managerFundsApi.check(id), "Marked as checked.")}
         onOpenEvidence={async (transactionId, path) => {
           const { url } = await managerFundsApi.evidenceUrl(transactionId, path);
           window.open(url, "_blank", "noopener,noreferrer");

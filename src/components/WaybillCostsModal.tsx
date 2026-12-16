@@ -117,7 +117,12 @@ export function WaybillCostsModal({ waybill, mode = "edit", onClose, onSaved }: 
     setSaving(true);
     try {
       const r = await waybillCostsApi.save(waybill.id, entries);
-      onSaved(mode === "receive" ? (r.total > 0 ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`);
+      const we = (r as any).walletEntry as { action: string; amount: number; note?: string } | null | undefined;
+      const walletLine = we?.action === "added" ? ` ${money(we.amount)} was added to the Manager's wallet expenses for her to check.`
+        : we?.action === "updated" ? ` The Manager's wallet entry was changed to ${money(we.amount)} for her to check again.`
+        : we?.action === "removed" ? " The Manager's wallet entry was removed, as nothing is paid from her wallet now."
+        : we?.note ? ` ${we.note}` : "";
+      onSaved((mode === "receive" ? (r.total > 0 ? `Costs logged (${money(r.total)}). Now confirm what arrived.` : "Nothing paid on arrival. Now confirm what arrived.") : `Costs saved for ${waybill.id}: ${money(r.total)} in all.`) + walletLine);
     } catch (err) {
       const message = (err as Error).message || "";
       // "Already saved" means the database already holds these costs (another tap
