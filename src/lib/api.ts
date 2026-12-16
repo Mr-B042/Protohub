@@ -6823,6 +6823,8 @@ export type LoanSale = {
   gross: number; agentFee: number; net: number; notLoan: number; mainPieces: number;
   earned: number; stock: number; fee: number; ads: number; profit: number; paidIn: number; withAgent: number; paid: boolean;
   rounds: number[]; sellDays: number | null; via: string[]; lines: LoanSaleLine[];
+  /** The day the order was placed, and that day's ads (ad-cohort). */
+  adDay?: { day: string; spend: number; placed: number; delivered: number; open: number; final: boolean } | null;
 };
 export type LoanFeeRound = { round: number; total: number; lines: LoanFeeLine[] };
 
@@ -6913,7 +6915,10 @@ export type LoanSentOn = {
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   track?: LoanOnTrack; sentOn?: LoanSentOn[]; feeRounds?: LoanFeeRound[];
-  ads?: Array<{ productId: string; productName: string; perPiece: number; spend: number; pieces: number; days: number; from: string; to: string }>;
+  ads?: Array<{
+    productId: string; productName: string; perPiece: number; perOrder: number; spend: number; rate: number; days: number; from: string; to: string;
+    recent: Array<{ day: string; spend: number; placed: number; delivered: number; lost: number; open: number; perDelivered: number; final: boolean }>;
+  }>;
   sales?: LoanSale[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };

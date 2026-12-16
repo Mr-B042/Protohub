@@ -305,6 +305,12 @@ export function summarizeLoan(args: {
    * ads spent?"). The product's Ad Spend ÷ its delivered pieces over the same days.
    */
   adPerPiece?: Record<string, number>;
+  /**
+   * Ads already carried by this loan's sales, per round, worked out order by order
+   * (ad-cohort.ts: each delivered order carries its order-day's spend). When set it
+   * replaces adPerPiece for pieces SOLD; adPerPiece still prices pieces left.
+   */
+  adByRound?: Record<number, number>;
 }) {
   const { terms, lots, today } = args;
   const ownByRound = new Map<number, { amount: number; note: string | null; byName: string | null; at: string | null }>();
@@ -352,6 +358,7 @@ export function summarizeLoan(args: {
     if (lot.lastSale && (!r.lastSale || lot.lastSale > r.lastSale)) r.lastSale = lot.lastSale;
     roundMap.set(lot.round, r);
   }
+  if (args.adByRound) for (const r of roundMap.values()) r.adCost = Math.max(0, args.adByRound[r.round] ?? 0);
   const rounds = [...roundMap.values()].sort((a, b) => a.round - b.round).map((r) => ({
     round: r.round, pieces: r.pieces, arrived: r.arrived, sold: r.sold, left: r.pieces - r.sold - r.returned, returned: r.returned,
     stockCost: round2(r.stockCost), fees: round2(r.fees), tickedFees: round2(r.tickedFees), earned: round2(r.earned), paidIn: round2(r.paidIn), withAgent: round2(r.withAgent),
