@@ -705,14 +705,52 @@ function PaybackTab({ entry, today, onRepay, onChanged }: { entry: LoanEntry; to
   );
 }
 
+/** How ads are charged (16 Dec 2026): each delivered order carries its order day's spend. */
+function AdsByDay({ entry }: { entry: LoanEntry }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-4 space-y-3">
+      {(entry.ads ?? []).filter((a) => a.spend > 0).map((a) => (
+        <div key={a.productId} className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-[12.5px] text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+          <b>Ads are counted order by order.</b> Each delivered {a.productName} order carries the ad spend of the day it was placed, shared over that day's delivered orders. Orders still open count at the usual delivery rate ({Math.round(a.rate * 100)}%), so new days aren't overcharged.
+          <span className="mt-1 block">Last {a.days} days: {money(a.spend)} of ads → about <b>{money(a.perOrder)} per delivered order</b> (≈ {money(a.perPiece)} a piece). Ads are paid from your ad account, so the loan pot and repayment are not touched.</span>
+          <button type="button" onClick={() => setOpen(!open)} className="!min-h-0 mt-1.5 text-[12px] font-bold text-amber-800 underline decoration-dotted underline-offset-2 dark:text-amber-300">{open ? "Hide" : "Show"} ads day by day</button>
+          {open && (
+            <div className="mt-2 max-h-80 overflow-auto rounded-lg bg-white dark:bg-slate-900">
+              <table className="w-full text-left text-[12px] text-gray-700 dark:text-slate-300">
+                <thead className="sticky top-0 bg-gray-50 text-[10.5px] uppercase text-gray-500 dark:bg-slate-800">
+                  <tr><th className="px-2.5 py-1.5">Day</th><th className="px-2.5 py-1.5 text-right">Ad spend</th><th className="px-2.5 py-1.5 text-right">Orders</th><th className="px-2.5 py-1.5 text-right">Delivered</th><th className="px-2.5 py-1.5 text-right">Failed</th><th className="px-2.5 py-1.5 text-right">Open</th><th className="px-2.5 py-1.5 text-right">Ads per delivered</th></tr>
+                </thead>
+                <tbody>
+                  {[...a.recent].reverse().map((d) => (
+                    <tr key={d.day} className="border-t border-gray-100 dark:border-slate-800">
+                      <td className="px-2.5 py-1.5 font-semibold">{shortDay(d.day)}{!d.final && d.placed > 0 && <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] font-bold text-sky-700">still open</span>}</td>
+                      <td className="px-2.5 py-1.5 text-right">{money(d.spend)}</td>
+                      <td className="px-2.5 py-1.5 text-right">{d.placed}</td>
+                      <td className="px-2.5 py-1.5 text-right">{d.delivered}</td>
+                      <td className="px-2.5 py-1.5 text-right">{d.lost}</td>
+                      <td className="px-2.5 py-1.5 text-right">{d.open}</td>
+                      <td className="px-2.5 py-1.5 text-right font-bold">{d.placed === 0 ? (d.spend > 0 ? "no orders" : "—") : money(d.perDelivered)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ProfitTab({ entry }: { entry: LoanEntry }) {
   const s = entry.summary;
   const steps = [
     { label: "Money from loan stock sold", value: s.earned, tone: "#0891b2", note: `${pcs(s.sold)} pcs, after agents' delivery fees` },
     { label: "Cost of the stock sold", value: -s.costOfSold, tone: "#64748b", note: "cost per piece when the waybill was ticked" },
     { label: "Waybill fees", value: -s.fees, tone: "#64748b", note: s.forwardFees > 0 ? `ticked waybills + ${money(s.forwardFees)} hub-to-hub` : "every ticked waybill, all rounds" },
-    { label: "Ads", value: -(s.adCost ?? 0), tone: "#f59e0b", note: (entry.ads ?? []).filter((a) => a.perPiece > 0).length
-      ? (entry.ads ?? []).filter((a) => a.perPiece > 0).map((a) => `${money(a.perPiece)} a ${a.productName || "piece"} sold`).join(" · ")
+    { label: "Ads", value: -(s.adCost ?? 0), tone: "#f59e0b", note: (s.adCost ?? 0) > 0
+      ? `each sale carries its order day's ads${s.adPerPieceSold ? ` · ${money(s.adPerPieceSold)} a piece sold so far` : ""}`
       : "no ad spend found for these products" },
     { label: "Interest", value: -s.interest, tone: "#e11d48", note: "counted in full from day one" }
   ];
@@ -726,11 +764,7 @@ function ProfitTab({ entry }: { entry: LoanEntry }) {
         <Stat icon={IconSold} tone="#0891b2" label="Margin before interest" value={pct(s.marginBeforeInterest)} sub="(sales − stock cost − ads) ÷ sales" />
       </div>
       <Panel title="How the profit is worked out" sub="Only loan stock: pieces on ticked waybills">
-        {(entry.ads ?? []).some((a) => a.spend > 0) && (
-          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
-            <b>Ads are counted.</b> {(entry.ads ?? []).filter((a) => a.spend > 0).map((a) => `${a.productName}: ${money(a.spend)} of ads in the last ${a.days} days ÷ ${pcs(a.pieces)} delivered = ${money(a.perPiece)} a piece`).join(" · ")}. Each loan piece sold carries that. Ads are paid from your ad account, so the loan pot and repayment are not touched.
-          </div>
-        )}
+        {(entry.ads ?? []).some((a) => a.spend > 0) && <AdsByDay entry={entry} />}
         <div className="space-y-3">
           {steps.map((st) => (
             <div key={st.label} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-3">

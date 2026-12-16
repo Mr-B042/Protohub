@@ -68,7 +68,10 @@ function SaleCard({ s, open, onToggle }: { s: LoanSale; open: boolean; onToggle:
             <Step label="= Money for loan stock" value={s.earned} strong />
             {s.lines.map((l, i) => <Step key={`s${i}`} label={`− ${l.pieces}× ${l.productName}`} value={-l.stock} tone={COLORS.stock} note={`stock cost${l.pieces > 1 ? `, ${money(l.stock / l.pieces)} each` : ""}${l.main ? "" : " · add-on"}`} />)}
             {s.fee > 0 && <Step label="− Waybill fees" value={-s.fee} tone={COLORS.fee} note={s.via.length > 1 ? `its share of every trip: ${["Your store", ...s.via.map(place)].join(" → ")}` : "its share of the trip from your store"} />}
-            {s.ads > 0 && <Step label="− Ads" value={-s.ads} tone={COLORS.ads} note={`${pcs(s.mainPieces)} × the rack ads per piece delivered`} />}
+            {s.ads > 0 && <Step label="− Ads" value={-s.ads} tone={COLORS.ads} note={s.adDay
+              ? `ordered ${shortDay(s.adDay.day)}: ${money(s.adDay.spend)} of ads that day ÷ ${s.adDay.delivered} delivered${s.adDay.open > 0 ? ` + ${s.adDay.open} still open (counted at the usual rate)` : ""} of ${s.adDay.placed} orders`
+              : "this order's share of its order day's ads"} />}
+            {s.ads <= 0 && s.mainPieces > 0 && <Step label="− Ads" value={0} tone={COLORS.ads} note="no ads charged: the order wasn't for this product, or no ad spend that day" />}
             <Step label="= Profit on this sale" value={s.profit} tone={s.profit >= 0 ? COLORS.profit : COLORS.loss} strong />
           </div>
           <div className="space-y-3">
@@ -119,7 +122,7 @@ export function EachSaleTab({ entry }: { entry: LoanEntry }) {
             ["Money in", each(t.earned), "#0891b2", "after agents' fees"],
             ["Stock", each(t.stock), COLORS.stock, "rack + glue + hooks"],
             ["Waybill fees", each(t.fee), COLORS.fee, "every trip"],
-            ["Ads", each(t.ads), COLORS.ads, "per piece delivered"],
+            ["Ads", each(t.ads), COLORS.ads, "from each order's day"],
             ["Profit", each(t.profit), t.profit >= 0 ? COLORS.profit : COLORS.loss, "before interest"]
           ].map(([l, v, c, n]) => (
             <div key={l} className="rounded-xl border border-gray-100 p-3 dark:border-slate-800">
