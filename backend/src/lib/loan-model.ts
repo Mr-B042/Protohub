@@ -162,7 +162,12 @@ export function planProblem(args: { amount: number; receivedOn: string; interest
 const sameHub = (lot: LoanLot, agentId: string, locationId: string | null) =>
   lot.agentId === agentId && (!lot.locationId || !locationId || lot.locationId === locationId);
 
-export type LotTake = { loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number; cost: number; main: boolean };
+export type LotTake = {
+  loanId: string; waybillId: string; orderId: string; day: string; pieces: number; earned: number; cost: number; main: boolean;
+  /** Detail for the per-sale breakdown (16 Dec 2026). */
+  productId?: string; productName?: string; round?: number; hubLabel?: string; state?: string;
+  paidIn?: number; withAgent?: number; fee?: number; sellDays?: number | null; via?: string[];
+};
 
 /**
  * Follow loan stock from the ticked waybills to where it sells. In date order:
@@ -253,7 +258,12 @@ export function matchLots(lots: LoanLot[], deliveries: LoanDelivery[], costOf: (
         lot.costOfSold += lot.unitCost * take;
         if (lot.firstSentOn) lot.sellDaysSum += Math.max(0, daysBetween(lot.firstSentOn, d.deliveredOn)) * take;
         if (!lot.lastSale || d.deliveredOn > lot.lastSale) lot.lastSale = d.deliveredOn;
-        takes.push({ loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share, cost: lot.unitCost * take, main: countsAsPiece(lot) });
+        takes.push({
+          loanId: lot.loanId, waybillId: lot.waybillId, orderId: d.orderId, day: d.deliveredOn, pieces: take, earned: d.net * share, cost: lot.unitCost * take, main: countsAsPiece(lot),
+          productId: lot.productId, productName: lot.productName, round: lot.round, hubLabel: lot.hubLabel, state: lot.state,
+          paidIn: remitted * share, withAgent: owed * share, fee: lot.feeEach * take,
+          sellDays: lot.firstSentOn ? Math.max(0, daysBetween(lot.firstSentOn, d.deliveredOn)) : null, via: [...(lot.via ?? []), lot.hubLabel]
+        });
       }
     }
   }

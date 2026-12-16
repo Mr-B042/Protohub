@@ -18,6 +18,7 @@ import { askConfirm } from "../../lib/ask-confirm";
 import { OnTrackCard, SentOnPanel } from "./OnTrack";
 import { RoundFeesModal } from "./RoundFeesModal";
 import { OwnMoneyModal } from "./OwnMoneyModal";
+import { EachSaleTab } from "./EachSaleTab";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -25,7 +26,7 @@ import { OwnMoneyModal } from "./OwnMoneyModal";
 // aside from each sale to meet every payment, and the profit after interest.
 // Owner only. Records only: nothing here moves stock or writes an expense.
 
-const TABS = ["Overview", "Prediction", "Agents & stock", "Turnovers", "Payback", "Profit"] as const;
+const TABS = ["Overview", "Prediction", "Agents & stock", "Each sale", "Turnovers", "Payback", "Profit"] as const;
 type Tab = (typeof TABS)[number];
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
 
@@ -249,6 +250,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
         {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} onChanged={onChanged} />}
         {tab === "Prediction" && <LoanPrediction entry={entry} />}
         {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
+        {tab === "Each sale" && <EachSaleTab entry={entry} />}
         {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} onChanged={onChanged} />}
         {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}
         {tab === "Profit" && <ProfitTab entry={entry} />}
