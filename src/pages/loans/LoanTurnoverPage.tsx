@@ -15,6 +15,7 @@ import { LoanPrediction } from "./LoanPrediction";
 import { RestockAdvice } from "./RestockAdvice";
 import { TurnForecast, turnForecastLine } from "./TurnForecast";
 import { askConfirm } from "../../lib/ask-confirm";
+import { OnTrackCard, SentOnPanel } from "./OnTrack";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -243,7 +244,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
             <button type="button" className={btnPrimary} onClick={onTick}><Truck className="h-4 w-4" />Tick waybills</button>
           </div>
         )}
-        {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} />}
+        {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} onChanged={onChanged} />}
         {tab === "Prediction" && <LoanPrediction entry={entry} />}
         {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
         {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} />}
@@ -254,12 +255,14 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
   );
 }
 
-function OverviewTab({ entry, today, onCosts, onTick }: { entry: LoanEntry; today: string; onCosts: () => void; onTick: () => void }) {
+function OverviewTab({ entry, today, onCosts, onTick, onChanged }: { entry: LoanEntry; today: string; onCosts: () => void; onTick: () => void; onChanged: (m: string) => void }) {
   const s = entry.summary;
   const h = HEALTH[s.health];
   const coverPct = s.owedLeft > 0 ? Math.min(100, (s.stillComing / s.owedLeft) * 100) : 100;
   return (
     <div className="space-y-4">
+      <OnTrackCard entry={entry} />
+      {(entry.sentOn ?? []).some((w) => w.choice === null) && <SentOnPanel entry={entry} onChanged={onChanged} />}
       <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:grid-cols-2">
         {/* Safe plan */}
         <section className="relative overflow-hidden rounded-2xl border p-5" style={{ borderColor: `${h.ring}55`, background: `linear-gradient(135deg, ${h.ring}12, transparent 60%)` }}>
@@ -422,6 +425,7 @@ function AgentsTab({ entry, onChanged, onCosts }: { entry: LoanEntry; onChanged:
       )}
       {entry.hubs.filter((h) => h.relay).map((h) => <RelayCard key={h.key} hub={h} />)}
       {entry.hubs.length > 0 && <SoldWhere entry={entry} open={open} setOpen={setOpen} />}
+      <SentOnPanel entry={entry} onChanged={onChanged} />
 
       <Panel title="Ticked waybills" sub="Change a round or untick one ticked by mistake" action={<button type="button" className={btnGhost} onClick={onCosts}><IconStock className="h-4 w-4" />Product costs</button>}>
         {entry.waybills.length === 0 ? <p className="m-0 py-6 text-center text-[12.5px] text-gray-500">None yet.</p> : (

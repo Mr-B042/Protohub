@@ -710,3 +710,50 @@ export function forecastTurnovers(a: {
 }
 
 export type TurnForecast = ReturnType<typeof forecastTurnovers>;
+
+// ── Are we on track? (Bright, 16 Dec 2026: "the rack is 6 pcs... we can't tell
+// if we did well or not"). Puts the loan's sales next to what these hubs
+// normally sell, what repaying needs, and the orders already waiting.
+export type OnTrackVerdict = "too_early" | "no_history" | "ahead" | "on_track" | "behind" | "far_behind" | "sold_out";
+
+export function onTrack(a: {
+  pieces: number; sold: number; firstArrived: string | null; today: string;
+  /** Main pieces a day these hubs sold of these products before the loan stock came. */
+  normalPerDay: number; normalDays: number;
+  /** Money per piece after the agent's fee: this loan's own, else the hubs' usual. */
+  netPerPiece: number | null;
+  toPay: number; repaid: number; lastDue: string | null;
+  waitingOrders: number; waitingPieces: number;
+}) {
+  const daysSince = a.firstArrived ? Math.max(1, daysBetween(a.firstArrived, a.today) + 1) : 0;
+  const expectedByNow = a.normalPerDay > 0 ? Math.min(a.pieces, Math.round(a.normalPerDay * daysSince)) : null;
+  const ratio = expectedByNow && expectedByNow > 0 ? a.sold / expectedByNow : null;
+  let verdict: OnTrackVerdict;
+  if (a.pieces > 0 && a.sold >= a.pieces) verdict = "sold_out";
+  else if (!a.firstArrived) verdict = "too_early";
+  else if (a.normalPerDay <= 0 || expectedByNow === null) verdict = "no_history";
+  else if (expectedByNow < 2) verdict = "too_early";
+  else if (ratio! >= 1.1) verdict = "ahead";
+  else if (ratio! >= 0.85) verdict = "on_track";
+  else if (ratio! >= 0.5) verdict = "behind";
+  else verdict = "far_behind";
+
+  const owed = Math.max(0, a.toPay - a.repaid);
+  const piecesToRepay = a.netPerPiece && a.netPerPiece > 0 ? Math.ceil(a.toPay / a.netPerPiece) : null;
+  const daysLeft = a.lastDue ? Math.max(0, daysBetween(a.today, a.lastDue)) : null;
+  const stillToSellForRepay = piecesToRepay !== null ? Math.max(0, piecesToRepay - a.sold) : null;
+  const needPerDayToRepay = stillToSellForRepay !== null && daysLeft ? Math.round((stillToSellForRepay / daysLeft) * 10) / 10 : null;
+  const normalDaysToSellAll = a.normalPerDay > 0 ? Math.ceil(a.pieces / a.normalPerDay) : null;
+  const normalSellOutOn = a.firstArrived && normalDaysToSellAll !== null ? addDays(a.firstArrived, normalDaysToSellAll - 1) : null;
+  return {
+    daysSince, normalPerDay: Math.round(a.normalPerDay * 10) / 10, normalDays: a.normalDays,
+    expectedByNow, sold: a.sold, pieces: a.pieces, verdict,
+    pacePct: ratio === null ? null : Math.round(ratio * 100),
+    netPerPiece: a.netPerPiece === null ? null : Math.round(a.netPerPiece),
+    piecesToRepay, repayCoveredByStock: piecesToRepay !== null ? piecesToRepay <= a.pieces : null,
+    stillToSellForRepay, needPerDayToRepay, daysLeft, owed: round2(owed),
+    normalDaysToSellAll, normalSellOutOn,
+    waitingOrders: a.waitingOrders, waitingPieces: a.waitingPieces
+  };
+}
+export type OnTrack = ReturnType<typeof onTrack>;

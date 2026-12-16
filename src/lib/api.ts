@@ -6870,8 +6870,21 @@ export type LoanPrediction = {
   installments: Array<{ position: number; dueOn: string; left: number; dueSoFar: number; have: PerScenario<number>; covered: PerScenario<boolean> }>;
   accuracy: { weeks: number; from: string; expected: number; actual: number; offPct: number; rows: number } | null;
 };
+export type LoanOnTrack = {
+  daysSince: number; normalPerDay: number; normalDays: number; expectedByNow: number | null; sold: number; pieces: number;
+  verdict: "too_early" | "no_history" | "ahead" | "on_track" | "behind" | "far_behind" | "sold_out"; pacePct: number | null;
+  netPerPiece: number | null; piecesToRepay: number | null; repayCoveredByStock: boolean | null; stillToSellForRepay: number | null;
+  needPerDayToRepay: number | null; daysLeft: number | null; owed: number; normalDaysToSellAll: number | null; normalSellOutOn: string | null;
+  waitingOrders: number; waitingPieces: number; waitingByStatus: Array<{ status: string; count: number }>;
+  newOrders: { total: number; delivered: number; lost: number; open: number }; targetNeedPiecesPerDay: number | null;
+};
+export type LoanSentOn = {
+  waybillId: string; sentOn: string; receivedOn: string | null; from: string; to: string; toState: string;
+  mainPieces: number; loanPieces: number; choice: "loan" | "old" | null; choiceBy: string | null; choiceAt: string | null;
+};
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
+  track?: LoanOnTrack; sentOn?: LoanSentOn[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };
@@ -6897,6 +6910,7 @@ export const loansApi = {
   untick: (id: string, waybillId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`),
   setCosts: (id: string, costs: Record<string, number | null>) => put<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/costs`, { costs }),
   repay: (id: string, body: { paidOn: string; amount: number; note?: string | null }) => post<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments`, body),
+  markTransfer: (waybillId: string, choice: "loan" | "old" | null) => put<{ ok: boolean }>(`/api/loans/transfers/${encodeURIComponent(waybillId)}/choice`, { choice }),
   removeRepayment: (id: string, repaymentId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments/${encodeURIComponent(repaymentId)}`)
 };
 

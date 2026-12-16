@@ -19,6 +19,7 @@ import { interestTotal, planProblem } from "../lib/loan-model.js";
 // PUT    /api/loans/:id/costs                    cost of one piece per "<round>:<product>" for this loan (null = back to the system cost)
 // POST   /api/loans/:id/repayments               record money paid back
 // DELETE /api/loans/:id/repayments/:repaymentId  remove a payment typed by mistake
+// PUT    /api/loans/transfers/:waybillId/choice  hub-to-hub waybill: loan stock, old stock, or not sure (null)
 //
 // Owner only. Records only (Bright: "loan page only"): never moves stock,
 // never writes an expense, never touches a bank account.
@@ -203,6 +204,33 @@ router.patch("/:id/waybills/:waybillId", async (req, res) => {
     if (!data?.length) return res.status(404).json({ error: "That waybill isn't ticked to this loan." });
     res.json({ ok: true });
   } catch (error) { fail(res, "round", "The round was not changed", error); }
+});
+
+// Loan stock or old stock on a hub-to-hub waybill (16 Dec 2026). null = not sure (the guess).
+router.put("/transfers/:waybillId/choice", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ choice: z.enum(["loan", "old"]).nullable() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Pick loan stock, old stock or not sure." });
+  try {
+    const waybillId = String(req.params.waybillId);
+    const { data: w, error: wError } = await supabase.from("waybill_records").select("id, from_agent_id, status")
+      .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("id", waybillId).maybeSingle();
+    if (wError) throw wError;
+    if (!w) return res.status(404).json({ error: "That waybill was not found in this branch." });
+    if (!w.from_agent_id) return res.status(400).json({ error: "Only waybills sent from one hub to another can be marked." });
+    if (parsed.data.choice === null) {
+      const { error } = await supabase.from("loan_transfer_choices").delete().eq("org_id", req.user!.orgId).eq("waybill_id", waybillId);
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.from("loan_transfer_choices").upsert({
+        org_id: req.user!.orgId, branch_id: branchId, waybill_id: waybillId, choice: parsed.data.choice,
+        set_by: req.user!.id, set_by_name: req.user!.name ?? null, set_at: new Date().toISOString()
+      }, { onConflict: "org_id,waybill_id" });
+      if (error) throw error;
+    }
+    res.json({ ok: true });
+  } catch (error) { fail(res, "transfer-choice", "The mark was not saved", error); }
 });
 
 router.delete("/:id/waybills/:waybillId", async (req, res) => {
