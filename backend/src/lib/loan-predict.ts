@@ -154,6 +154,8 @@ export function predictLoan(a: {
   amount: number; costOfSold: number; profitSoFar: number; pot: number; withAgent: number; targetTurnovers: number;
   installments: Array<{ position: number; dueOn: string; left: number }>;
   leadDays: number;
+  /** Ad cost per piece sold, by product (16 Dec 2026): charged to predicted sales too. */
+  adPerPiece?: Record<string, number>;
 }) {
   const thisWeek = sundayOf(a.today);
   const weeks = weekStarts(thisWeek, PREDICT_WEEKS);
@@ -210,7 +212,7 @@ export function predictLoan(a: {
         if (soldToday <= 0) continue;
         sold += soldToday;
         const money = soldToday * netEach;
-        moneyIn[s] += money; profit[s] += money - costToday;
+        moneyIn[s] += money; profit[s] += money - costToday - soldToday * Math.max(0, a.adPerPiece?.[g.productId] ?? 0);
         // Own sales pay in now; the part sold at hubs it sends on to comes a few days later.
         const relay = rate!.relayShare;
         addCash(s, day, money * (1 - relay));

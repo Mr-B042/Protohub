@@ -287,6 +287,26 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     .map((w) => Math.max(0, daysBetween(String(w.dispatched_date).slice(0, 10), String(w.received_date).slice(0, 10))));
   const leadDays = storeTrips.length ? Math.max(1, median(storeTrips)) : DEFAULT_LEAD_DAYS;
 
+  // Ad cost per piece, by product (16 Dec 2026): the product's Ad Spend over the
+  // last 28 days ÷ pieces of it delivered on orders FOR that product in the same days.
+  const AD_DAYS = 28;
+  const adFrom = addDays(today, -(AD_DAYS - 1));
+  const loanMainIds = [...new Set(lots.filter((l) => l.main !== false).map((l) => l.productId))];
+  const adRows = loanMainIds.length
+    ? await inChunks<any>(loanMainIds, (part) => supabase.from("expenses").select("product_id, amount")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).eq("category", "Ad Spend").in("product_id", part)
+      .gte("date", adFrom).lte("date", today), "ad spend")
+    : [];
+  const adPerPiece: Record<string, number> = {};
+  const adInfo: Record<string, { spend: number; pieces: number; days: number; from: string; to: string }> = {};
+  for (const pid of loanMainIds) {
+    const spend = adRows.filter((e) => String(e.product_id) === pid).reduce((t, e) => t + num(e.amount), 0);
+    const pieces = historyLines.filter(({ row }) => String(row.product_id) === pid && String(row.delivered_date).slice(0, 10) >= adFrom)
+      .reduce((t, { lines }) => t + lines.filter((l) => l.productId === pid && !l.gift).reduce((x, l) => x + l.pieces, 0), 0);
+    adInfo[pid] = { spend: Math.round(spend), pieces, days: AD_DAYS, from: adFrom, to: today };
+    if (spend > 0 && pieces > 0) adPerPiece[pid] = Math.round((spend / pieces) * 100) / 100;
+  }
+
   const loans = loanRows.map((row) => {
     const id = String(row.id);
     const terms: LoanTerms = {
@@ -297,13 +317,13 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     };
     const mine = matched.filter((l) => l.loanId === id);
     const summary = summarizeLoan({
-      terms, lots: mine, daily: dailySales(takes, id), today,
+      terms, lots: mine, daily: dailySales(takes, id), today, adPerPiece,
       ownMoney: fundingRows.filter((f) => String(f.loan_id) === id).map((f) => ({ round: num(f.round), amount: num(f.own_money), note: f.note ?? null, byName: f.set_by_name ?? null, at: f.set_at ?? null }))
     });
     const prediction = row.status === "closed" || !mine.some((l) => l.left > 0) ? null : predictLoan({
       lots: mine, sales: history, moves, today, leadDays,
       amount: terms.amount, costOfSold: summary.costOfSold, profitSoFar: summary.profitSoFar, pot: summary.pot, withAgent: summary.withAgent,
-      targetTurnovers: terms.targetTurnovers,
+      targetTurnovers: terms.targetTurnovers, adPerPiece,
       installments: summary.installments.filter((i) => i.left > 0).map((i) => ({ position: i.position, dueOn: i.dueOn, left: i.left }))
     });
     // Are we on track? Next to these hubs' usual pace for these products.
@@ -401,6 +421,9 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     });
     return {
       loan, summary, prediction, products, track, sentOn, feeRounds,
+      ads: [...new Set(mine.filter((l) => l.main !== false).map((l) => l.productId))].map((pid) => ({
+        productId: pid, productName: mine.find((l) => l.productId === pid)?.productName ?? "", perPiece: adPerPiece[pid] ?? 0, ...adInfo[pid]
+      })),
       hubs: hubRows(mine),
       waybills: ticks.map((t) => {
         const w = waybillById.get(String(t.waybill_id));

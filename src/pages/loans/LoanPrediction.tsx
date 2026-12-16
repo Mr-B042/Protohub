@@ -74,7 +74,7 @@ export function LoanPrediction({ entry }: { entry: LoanEntry }) {
         <div key={c} className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { icon: IconCash, label: "Money still to come in", value: money(t.moneyIn), note: `${pcs(p.rows.reduce((s, r) => s + r.left, 0))} pcs left to sell` },
-            { icon: IconProfit, label: "Profit when it's all sold", value: signedMoney(t.profitEnd), note: `after stock cost, waybill fees and the full interest · ${signedMoney(t.profitLeft)} still to make` },
+            { icon: IconProfit, label: "Profit when it's all sold", value: signedMoney(t.profitEnd), note: `after stock cost, waybill fees, ads and the full interest · ${signedMoney(t.profitLeft)} still to make` },
             { icon: IconAlarm, label: "Sold out by", value: t.sellOutOn ? shortDay(t.sellOutOn) : "Not within a year", note: p.noHistory > 0 ? `${pcs(p.noHistory)} pcs have no sales to judge from` : "the last hub to finish" },
             {
               icon: IconTurn, label: "Turns by the last payment",
