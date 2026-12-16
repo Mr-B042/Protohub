@@ -9,7 +9,7 @@ import { REPORT_ROW_CEILING, fetchAllRowsOrThrow } from "./query-limits.js";
 import { loadUnitCosts } from "./stock-buy-data.js";
 import { tidyState, waybillItems } from "./stock-intel-data.js";
 import { mainProductIds } from "./waybill-cost-book.js";
-import { shareWaybillCost } from "./waybill-cost-rules.js";
+import { isStockWaybill, shareWaybillCost } from "./waybill-cost-rules.js";
 import {
   DEFAULT_LEAD_DAYS, addDays, countsAsPiece, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, onTrack, summarizeLoan, sundayOf,
   type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
@@ -137,10 +137,14 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   const tickedIds = new Set(tickRows.map((t) => String(t.waybill_id)));
   const transferRows = firstArrival
     ? await supabase.from("waybill_records")
-      .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, from_agent_id, from_agent_location_id, to_agent_id, to_agent_location_id, to_location")
+      .select("id, product_id, product_name, quantity, items, waybill_fee, status, dispatched_date, received_date, created_at, from_agent_id, from_agent_location_id, to_agent_id, to_agent_location_id, to_location, notes")
       .eq("org_id", args.orgId).eq("branch_id", args.branchId).not("from_agent_id", "is", null).neq("status", "Cancelled")
       .gte("created_at", `${addDays(firstArrival, -7)}T00:00:00Z`).limit(REPORT_ROW_CEILING)
-      .then((r) => { if (r.error) throw new Error(`Could not load hub-to-hub waybills: ${r.error.message}`); return ((r.data ?? []) as any[]).filter((w) => !tickedIds.has(String(w.id))); })
+      .then((r) => { if (r.error) throw new Error(`Could not load hub-to-hub waybills: ${r.error.message}`); // Customer deliveries are not stock moves (16 Dec 2026): each delivered order
+      // writes a "Customer:…" waybill out of the hub. Counted here they looked like
+      // stock sent back to the store, took loan pieces a second time and filled
+      // the loan-or-old list with 1-piece rows.
+      return ((r.data ?? []) as any[]).filter((w) => !tickedIds.has(String(w.id)) && isStockWaybill(w) && !/auto-created on order delivery/i.test(String(w.notes ?? ""))); })
     : [];
   const reach = new Set(lots.map((l) => l.agentId));
   for (let grew = true; grew;) {
@@ -324,7 +328,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       const from = mine.find((l) => l.agentId === t.fromAgentId)?.hubLabel ?? "Hub";
       const mark = choices.get(t.waybillId) ?? null;
       return { waybillId: t.waybillId, sentOn: t.dispatchedOn, receivedOn: t.receivedOn, from, to: t.toLabel, toState: t.toState, mainPieces, loanPieces, choice: mark?.choice ?? null, choiceBy: mark?.byName ?? null, choiceAt: mark?.at ?? null };
-    }).filter((t) => t.mainPieces > 0).sort((x, y) => x.sentOn.localeCompare(y.sentOn) || x.waybillId.localeCompare(y.waybillId)) : [];
+    }).filter((t) => t.mainPieces > 0 && (t.loanPieces > 0 || t.choice !== null)).sort((x, y) => x.sentOn.localeCompare(y.sentOn) || x.waybillId.localeCompare(y.waybillId)) : [];
     const loan: LoanRow = {
       id, lender: String(row.lender ?? ""), amount: terms.amount, receivedOn: terms.receivedOn, interestMode: terms.interestMode,
       interestValue: terms.interestValue, interestTotal: num(row.interest_total), targetTurnovers: terms.targetTurnovers,
