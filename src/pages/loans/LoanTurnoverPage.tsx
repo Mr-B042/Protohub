@@ -17,6 +17,7 @@ import { TurnForecast, turnForecastLine } from "./TurnForecast";
 import { askConfirm } from "../../lib/ask-confirm";
 import { OnTrackCard, SentOnPanel } from "./OnTrack";
 import { RoundFeesModal } from "./RoundFeesModal";
+import { OwnMoneyModal } from "./OwnMoneyModal";
 
 // Loan Turnover (Bright, 12 Dec 2026): money borrowed to buy stock.
 // Where it went (ticked waybills, per agent hub), what that stock sold and
@@ -248,7 +249,7 @@ function LoanDetail({ entry, tab, setTab, today, onEdit, onCosts, onTick, onRepa
         {tab === "Overview" && <OverviewTab entry={entry} today={today} onCosts={onCosts} onTick={onTick} onChanged={onChanged} />}
         {tab === "Prediction" && <LoanPrediction entry={entry} />}
         {tab === "Agents & stock" && <AgentsTab entry={entry} onChanged={onChanged} onCosts={onCosts} />}
-        {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} />}
+        {tab === "Turnovers" && <TurnoversTab entry={entry} today={today} onTick={onTick} onChanged={onChanged} />}
         {tab === "Payback" && <PaybackTab entry={entry} today={today} onRepay={onRepay} onChanged={onChanged} />}
         {tab === "Profit" && <ProfitTab entry={entry} />}
       </div>
@@ -326,7 +327,7 @@ function OverviewTab({ entry, today, onCosts, onTick, onChanged }: { entry: Loan
           <IconPot className={`h-7 w-7 ${s.pot >= 0 ? "text-emerald-600" : "text-rose-600"}`} />
           <span className="min-w-0 flex-1 text-[13px] text-gray-700 dark:text-slate-300">
             <b>Cash in the loan pot now: {signedMoney(s.pot)}</b>
-            <span className="block text-[12px] text-gray-500">Borrowed − put into stock + paid in by agents − paid back. {s.pot >= 0 ? "This is what you can restock with (next round) or keep for the next payment." : `You have put ${money(s.ownMoneyAdded)} of your own money into this loan's stock.`}</span>
+            <span className="block text-[12px] text-gray-500">Borrowed{(s.ownMoneyIn ?? 0) > 0 ? ` + ${money(s.ownMoneyIn ?? 0)} of your own money` : ""} − put into stock + paid in by agents − paid back. {s.pot >= 0 ? "This is what you can restock with (next round) or keep for the next payment." : `Short by ${money(-s.pot)}: that much more of your own money went into this loan's stock. Set it on the round in Turnovers (Paid with).`}</span>
           </span>
         </div>
       </Panel>
@@ -566,13 +567,24 @@ function SoldWhere({ entry, open, setOpen }: { entry: LoanEntry; open: string | 
   );
 }
 
-function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: string; onTick: () => void }) {
+function TurnoversTab({ entry, today, onTick, onChanged }: { entry: LoanEntry; today: string; onTick: () => void; onChanged: (m: string) => void }) {
   const s = entry.summary;
   const target = Math.max(1, s.targetTurnovers);
   const [feesRound, setFeesRound] = useState<number | null>(null);
+  const [ownRound, setOwnRound] = useState<number | null>(null);
   return (
     <div className="space-y-4">
       {feesRound !== null && <RoundFeesModal entry={entry} round={feesRound} onClose={() => setFeesRound(null)} />}
+      {ownRound !== null && <OwnMoneyModal entry={entry} round={ownRound} onClose={() => setOwnRound(null)} onSaved={(m) => { setOwnRound(null); onChanged(m); }} />}
+      {(s.ownMoneyIn ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-[16px] text-white">₦</span>
+          <span className="min-w-[200px] flex-1 text-[13px] text-amber-950 dark:text-amber-100">
+            <b>{money(s.ownMoneyIn ?? 0)} of your own money is in this loan's stock.</b>
+            <span className="block text-[12px] text-amber-900/80 dark:text-amber-200/80">Left out of the loan's turnovers and profit. Profit on your money so far: <b>{signedMoney(s.ownProfitSoFar ?? 0)}</b> · the loan's own profit: <b>{signedMoney(s.loanProfitSoFar ?? s.profitSoFar)}</b>.</span>
+          </span>
+        </div>
+      )}
       <TurnForecast entry={entry} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <section className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-violet-100 bg-gradient-to-b from-violet-50 to-white p-5 text-center dark:border-violet-500/20 dark:from-violet-500/10 dark:to-slate-900">
@@ -609,6 +621,12 @@ function TurnoversTab({ entry, today, onTick }: { entry: LoanEntry; today: strin
                     <button type="button" onClick={() => setFeesRound(r.round)} title="See every waybill fee"
                       className="!min-h-0 inline-flex items-center gap-1 rounded-md px-1 text-violet-700 underline decoration-dotted underline-offset-2 hover:bg-violet-50 dark:text-violet-300">
                       {r.waybills}{r.fees > 0 ? ` · fees ${money(r.fees)}` : ""}<ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </dd>
+                  <dt className="text-gray-500">Paid with</dt><dd className="m-0 text-right font-bold">
+                    <button type="button" onClick={() => setOwnRound(r.round)} title="Split loan money and your own money"
+                      className="!min-h-0 inline-flex items-center gap-1 rounded-md px-1 text-violet-700 underline decoration-dotted underline-offset-2 hover:bg-violet-50 dark:text-violet-300">
+                      {(r.ownMoney ?? 0) > 0 ? `${money(r.loanMoney ?? 0)} loan + ${money(r.ownMoney ?? 0)} yours` : "All loan money"}<ChevronRight className="h-3.5 w-3.5" />
                     </button>
                   </dd>
                   <dt className="text-gray-500">Arrived</dt><dd className="m-0 text-right font-bold">{shortDay(r.firstArrived)}</dd>

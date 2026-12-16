@@ -285,8 +285,15 @@ export function summarizeLoan(args: {
   /** Pieces and money per day from this loan's lots (dailySales). */
   daily: Map<string, { pieces: number; earned: number; cost?: number }>;
   today: string;
+  /**
+   * Own money put into a round (16 Dec 2026): the part of the round's stock +
+   * fees paid from the owner's pocket. The rest of the round's cost is loan money.
+   */
+  ownMoney?: Array<{ round: number; amount: number; note?: string | null; byName?: string | null; at?: string | null }>;
 }) {
   const { terms, lots, today } = args;
+  const ownByRound = new Map<number, { amount: number; note: string | null; byName: string | null; at: string | null }>();
+  for (const o of args.ownMoney ?? []) if (o.amount > 0) ownByRound.set(o.round, { amount: round2(o.amount), note: o.note ?? null, byName: o.byName ?? null, at: o.at ?? null });
   const interest = interestTotal(terms);
   const toPay = round2(terms.amount + interest);
   const repaid = round2(terms.repayments.reduce((s, r) => s + r.amount, 0));
@@ -335,8 +342,23 @@ export function summarizeLoan(args: {
     costOfSold: round2(r.costOfSold), waybills: r.waybills.size, firstArrived: r.firstArrived, lastSale: r.lastSale,
     soldPct: r.pieces > 0 ? Math.round((r.sold / r.pieces) * 1000) / 10 : 0,
     status: (r.arrived === 0 ? "on_the_way" : r.sold + r.returned >= r.pieces ? "sold_out" : "selling") as "on_the_way" | "selling" | "sold_out",
-    daysToSell: r.firstArrived && r.sold + r.returned >= r.pieces && r.lastSale ? Math.max(1, daysBetween(r.firstArrived, r.lastSale) + 1) : null
+    daysToSell: r.firstArrived && r.sold + r.returned >= r.pieces && r.lastSale ? Math.max(1, daysBetween(r.firstArrived, r.lastSale) + 1) : null,
+    ...(() => {
+      // How the round was paid for: own money first set by the owner, the rest is loan money.
+      const cost = round2(r.stockCost + r.tickedFees);
+      const own = ownByRound.get(r.round);
+      const ownMoney = round2(Math.min(own?.amount ?? 0, cost > 0 ? cost : own?.amount ?? 0));
+      const ownShare = cost > 0 ? Math.min(1, ownMoney / cost) : 0;
+      const profit = round2(r.earned - r.costOfSold - r.fees);
+      return {
+        cost, ownMoney, loanMoney: round2(Math.max(0, cost - ownMoney)), ownShare: Math.round(ownShare * 1000) / 1000,
+        profit, ownProfit: round2(profit * ownShare), loanProfit: round2(profit * (1 - ownShare)),
+        loanCostOfSold: round2(r.costOfSold * (1 - ownShare)),
+        ownNote: own?.note ?? null, ownBy: own?.byName ?? null, ownAt: own?.at ?? null
+      };
+    })()
   }));
+  const ownMoneyIn = round2(rounds.reduce((t, r) => t + r.ownMoney, 0));
 
   const sum = (pick: (l: LotResult) => number) => round2(lots.reduce((s, l) => s + pick(l), 0));
   const rootSum = (pick: (l: LotResult) => number) => round2(lots.filter((l) => !l.forwardedFrom).reduce((s, l) => s + pick(l), 0));
@@ -357,17 +379,20 @@ export function summarizeLoan(args: {
   const returnedCost = sum((l) => l.returned * l.unitCost);
   const costLeft = round2(stockCost - costOfSold - returnedCost);
 
-  // Money in the loan pot: borrowed − spent on stock + paid in by agents − paid back.
-  const pot = round2(terms.amount - spent + paidIn - repaid);
+  // Money in the loan pot: borrowed + own money put in − spent on stock + paid in by agents − paid back.
+  const pot = round2(terms.amount + ownMoneyIn - spent + paidIn - repaid);
   // Round 1 = stock bought with the loan itself. What it did not use is still loan money
   // (negative = round 1 cost more than the loan, the rest came from elsewhere).
   const r1 = rounds.find((r) => r.round === 1);
   const firstRoundCost = r1?.stockCost ?? 0;
   const firstRoundFees = r1?.tickedFees ?? 0;
-  const loanLeft = round2(terms.amount - firstRoundCost - firstRoundFees);
+  const loanLeft = round2(terms.amount - firstRoundCost - firstRoundFees + (r1?.ownMoney ?? 0));
   const unusedLoan = Math.max(0, loanLeft);
-  const ownMoneyAdded = round2(Math.max(0, -pot));
-  const turnovers = terms.amount > 0 ? Math.round((costOfSold / terms.amount) * 100) / 100 : 0;
+  // Own money: what was set on rounds, plus any shortfall the pot still shows.
+  const ownMoneyAdded = round2(ownMoneyIn + Math.max(0, -pot));
+  // Turnovers count the LOAN's money only: stock paid with own money is left out.
+  const loanCostOfSold = round2(rounds.reduce((t, r) => t + r.loanCostOfSold, 0));
+  const turnovers = terms.amount > 0 ? Math.round((loanCostOfSold / terms.amount) * 100) / 100 : 0;
   const roundsDone = rounds.filter((r) => r.status === "sold_out").length;
 
   // Pace over the last PACE_DAYS days (or since the first lot arrived, if sooner).
@@ -390,8 +415,9 @@ export function summarizeLoan(args: {
   // slow, tell us there won't be 2, 3 or 4".)
   const lastDue = installments.reduce<string | null>((m, i) => (!m || i.dueOn > m ? i.dueOn : m), null);
   const turnForecast = forecastTurnovers({
-    amount: terms.amount, target: terms.targetTurnovers, costOfSold, soldPieces: sold,
-    costPerDay: paceDays > 0 ? paceCost / paceDays : 0, today, endOn: lastDue, paid: owedLeft <= 0.5
+    amount: terms.amount, target: terms.targetTurnovers, costOfSold: loanCostOfSold, soldPieces: sold,
+    // Only the loan's share of each day's sold stock turns the loan's money.
+    costPerDay: paceDays > 0 ? (paceCost / paceDays) * (costOfSold > 0 ? loanCostOfSold / costOfSold : 1) : 0, today, endOn: lastDue, paid: owedLeft <= 0.5
   });
 
   // Safe plan: what the next payment needs from each day of sales.
@@ -416,6 +442,9 @@ export function summarizeLoan(args: {
 
   // Profit after interest. Interest counts in full from day one.
   const profitSoFar = round2(earned - costOfSold - fees - interest);
+  // The same profit split by whose money bought the stock; interest is the loan's.
+  const ownProfitSoFar = round2(rounds.reduce((t, r) => t + r.ownProfit, 0));
+  const loanProfitSoFar = round2(profitSoFar - ownProfitSoFar);
   const expectedProfit = netPerPiece !== null ? round2(profitSoFar + piecesLeft * netPerPiece - costLeft) : null;
   const marginBeforeInterest = earned > 0 ? Math.round(((earned - costOfSold) / earned) * 1000) / 10 : null;
   const returnOnLoan = expectedProfit !== null && terms.amount > 0 ? Math.round((expectedProfit / terms.amount) * 1000) / 10 : null;
@@ -441,7 +470,7 @@ export function summarizeLoan(args: {
     installments, next: next ? { ...next, daysToNext: daysToNext! } : null,
     rounds, roundsDone, turnovers, targetTurnovers: terms.targetTurnovers,
     pieces, sold, piecesLeft, piecesOnTheWay, piecesReturned, forwardFees, stockCost, fees, spent, earned, paidIn, withAgent, costOfSold, costLeft,
-    pot, unusedLoan, loanLeft, ownMoneyAdded, firstRoundCost, firstRoundFees,
+    pot, unusedLoan, loanLeft, ownMoneyAdded, ownMoneyIn, ownProfitSoFar, loanProfitSoFar, loanCostOfSold, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
     health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
