@@ -262,7 +262,6 @@ function OverviewTab({ entry, today, onCosts, onTick, onChanged }: { entry: Loan
   return (
     <div className="space-y-4">
       <OnTrackCard entry={entry} />
-      {(entry.sentOn ?? []).some((w) => w.choice === null) && <SentOnPanel entry={entry} onChanged={onChanged} />}
       <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:grid-cols-2">
         {/* Safe plan */}
         <section className="relative overflow-hidden rounded-2xl border p-5" style={{ borderColor: `${h.ring}55`, background: `linear-gradient(135deg, ${h.ring}12, transparent 60%)` }}>

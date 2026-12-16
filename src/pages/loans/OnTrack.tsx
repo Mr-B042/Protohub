@@ -22,7 +22,6 @@ export function OnTrackCard({ entry }: { entry: LoanEntry }) {
   const t = entry.track;
   if (!t) return null;
   const v = VERDICT[t.verdict] ?? VERDICT.too_early;
-  const unsure = (entry.sentOn ?? []).filter((w) => w.choice === null);
   const soldPct = t.pieces > 0 ? (t.sold / t.pieces) * 100 : 0;
   const expPct = t.pieces > 0 && t.expectedByNow !== null ? (t.expectedByNow / t.pieces) * 100 : null;
   const repayPct = t.piecesToRepay ? Math.min(100, (t.sold / t.piecesToRepay) * 100) : 0;
@@ -44,11 +43,6 @@ export function OnTrackCard({ entry }: { entry: LoanEntry }) {
         </div>
       </div>
 
-      {unsure.length > 0 && (
-        <div className="mx-5 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-          <b>This count is partly a guess.</b> {unsure.length} waybill{unsure.length === 1 ? "" : "s"} sent on from a loan hub {unsure.length === 1 ? "is" : "are"} not marked as loan stock or old stock, so the page assumed loan stock went first. Mark them below to make the numbers exact.
-        </div>
-      )}
 
       <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-4">
         <Box title="Sold vs usual" value={`${pcs(t.sold)} / ${t.expectedByNow === null ? "—" : pcs(t.expectedByNow)}`} note={`of ${pcs(t.pieces)} loan pieces`}>
@@ -98,42 +92,74 @@ function Box({ title, value, note, children }: { title: string; value: string; n
   );
 }
 
-/** Hub-to-hub waybills since the loan stock came: loan stock, old stock, or not sure. */
+/** "Bright Abuja Delivery · Abuja" → "Abuja": the place, which tells hubs apart. */
+const place = (label: string, state?: string | null) => { const parts = label.split(" · "); return parts.length > 1 ? parts[parts.length - 1] : state || label; };
+
+/** How loan stock moved between hubs (16 Dec 2026). Worked out by itself: a hub
+ * sends loan stock on first. Only waybills that carried loan pieces are listed,
+ * folded away, with a quiet "Change" for the rare case the boxes were old stock. */
 export function SentOnPanel({ entry, onChanged }: { entry: LoanEntry; onChanged: (message: string) => void }) {
   const rows = entry.sentOn ?? [];
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   if (rows.length === 0) return null;
-  const unsure = rows.filter((r) => r.choice === null).length;
   const set = async (r: LoanSentOn, choice: "loan" | "old" | null) => {
-    if (r.choice === choice) return;
     setBusy(r.waybillId);
-    try { await loansApi.markTransfer(r.waybillId, choice); onChanged(choice === "old" ? `${r.waybillId} marked old stock.` : choice === "loan" ? `${r.waybillId} marked loan stock.` : `${r.waybillId} back to not sure.`); }
-    catch (err) { onChanged((err as Error).message || "That did not save. Try again."); }
+    try {
+      await loansApi.markTransfer(r.waybillId, choice);
+      setEditing(null);
+      onChanged(choice === "old" ? `${r.waybillId}: counted as old stock now.` : choice === "loan" ? `${r.waybillId}: counted as loan stock.` : `${r.waybillId}: back to automatic.`);
+    } catch (err) { onChanged((err as Error).message || "That did not save. Try again."); }
     finally { setBusy(null); }
   };
-  const total = rows.reduce((t, r) => t + r.mainPieces, 0);
+  const loanTotal = rows.reduce((t, r) => t + (r.choice === "old" ? 0 : r.loanPieces), 0);
+  const changed = rows.filter((r) => r.choice !== null).length;
   return (
-    <Panel title="Stock sent on from loan hubs: loan or old?"
-      sub={`${rows.length} waybill${rows.length === 1 ? "" : "s"} · ${pcs(total)} sent on since the loan stock came.${unsure ? ` ${unsure} not marked yet: the page guesses loan stock went first.` : " All marked."}`}>
-      <div className="grid gap-2 lg:grid-cols-2">
-        {rows.map((r) => (
-          <div key={r.waybillId} className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 ${r.choice === null ? "border-amber-200 bg-amber-50/40 dark:border-amber-900/40 dark:bg-amber-950/10" : "border-gray-100 dark:border-slate-800"}`}>
-            <div className="min-w-[160px] flex-1">
-              <span className="block text-[13px] font-extrabold text-gray-900 dark:text-slate-50">{r.waybillId}</span>
-              <span className="block text-[11.5px] text-gray-500">{shortDay(r.sentOn)} · {r.from.split(" · ")[0]} → {r.to}{r.receivedOn ? "" : " · on the road"}</span>
-              <span className="block text-[11.5px] font-semibold text-gray-700 dark:text-slate-300">{r.mainPieces} piece{r.mainPieces === 1 ? "" : "s"} on board{r.choice !== "old" ? ` · ${r.loanPieces} counted as loan stock` : " · none counted as loan stock"}</span>
-            </div>
-            <div role="group" aria-label={`Loan or old stock on ${r.waybillId}`} className="flex overflow-hidden rounded-xl border border-gray-200 text-[11.5px] font-bold dark:border-slate-700">
-              {([["loan", "Loan stock"], ["old", "Old stock"], [null, "Not sure"]] as const).map(([value, label]) => {
-                const on = r.choice === value;
-                const tone = value === "loan" ? "bg-violet-600 text-white" : value === "old" ? "bg-slate-700 text-white" : "bg-amber-500 text-white";
-                return <button key={label} type="button" disabled={busy === r.waybillId} onClick={() => void set(r, value)}
-                  className={`!min-h-0 px-2.5 py-1.5 ${on ? tone : "bg-white text-gray-600 hover:bg-gray-50 dark:bg-slate-900 dark:text-slate-300"}`}>{label}</button>;
-              })}
-            </div>
-          </div>
-        ))}
+    <details className="group rounded-2xl border border-gray-100 bg-white shadow-sm dark:border-slate-800 dark:bg-[#0c1722]">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 p-4 [&::-webkit-details-marker]:hidden">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-[17px] dark:bg-violet-950/50">🚚</span>
+        <span className="min-w-[200px] flex-1">
+          <span className="block text-[14px] font-extrabold text-gray-900 dark:text-slate-50">Where the loan stock went next</span>
+          <span className="block text-[12px] text-gray-500">{pcs(loanTotal)} loan pieces moved on to other hubs, on {rows.length} waybill{rows.length === 1 ? "" : "s"} · worked out for you{changed ? ` · ${changed} changed by hand` : ""}</span>
+        </span>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">✓ Automatic</span>
+        <span className="text-[12px] font-bold text-violet-700 group-open:hidden dark:text-violet-300">Show ▾</span>
+        <span className="hidden text-[12px] font-bold text-violet-700 group-open:inline dark:text-violet-300">Hide ▴</span>
+      </summary>
+      <div className="border-t border-gray-100 px-4 pb-4 pt-3 dark:border-slate-800">
+        <p className="m-0 mb-3 text-[12px] text-gray-500">A hub sends its loan stock on first, so these pieces follow the loan to the next hub and their sales count for it. You don't need to do anything. Only tap <b>Change</b> if you know the boxes on a waybill were old stock.</p>
+        <div className="grid gap-2 lg:grid-cols-2">
+          {rows.map((r) => {
+            const old = r.choice === "old";
+            return (
+              <div key={r.waybillId} className="rounded-xl border border-gray-100 p-3 dark:border-slate-800">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-[150px] flex-1">
+                    <span className="block text-[13px] font-extrabold text-gray-900 dark:text-slate-50">{place(r.from)} → {place(r.to, r.toState)}</span>
+                    <span className="block text-[11.5px] text-gray-500">{r.waybillId} · {shortDay(r.sentOn)}{r.receivedOn ? "" : " · on the road"}</span>
+                  </span>
+                  <span className={`rounded-full px-2.5 py-1 text-[11.5px] font-bold ${old ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" : "bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300"}`}>
+                    {old ? `${r.mainPieces} old stock` : `${r.loanPieces} of ${r.mainPieces} loan stock`}
+                  </span>
+                  <button type="button" onClick={() => setEditing(editing === r.waybillId ? null : r.waybillId)}
+                    className="!min-h-0 rounded-lg px-2 py-1 text-[11.5px] font-bold text-gray-500 hover:bg-gray-50 hover:text-gray-800 dark:hover:bg-slate-800">{editing === r.waybillId ? "Close" : "Change"}</button>
+                </div>
+                {r.choice !== null && editing !== r.waybillId && (
+                  <span className="mt-1 block text-[11px] text-gray-400">Changed by {r.choiceBy || "someone"}{r.choiceAt ? ` · ${shortDay(r.choiceAt.slice(0, 10))}` : ""}</span>
+                )}
+                {editing === r.waybillId && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {old
+                      ? <button type="button" disabled={busy === r.waybillId} onClick={() => void set(r, null)} className="!min-h-0 rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-bold text-white">Go back to automatic</button>
+                      : <button type="button" disabled={busy === r.waybillId} onClick={() => void set(r, "old")} className="!min-h-0 rounded-lg bg-slate-700 px-3 py-1.5 text-[12px] font-bold text-white">These boxes were old stock</button>}
+                    {r.choice === "loan" && <button type="button" disabled={busy === r.waybillId} onClick={() => void set(r, null)} className="!min-h-0 rounded-lg border border-gray-200 px-3 py-1.5 text-[12px] font-bold text-gray-600 dark:border-slate-700 dark:text-slate-300">Go back to automatic</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </Panel>
+    </details>
   );
 }
