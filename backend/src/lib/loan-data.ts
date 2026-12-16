@@ -11,7 +11,7 @@ import { tidyState, waybillItems } from "./stock-intel-data.js";
 import { mainProductIds } from "./waybill-cost-book.js";
 import { shareWaybillCost } from "./waybill-cost-rules.js";
 import {
-  DEFAULT_LEAD_DAYS, addDays, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, summarizeLoan, sundayOf,
+  DEFAULT_LEAD_DAYS, addDays, countsAsPiece, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, onTrack, summarizeLoan, sundayOf,
   type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer
 } from "./loan-model.js";
 import { CHECK_WEEKS, PREDICT_WEEKS, predictLoan, type HistoryMove, type HistorySale } from "./loan-predict.js";
@@ -174,7 +174,25 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     };
   });
 
+  // Loan stock or old stock, as the team marked each hub-to-hub waybill (16 Dec
+  // 2026). "old" = carried none of the loan's pieces; unmarked = the guess.
+  const choiceRows = relevant.length
+    ? await inChunks<any>(relevant.map((w) => String(w.id)), (part) => supabase.from("loan_transfer_choices")
+      .select("waybill_id, choice, set_by_name, set_at").eq("org_id", args.orgId).in("waybill_id", part), "loan stock marks")
+    : [];
+  const choices = new Map<string, { choice: "loan" | "old"; byName: string; at: string }>(choiceRows.map((c) => [String(c.waybill_id), { choice: c.choice, byName: String(c.set_by_name ?? ""), at: String(c.set_at ?? "") }]));
+  const transfersUsed = transfers.filter((t) => choices.get(t.waybillId)?.choice !== "old");
+
   const sellingAgents = [...reach];
+  // Orders not finished yet at these hubs, and how orders since the stock came ended.
+  const FINAL = new Set(["Delivered", "Failed", "Cancelled", "Returned"]);
+  const recentRows = firstArrival && sellingAgents.length
+    ? await inChunks<any>(sellingAgents, (part) => supabase.from("orders")
+      .select("id, agent_id, status, created_at, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
+      .eq("org_id", args.orgId).eq("branch_id", args.branchId).in("agent_id", part)
+      .gte("created_at", `${addDays(firstArrival, -45)}T00:00:00Z`).limit(REPORT_ROW_CEILING), "orders at loan hubs")
+    : [];
+  const recentOrders = recentRows.map((row) => ({ agentId: String(row.agent_id), status: String(row.status ?? ""), createdOn: String(row.created_at ?? "").slice(0, 10), lines: orderLines(row) }));
   const orderRows = firstArrival && sellingAgents.length
     ? await inChunks<any>(sellingAgents, (part) => supabase.from("orders")
       .select("id, agent_id, agent_location_id, delivered_date, created_at, amount, logistics_cost, amount_remitted, remittance_status, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
@@ -221,7 +239,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     if (own !== null) lot.unitCost = own;
   }
 
-  const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfers);
+  const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfersUsed);
 
   // History for predictions: each order's money (after the agent's fee) split
   // over its products by cost, the same rule as the loan's own sales.
@@ -267,6 +285,46 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       targetTurnovers: terms.targetTurnovers,
       installments: summary.installments.filter((i) => i.left > 0).map((i) => ({ position: i.position, dueOn: i.dueOn, left: i.left }))
     });
+    // Are we on track? Next to these hubs' usual pace for these products.
+    const loanAgents = new Set(mine.map((l) => l.agentId));
+    const mainIdsHere = new Set(mine.filter((l) => countsAsPiece(l)).map((l) => l.productId));
+    const arrived = summary.rounds.reduce<string | null>((m, r) => (r.firstArrived && (!m || r.firstArrived < m) ? r.firstArrived : m), null);
+    const NORMAL_DAYS = 28;
+    const normalFrom = arrived ? addDays(arrived, -NORMAL_DAYS) : null;
+    const before = normalFrom ? history.filter((h) => loanAgents.has(h.agentId) && mainIdsHere.has(h.productId) && h.day >= normalFrom && h.day < arrived!) : [];
+    const beforePieces = before.reduce((t, h) => t + h.pieces, 0);
+    const usualNet = beforePieces > 0 ? before.reduce((t, h) => t + h.net, 0) / beforePieces : null;
+    const lastDue = summary.installments.reduce<string | null>((m, i) => (!m || i.dueOn > m ? i.dueOn : m), null);
+    const mineOrders = recentOrders.filter((o) => loanAgents.has(o.agentId) && o.lines.some((l) => mainIdsHere.has(l.productId)));
+    const mainPiecesOf = (o: typeof mineOrders[number]) => o.lines.filter((l) => mainIdsHere.has(l.productId)).reduce((t, l) => t + l.pieces, 0);
+    const waiting = mineOrders.filter((o) => !FINAL.has(o.status));
+    const waitingByStatus = Object.entries(waiting.reduce<Record<string, number>>((m, o) => { m[o.status] = (m[o.status] ?? 0) + 1; return m; }, {}))
+      .map(([status, count]) => ({ status, count })).sort((x, y) => y.count - x.count);
+    const sinceArrival = arrived ? mineOrders.filter((o) => o.createdOn >= arrived) : [];
+    const track = {
+      ...onTrack({
+        pieces: summary.pieces, sold: summary.sold, firstArrived: arrived, today,
+        normalPerDay: beforePieces / NORMAL_DAYS, normalDays: NORMAL_DAYS,
+        netPerPiece: summary.netPerPiece ?? usualNet, toPay: summary.toPay, repaid: summary.repaid, lastDue,
+        waitingOrders: waiting.length, waitingPieces: waiting.reduce((t, o) => t + mainPiecesOf(o), 0)
+      }),
+      waitingByStatus,
+      newOrders: {
+        total: sinceArrival.length,
+        delivered: sinceArrival.filter((o) => o.status === "Delivered").length,
+        lost: sinceArrival.filter((o) => o.status === "Failed" || o.status === "Cancelled" || o.status === "Returned").length,
+        open: sinceArrival.filter((o) => !FINAL.has(o.status)).length
+      },
+      targetNeedPiecesPerDay: summary.turnForecast.needPiecesPerDay
+    };
+    // Hub-to-hub waybills out of this loan's hubs since the stock came: loan or old stock?
+    const sentOn = arrived ? transfers.filter((t) => loanAgents.has(t.fromAgentId) && t.dispatchedOn >= arrived).map((t) => {
+      const mainPieces = t.lines.filter((l) => mainIdsHere.has(l.productId)).reduce((x, l) => x + l.pieces, 0);
+      const loanPieces = mine.filter((l) => l.waybillId === t.waybillId && countsAsPiece(l)).reduce((x, l) => x + l.pieces, 0);
+      const from = mine.find((l) => l.agentId === t.fromAgentId)?.hubLabel ?? "Hub";
+      const mark = choices.get(t.waybillId) ?? null;
+      return { waybillId: t.waybillId, sentOn: t.dispatchedOn, receivedOn: t.receivedOn, from, to: t.toLabel, toState: t.toState, mainPieces, loanPieces, choice: mark?.choice ?? null, choiceBy: mark?.byName ?? null, choiceAt: mark?.at ?? null };
+    }).filter((t) => t.mainPieces > 0).sort((x, y) => x.sentOn.localeCompare(y.sentOn) || x.waybillId.localeCompare(y.waybillId)) : [];
     const loan: LoanRow = {
       id, lender: String(row.lender ?? ""), amount: terms.amount, receivedOn: terms.receivedOn, interestMode: terms.interestMode,
       interestValue: terms.interestValue, interestTotal: num(row.interest_total), targetTurnovers: terms.targetTurnovers,
@@ -291,7 +349,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       return { round: p.round, productId: p.productId, productName: p.productName, pieces: p.pieces, systemCost: costOf(p.productId), tickedCost: tickedCostEach, loanCost, usedCost: used, total: Math.round(used * p.pieces) };
     }).sort((a, b) => a.round - b.round || b.total - a.total);
     return {
-      loan, summary, prediction, products,
+      loan, summary, prediction, products, track, sentOn,
       hubs: hubRows(mine),
       waybills: ticks.map((t) => {
         const w = waybillById.get(String(t.waybill_id));

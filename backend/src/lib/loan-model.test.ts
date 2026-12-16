@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailySales, forecastTurnovers, type LoanTransfer, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
+import { onTrack, dailySales, forecastTurnovers, type LoanTransfer, loanCostFor, restockAdvice, evenInstallments, hubRows, interestTotal, matchLots, planProblem, summarizeLoan, type LoanDelivery, type LoanLot, type LoanTerms } from "./loan-model.js";
 
 const lot = (over: Partial<LoanLot>): LoanLot => ({
   loanId: "L1", waybillId: "WB-1", round: 1, agentId: "A", locationId: "H1", hubLabel: "Ikeja hub", state: "Lagos",
@@ -331,4 +331,26 @@ test("a hub that only got add-ons still works out its profit from every piece", 
   assert.equal(hub.pieces, 0);
   assert.equal(hub.landedPerPiece, 100);
   assert.equal(hub.profit, 600 - 200);
+});
+
+test("on track: 6 sold in 3 days where hubs usually sell 4 a day is behind", () => {
+  const t = onTrack({ pieces: 30, sold: 6, firstArrived: "2026-12-14", today: "2026-12-16", normalPerDay: 4, normalDays: 28, netPerPiece: 35000, toPay: 597532, repaid: 0, lastDue: "2027-01-10", waitingOrders: 19, waitingPieces: 24 });
+  assert.equal(t.daysSince, 3);
+  assert.equal(t.expectedByNow, 12);
+  assert.equal(t.verdict, "behind");
+  assert.equal(t.pacePct, 50);
+  assert.equal(t.piecesToRepay, 18);
+  assert.equal(t.repayCoveredByStock, true);
+  assert.equal(t.stillToSellForRepay, 12);
+  assert.equal(t.daysLeft, 25);
+  assert.equal(t.normalDaysToSellAll, 8);
+});
+
+test("on track: ahead, too early and no history", () => {
+  const base = { pieces: 30, firstArrived: "2026-12-14", today: "2026-12-16", normalDays: 28, netPerPiece: 35000, toPay: 100000, repaid: 0, lastDue: "2027-01-10", waitingOrders: 0, waitingPieces: 0 };
+  assert.equal(onTrack({ ...base, sold: 15, normalPerDay: 4 }).verdict, "ahead");
+  assert.equal(onTrack({ ...base, sold: 11, normalPerDay: 4 }).verdict, "on_track");
+  assert.equal(onTrack({ ...base, sold: 0, normalPerDay: 0.3 }).verdict, "too_early");
+  assert.equal(onTrack({ ...base, sold: 2, normalPerDay: 0 }).verdict, "no_history");
+  assert.equal(onTrack({ ...base, sold: 30, normalPerDay: 4 }).verdict, "sold_out");
 });
