@@ -1,3 +1,4 @@
+import { syncWalletFromWaybill, type WalletAutoResult } from "./manager-funds.js";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../middleware/auth.js";
@@ -86,7 +87,11 @@ router.put("/:waybillId", requireRole(...COST_ROLES), async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: humanFirstMessage(parsed.error) });
   try {
     const result = await saveWaybillCosts({ orgId: req.user!.orgId, user: me(req), waybillId: String(req.params.waybillId), entries: parsed.data.entries });
-    res.json({ ok: true, ...result });
+    // The part paid from the Manager wallet goes into her wallet log by itself (16 Dec 2026).
+    let walletEntry: WalletAutoResult | null = null;
+    try { walletEntry = await syncWalletFromWaybill(req.user!.orgId, String(req.params.waybillId), me(req).name || "Inventory Manager"); }
+    catch (err) { console.warn("[waybill-costs] wallet entry not made", err); walletEntry = { action: "none", amount: 0, note: "The costs are saved, but the Manager's wallet entry could not be made. She can log it herself, or save the costs again." }; }
+    res.json({ ok: true, ...result, walletEntry });
   } catch (error) { fail(res, "save", "The costs were not saved", error); }
 });
 

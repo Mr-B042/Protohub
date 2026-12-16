@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Banknote, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, FileText, Lock,
-  MoreVertical, Paperclip, Plus, Receipt, Search, Wallet
+  MoreVertical, Paperclip, Plus, Receipt, Search, Truck, Wallet
 } from "lucide-react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Modal, Panel, dateTimeText, longDate, nf, shortDay } from "../components/WeeklyReportParts";
@@ -85,6 +85,8 @@ const readFile = (file: File) => new Promise<string>((resolve, reject) => {
 function StatusPill({ txn, locked }: { txn: ManagerFundTxn; locked: boolean }) {
   if (txn.status === "voided") return <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-500 line-through">Removed</span>;
   if (txn.status === "returned") return <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">Returned</span>;
+  if (txn.autoFromWaybill && !txn.autoCheckedAt) return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />Needs your check</span>;
+  if (txn.autoFromWaybill && txn.autoCheckedAt) return <span title={`Checked by ${txn.autoCheckedByName ?? "the manager"}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700"><CheckCircle2 className="h-3 w-3" />Checked</span>;
   if (txn.missingProof) return <span title={txn.missingProof} className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">Needs proof</span>;
   if (locked) return <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700"><Lock className="h-3 w-3" />Locked</span>;
   return <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">Complete</span>;
@@ -405,7 +407,7 @@ function WaybillPicker({ selected, amount, sym, nf, onChange }: { selected: stri
 }
 
 export default function ManagerFundsTab({
-  data, loading, error, mode, canWrite, onSelectManager, onLog, onUpload, onEdit, onVoid, onOpenEvidence,
+  data, loading, error, mode, canWrite, onSelectManager, onLog, onUpload, onEdit, onVoid, onCheck, onOpenEvidence,
   onSaveWeek, onRequestAdjustment, onDecideAdjustment, onReturnTransaction, onSaveSettings, footer,
   onShiftWeek, canGoNext = false, onGoToWeek
 }: {
@@ -424,6 +426,8 @@ export default function ManagerFundsTab({
   onUpload: (transactionId: string, file: File) => Promise<void>;
   onEdit: (transactionId: string, body: Partial<ManagerFundLogInput>) => Promise<void>;
   onVoid: (transactionId: string, reason: string) => Promise<void>;
+  /** "Looks right" on an entry made from a waybill's costs. */
+  onCheck?: (transactionId: string) => Promise<void>;
   onOpenEvidence: (transactionId: string, path: string) => Promise<void>;
   onSaveWeek: (body: { actualClosing?: number | null; varianceExplanation?: string | null; notes?: string | null }) => Promise<void>;
   onRequestAdjustment: (body: { transactionId: string; requestedAmount: number; reason: string }) => Promise<void>;
@@ -462,6 +466,8 @@ export default function ManagerFundsTab({
   const [exSearch, setExSearch] = useState("");
   const [exCategory, setExCategory] = useState("");
   const [exMethod, setExMethod] = useState("");
+  const [exFromWaybill, setExFromWaybill] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
   const [inPage, setInPage] = useState(0);
   const [exPage, setExPage] = useState(0);
   const [donutMode, setDonutMode] = useState<"amount" | "count">("amount");
@@ -489,8 +495,17 @@ export default function ManagerFundsTab({
     if (q && !`${txn.description ?? ""} ${txn.paidTo ?? ""} ${txn.reference ?? ""}`.toLowerCase().includes(q)) return false;
     if (exCategory && txn.category !== exCategory) return false;
     if (exMethod && txn.paymentMethod !== exMethod) return false;
+    if (exFromWaybill && !txn.autoFromWaybill) return false;
     return true;
   });
+  const autoEntries = expenses.filter((txn) => txn.autoFromWaybill && txn.status !== "voided");
+  const toCheck = autoEntries.filter((txn) => !txn.autoCheckedAt);
+  const markChecked = async (txn: ManagerFundTxn) => {
+    if (!onCheck) return;
+    setCheckingId(txn.id);
+    try { await onCheck(txn.id); } finally { setCheckingId(null); }
+  };
+  const canCheck = (txn: ManagerFundTxn) => mode === "manager" && canWrite && !!onCheck && !!txn.autoFromWaybill && !txn.autoCheckedAt && txn.status !== "voided";
 
   const liveExpenses = expenses.filter((txn) => txn.status !== "voided");
   const categorySummary = useMemo(() => {
@@ -604,8 +619,9 @@ export default function ManagerFundsTab({
   const rowActions = (txn: ManagerFundTxn) => {
     const items: Array<{ label: string; run: () => void }> = [];
     txn.evidence.forEach((item, index) => items.push({ label: `Open proof${txn.evidence.length > 1 ? ` ${index + 1}` : ""}`, run: () => void onOpenEvidence(txn.id, item.path) }));
+    if (canCheck(txn)) items.push({ label: "Looks right ✓", run: () => void markChecked(txn) });
     if (mode === "manager" && canWrite && txn.status !== "voided") {
-      if (txn.kind !== "customer_payment") items.push({ label: "Edit", run: () => startEdit(txn) });
+      if (txn.kind !== "customer_payment") items.push({ label: txn.autoFromWaybill ? "Edit (fix the amount or date)" : "Edit", run: () => startEdit(txn) });
       items.push({ label: "Add proof", run: () => { setFormMode("proof"); setEditing(txn); setDraft({ ...emptyDraft(txn.kind), file: null }); setFormError(""); } });
       items.push({ label: "Remove", run: () => { setTextInput(""); setVoiding(txn); } });
     }
@@ -817,6 +833,27 @@ export default function ManagerFundsTab({
             </div>
             {mode === "manager" && canWrite && <button type="button" onClick={() => startLog("expense")} className="!min-h-0 inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-500 px-4 py-2 text-[13px] font-bold text-white hover:bg-rose-600"><Plus className="h-4 w-4" /> Log Expense</button>}
           </div>
+          {autoEntries.length > 0 && (
+            <div className={`mx-5 mt-3 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 ${toCheck.length > 0 ? "border-indigo-200 bg-gradient-to-r from-indigo-50 to-violet-50 dark:border-indigo-900/60 dark:from-indigo-950/40 dark:to-violet-950/30" : "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30"}`}>
+              <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${toCheck.length > 0 ? "bg-indigo-600" : "bg-emerald-600"}`}>{toCheck.length > 0 ? <Truck className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}</span>
+              <div className="min-w-[200px] flex-1">
+                <p className="m-0 text-[13px] font-bold text-gray-900 dark:text-slate-50">
+                  {toCheck.length > 0
+                    ? `${toCheck.length} waybill cost${toCheck.length === 1 ? "" : "s"} added for you · ${sym}${nf(toCheck.reduce((sum, txn) => sum + txn.amount, 0))} to check`
+                    : `All ${autoEntries.length} waybill cost${autoEntries.length === 1 ? "" : "s"} from the Inventory Manager checked`}
+                </p>
+                <p className="m-0 text-[12px] text-gray-600 dark:text-slate-300">
+                  {toCheck.length > 0
+                    ? "The Inventory Manager said these were paid from your wallet, so you don't need to log them. Tap Looks right if correct, Edit to fix the amount, or Remove if it wasn't paid from your wallet."
+                    : "Nothing to do. They are already counted in your wallet."}
+                </p>
+              </div>
+              <button type="button" onClick={() => { setExFromWaybill(!exFromWaybill); setExPage(0); }}
+                className={`!min-h-0 inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-bold ${exFromWaybill ? "bg-indigo-600 text-white hover:bg-indigo-700" : "border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"}`}>
+                <Truck className="h-3.5 w-3.5" />{exFromWaybill ? "Show all expenses" : "Show only these"}
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2 px-5 pt-3">
             <label className="flex h-9 min-w-[180px] flex-1 items-center gap-2 rounded-xl border border-gray-200 px-3 dark:border-slate-700"><Search className="h-4 w-4 text-gray-400" /><input value={exSearch} onChange={(event) => { setExSearch(event.target.value); setExPage(0); }} placeholder="Search expense, purpose or reference..." className="w-full border-0 bg-transparent text-[12px] outline-none dark:text-slate-100" /></label>
             <select value={exCategory} onChange={(event) => { setExCategory(event.target.value); setExPage(0); }} style={{ width: "auto" }} className="!h-9 !w-auto rounded-xl border border-gray-200 bg-white px-2 text-[12px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"><option value="">All Categories</option>{categories.map((category) => <option key={category.key} value={category.key}>{category.label}</option>)}</select>
@@ -829,15 +866,15 @@ export default function ManagerFundsTab({
               </tr></thead>
               <tbody>
                 {filteredEx.slice(exPage * PAGE, exPage * PAGE + PAGE).map((txn, index) => (
-                  <tr key={txn.id} className={`border-t border-gray-100 text-gray-800 dark:border-slate-800 dark:text-slate-200 [&>td]:[color:inherit] ${txn.status === "voided" ? "opacity-50" : ""}`}>
+                  <tr key={txn.id} className={`border-t border-gray-100 text-gray-800 dark:border-slate-800 dark:text-slate-200 [&>td]:[color:inherit] ${txn.status === "voided" ? "opacity-50" : ""} ${txn.autoFromWaybill && txn.status !== "voided" ? (txn.autoCheckedAt ? "bg-indigo-50/30 dark:bg-indigo-950/10" : "bg-indigo-50/70 shadow-[inset_3px_0_0_#6366f1] dark:bg-indigo-950/30") : ""}`}>
                     <td className={td}>{exPage * PAGE + index + 1}</td>
                     <td className={td}>{dateTimeText(txn.occurredAt).replace(/ \d{4},/, "")}</td>
                     <td className={td}>{txn.categoryLabel}</td>
-                    <td className={`${td} max-w-[180px]`}>{txn.description || "-"}{txn.paidTo ? ` (${txn.paidTo})` : ""}{txn.orderIds.length > 0 && <span className="block text-[11px] text-gray-500">Orders {txn.orderIds.map((id) => `#${id}`).join(", ")}</span>}{(txn.countedOnOrders ?? 0) > 0 && <span className="block text-[11px] font-semibold text-blue-700">{sym}{nf(txn.countedOnOrders ?? 0)} already on the orders · {sym}{nf(Math.max(0, txn.amount - (txn.countedOnOrders ?? 0)))} new cost</span>}{txn.evidence.length > 0 && <Paperclip className="ml-1 inline h-3 w-3 text-gray-400" />}</td>
+                    <td className={`${td} max-w-[220px]`}>{txn.autoFromWaybill && <span title={`Added by itself from the waybill's costs, logged by ${txn.autoLoggedByName ?? "the Inventory Manager"}`} className="mb-1 inline-flex max-w-full items-center gap-1 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white"><Truck className="h-3 w-3 shrink-0" /><span className="truncate">From waybill · by {txn.autoLoggedByName ?? "Inventory"}</span></span>}<span className="block">{txn.description || "-"}{txn.paidTo ? ` (${txn.paidTo})` : ""}</span>{txn.orderIds.length > 0 && <span className="block text-[11px] text-gray-500">Orders {txn.orderIds.map((id) => `#${id}`).join(", ")}</span>}{(txn.countedOnOrders ?? 0) > 0 && <span className="block text-[11px] font-semibold text-blue-700">{sym}{nf(txn.countedOnOrders ?? 0)} already on the orders · {sym}{nf(Math.max(0, txn.amount - (txn.countedOnOrders ?? 0)))} new cost</span>}{txn.evidence.length > 0 && <Paperclip className="ml-1 inline h-3 w-3 text-gray-400" />}</td>
                     <td className={`${td} font-semibold`}>{nf(txn.amount)}</td>
                     <td className={td}><MethodPill method={txn.paymentMethod} /></td>
                     <td className={td}>{txn.createdByName ?? "-"}</td>
-                    <td className={td}><StatusPill txn={txn} locked={locked} /></td>
+                    <td className={td}><StatusPill txn={txn} locked={locked} />{canCheck(txn) && <button type="button" disabled={checkingId === txn.id} onClick={() => void markChecked(txn)} className="!min-h-0 mt-1 flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"><CheckCircle2 className="h-3 w-3" />{checkingId === txn.id ? "Saving…" : "Looks right"}</button>}</td>
                     {actionCell(txn)}
                   </tr>
                 ))}
