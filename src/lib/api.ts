@@ -6816,12 +6816,12 @@ export type LoanFeeLine = {
 /** One order that sold loan stock, with where each naira went (16 Dec 2026). */
 export type LoanSaleLine = {
   productName: string; main: boolean; pieces: number; round: number; waybillId: string;
-  earned: number; stock: number; fee: number; ads: number; profit: number; paidIn: number; withAgent: number; sellDays: number | null; via: string[];
+  earned: number; stock: number; fee: number; ads: number; ops?: number; profit: number; paidIn: number; withAgent: number; sellDays: number | null; via: string[];
 };
 export type LoanSale = {
   orderId: string; day: string; hub: string; state: string; customer: string; packageName: string;
   gross: number; agentFee: number; net: number; notLoan: number; mainPieces: number;
-  earned: number; stock: number; fee: number; ads: number; profit: number; paidIn: number; withAgent: number; paid: boolean;
+  earned: number; stock: number; fee: number; ads: number; ops?: number; profit: number; paidIn: number; withAgent: number; paid: boolean;
   rounds: number[]; sellDays: number | null; via: string[]; lines: LoanSaleLine[];
   /** The day the order was placed, and that day's ads (ad-cohort). */
   adDay?: { day: string; spend: number; placed: number; delivered: number; open: number; final: boolean } | null;
@@ -6860,6 +6860,9 @@ export type LoanSummary = {
   ownMoneyIn?: number; ownProfitSoFar?: number; loanProfitSoFar?: number; loanCostOfSold?: number;
   /** Ads charged to loan pieces sold (16 Dec 2026). */
   adCost?: number; adPerPieceSold?: number;
+  /** Running costs (salaries, bonuses, data…) shared over delivered orders, and the cash recovery order. */
+  opsCost?: number; opsPerPiece?: number; restockFromSales?: number;
+  recovery?: { cashIn: number; withAgent: number; leftOver: number; steps: Array<{ key: "loan" | "restock" | "own" | "ads" | "ops"; need: number; covered: number; left: number }> };
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
@@ -6915,6 +6918,7 @@ export type LoanSentOn = {
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   track?: LoanOnTrack; sentOn?: LoanSentOn[]; feeRounds?: LoanFeeRound[];
+  ops?: { perOrder: number; perPiece: number; spend: number; orders: number; days: number; byCategory: Array<{ category: string; amount: number }> };
   ads?: Array<{
     productId: string; productName: string; perPiece: number; perOrder: number; spend: number; rate: number; days: number; from: string; to: string;
     recent: Array<{ day: string; spend: number; placed: number; delivered: number; lost: number; open: number; perDelivered: number; final: boolean }>;

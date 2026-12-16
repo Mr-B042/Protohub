@@ -399,3 +399,25 @@ test("ads: each main piece sold carries its product's ad cost (16 Dec 2026)", ()
   // Expected profit also charges the 10 pieces still to sell.
   assert.equal(ads.expectedProfit, (noAds.expectedProfit ?? 0) - 30_000);
 });
+
+test("running costs + where the cash goes, in order (16 Dec 2026)", () => {
+  const lots = [lot({ pieces: 20, receivedOn: "2026-12-02" })];
+  const deliveries = Array.from({ length: 10 }, (_, i) => order({ orderId: `r${i}`, deliveredOn: `2026-12-0${3 + (i % 5)}`, lines: [{ productId: "P", pieces: 1 }], net: 5_000, remitted: 5_000, paid: true }));
+  const { lots: out, takes } = matchLots(lots, deliveries, cost);
+  const base = { terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12", adPerPiece: { P: 1_000 } };
+  const plain = summarizeLoan(base);
+  const s = summarizeLoan({ ...base, opsByRound: { 1: 4_000 }, opsPerPiece: 400 });
+  assert.equal(s.opsCost, 4_000);
+  assert.equal(s.profitSoFar, plain.profitSoFar - 4_000);
+  assert.equal(s.expectedProfit, (plain.expectedProfit ?? 0) - 4_000 - 10 * 400); // sold so far + the 10 still to sell
+  assert.equal(s.pot, plain.pot); // running costs are not loan cash
+  // 50,000 paid in: loan first (110,000 owed) takes it all; nothing reaches ads or running costs.
+  const r = s.recovery;
+  assert.deepEqual(r.steps.map((x) => x.key), ["loan", "restock", "own", "ads", "ops"]);
+  assert.equal(r.cashIn, 50_000);
+  assert.equal(r.steps[0].covered, 50_000);
+  assert.equal(r.steps[0].left, 60_000);
+  assert.equal(r.steps[3].need, 10_000);
+  assert.equal(r.steps[3].covered, 0);
+  assert.equal(r.leftOver, 0);
+});

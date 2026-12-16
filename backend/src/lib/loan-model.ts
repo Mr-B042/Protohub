@@ -311,6 +311,13 @@ export function summarizeLoan(args: {
    * replaces adPerPiece for pieces SOLD; adPerPiece still prices pieces left.
    */
   adByRound?: Record<number, number>;
+  /**
+   * Running costs (16 Dec 2026): salaries, airtime, other expenses not already
+   * counted per order, shared per delivered order. opsByRound = what this loan's
+   * sales carried; opsPerPiece prices the pieces still to sell.
+   */
+  opsByRound?: Record<number, number>;
+  opsPerPiece?: number;
 }) {
   const { terms, lots, today } = args;
   const ownByRound = new Map<number, { amount: number; note: string | null; byName: string | null; at: string | null }>();
@@ -359,6 +366,7 @@ export function summarizeLoan(args: {
     roundMap.set(lot.round, r);
   }
   if (args.adByRound) for (const r of roundMap.values()) r.adCost = Math.max(0, args.adByRound[r.round] ?? 0);
+  const opsOf = (round: number) => Math.max(0, args.opsByRound?.[round] ?? 0);
   const rounds = [...roundMap.values()].sort((a, b) => a.round - b.round).map((r) => ({
     round: r.round, pieces: r.pieces, arrived: r.arrived, sold: r.sold, left: r.pieces - r.sold - r.returned, returned: r.returned,
     stockCost: round2(r.stockCost), fees: round2(r.fees), tickedFees: round2(r.tickedFees), earned: round2(r.earned), paidIn: round2(r.paidIn), withAgent: round2(r.withAgent),
@@ -372,9 +380,9 @@ export function summarizeLoan(args: {
       const own = ownByRound.get(r.round);
       const ownMoney = round2(Math.min(own?.amount ?? 0, cost > 0 ? cost : own?.amount ?? 0));
       const ownShare = cost > 0 ? Math.min(1, ownMoney / cost) : 0;
-      const profit = round2(r.earned - r.costOfSold - r.fees - r.adCost);
+      const profit = round2(r.earned - r.costOfSold - r.fees - r.adCost - opsOf(r.round));
       return {
-        adCost: round2(r.adCost), cost, ownMoney, loanMoney: round2(Math.max(0, cost - ownMoney)), ownShare: Math.round(ownShare * 1000) / 1000,
+        adCost: round2(r.adCost), opsCost: round2(opsOf(r.round)), cost, ownMoney, loanMoney: round2(Math.max(0, cost - ownMoney)), ownShare: Math.round(ownShare * 1000) / 1000,
         profit, ownProfit: round2(profit * ownShare), loanProfit: round2(profit * (1 - ownShare)),
         loanCostOfSold: round2(r.costOfSold * (1 - ownShare)),
         ownNote: own?.note ?? null, ownBy: own?.byName ?? null, ownAt: own?.at ?? null
@@ -472,11 +480,32 @@ export function summarizeLoan(args: {
     return n > 0 ? w.reduce((t, l) => t + l.left * adRate(l.productId), 0) / n : sold > 0 ? adCost / sold : 0;
   })();
   const adPerPieceSold = sold > 0 ? round2(adCost / sold) : round2(leftAdRate);
-  const profitSoFar = round2(earned - costOfSold - fees - adCost - interest);
+  const opsCost = round2(rounds.reduce((t, r) => t + r.opsCost, 0));
+  const opsPerPiece = Math.max(0, args.opsPerPiece ?? 0);
+  const profitSoFar = round2(earned - costOfSold - fees - adCost - opsCost - interest);
   // The same profit split by whose money bought the stock; interest is the loan's.
   const ownProfitSoFar = round2(rounds.reduce((t, r) => t + r.ownProfit, 0));
   const loanProfitSoFar = round2(profitSoFar - ownProfitSoFar);
-  const expectedProfit = netPerPiece !== null ? round2(profitSoFar + piecesLeft * (netPerPiece - leftAdRate) - costLeft) : null;
+  const expectedProfit = netPerPiece !== null ? round2(profitSoFar + piecesLeft * (netPerPiece - leftAdRate - opsPerPiece) - costLeft) : null;
+
+  // Where the cash from loan sales goes, in the owner's order of priority
+  // (16 Dec 2026): 1 the loan + interest, 2 stock bought again from sales money,
+  // 3 your own money back, 4 ads back, 5 running costs back, then what is left.
+  // "Covered" = cash already paid in by agents; money with agents and unsold stock
+  // are shown beside it, not counted as cash.
+  const restockFromSales = round2(Math.max(0, spent - terms.amount - ownMoneyIn));
+  const recovery = (() => {
+    let cash = paidIn;
+    const step = (key: string, need: number) => { const covered = round2(Math.min(cash, Math.max(0, need))); cash = round2(cash - covered); return { key, need: round2(Math.max(0, need)), covered, left: round2(Math.max(0, need) - covered) }; };
+    const steps = [
+      step("loan", toPay),
+      step("restock", restockFromSales),
+      step("own", ownMoneyIn),
+      step("ads", adCost),
+      step("ops", opsCost)
+    ];
+    return { cashIn: paidIn, withAgent, steps, leftOver: round2(cash) };
+  })();
   const marginBeforeInterest = earned > 0 ? Math.round(((earned - costOfSold - adCost) / earned) * 1000) / 10 : null;
   const returnOnLoan = expectedProfit !== null && terms.amount > 0 ? Math.round((expectedProfit / terms.amount) * 1000) / 10 : null;
 
@@ -504,7 +533,7 @@ export function summarizeLoan(args: {
     pot, unusedLoan, loanLeft, ownMoneyAdded, ownMoneyIn, ownProfitSoFar, loanProfitSoFar, loanCostOfSold, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
-    adCost, adPerPieceSold, health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
+    adCost, adPerPieceSold, opsCost, opsPerPiece, recovery, restockFromSales, health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
     weeks: [...weeks.values()]
   };
 }

@@ -9,14 +9,14 @@ import { pcs, shortDay, signedMoney } from "./loan-ui";
 // rack, full detailed breakdown, so we understand").
 
 const place = (label: string) => { const p = label.split(" · "); return p.length > 1 ? p[p.length - 1] : label; };
-const COLORS = { stock: "#64748b", fee: "#0ea5e9", ads: "#f59e0b", profit: "#10b981", loss: "#e11d48" };
+const COLORS = { stock: "#64748b", fee: "#0ea5e9", ads: "#f59e0b", ops: "#8b5cf6", profit: "#10b981", loss: "#e11d48" };
 
-function Split({ stock, fee, ads, profit }: { stock: number; fee: number; ads: number; profit: number }) {
-  const total = Math.max(1, stock + fee + ads + Math.max(0, profit));
+function Split({ stock, fee, ads, ops = 0, profit }: { stock: number; fee: number; ads: number; ops?: number; profit: number }) {
+  const total = Math.max(1, stock + fee + ads + ops + Math.max(0, profit));
   const seg = (v: number, c: string, t: string) => v > 0 ? <span key={t} title={`${t} ${money(v)}`} style={{ width: `${(v / total) * 100}%`, background: c }} /> : null;
   return (
     <span className="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800">
-      {seg(stock, COLORS.stock, "Stock")}{seg(fee, COLORS.fee, "Waybill fees")}{seg(ads, COLORS.ads, "Ads")}{seg(Math.max(0, profit), COLORS.profit, "Profit")}
+      {seg(stock, COLORS.stock, "Stock")}{seg(fee, COLORS.fee, "Waybill fees")}{seg(ads, COLORS.ads, "Ads")}{seg(ops, COLORS.ops, "Running costs")}{seg(Math.max(0, profit), COLORS.profit, "Profit")}
     </span>
   );
 }
@@ -34,7 +34,7 @@ function Step({ label, note, value, tone, strong }: { label: string; note?: stri
   );
 }
 
-function SaleCard({ s, open, onToggle }: { s: LoanSale; open: boolean; onToggle: () => void }) {
+function SaleCard({ s, open, onToggle, opsPerOrder }: { s: LoanSale; open: boolean; onToggle: () => void; opsPerOrder?: number }) {
   const perPiece = s.mainPieces > 0 ? s.profit / s.mainPieces : null;
   const main = s.lines.filter((l) => l.main);
   const addOns = s.lines.filter((l) => !l.main);
@@ -48,7 +48,7 @@ function SaleCard({ s, open, onToggle }: { s: LoanSale; open: boolean; onToggle:
           <b className="block text-[14px] text-gray-900 dark:text-slate-50">#{s.orderId}{s.customer ? ` · ${s.customer}` : ""}</b>
           <span className="block text-[11.5px] text-gray-500">{shortDay(s.day)} · {place(s.hub)}{s.state ? `, ${s.state}` : ""} · Round {s.rounds.join(" & ")}{s.packageName ? ` · ${s.packageName}` : ""}</span>
         </span>
-        <span className="hidden w-40 sm:block"><Split stock={s.stock} fee={s.fee} ads={s.ads} profit={s.profit} /></span>
+        <span className="hidden w-40 sm:block"><Split stock={s.stock} fee={s.fee} ads={s.ads} ops={s.ops ?? 0} profit={s.profit} /></span>
         <span className="text-right">
           <b className={`block text-[16px] font-black ${s.profit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700"}`}>{signedMoney(s.profit)}</b>
           <span className="block text-[11px] text-gray-500">{perPiece !== null && s.mainPieces > 1 ? `${signedMoney(Math.round(perPiece))} a piece` : "profit"}</span>
@@ -72,6 +72,7 @@ function SaleCard({ s, open, onToggle }: { s: LoanSale; open: boolean; onToggle:
               ? `ordered ${shortDay(s.adDay.day)}: ${money(s.adDay.spend)} of ads that day ÷ ${s.adDay.delivered} delivered${s.adDay.open > 0 ? ` + ${s.adDay.open} still open (counted at the usual rate)` : ""} of ${s.adDay.placed} orders`
               : "this order's share of its order day's ads"} />}
             {s.ads <= 0 && s.mainPieces > 0 && <Step label="− Ads" value={0} tone={COLORS.ads} note="no ads charged: the order wasn't for this product, or no ad spend that day" />}
+            {(s.ops ?? 0) > 0 && <Step label="− Running costs" value={-(s.ops ?? 0)} tone={COLORS.ops} note={`its share of salaries, bonuses, data and other running costs${opsPerOrder ? ` (${money(opsPerOrder)} a delivered order)` : ""}`} />}
             <Step label="= Profit on this sale" value={s.profit} tone={s.profit >= 0 ? COLORS.profit : COLORS.loss} strong />
           </div>
           <div className="space-y-3">
@@ -103,8 +104,8 @@ export function EachSaleTab({ entry }: { entry: LoanEntry }) {
   const rounds = useMemo(() => [...new Set(all.flatMap((s) => s.rounds))].sort((a, b) => a - b), [all]);
   const list = all.filter((s) => (round === "all" || s.rounds.includes(round)) && (!owed || s.withAgent > 0)
     && (!q || `${s.orderId} ${s.customer} ${s.hub} ${s.state}`.toLowerCase().includes(q.toLowerCase())));
-  const t = list.reduce((a, s) => ({ pcs: a.pcs + s.mainPieces, earned: a.earned + s.earned, stock: a.stock + s.stock, fee: a.fee + s.fee, ads: a.ads + s.ads, profit: a.profit + s.profit, owed: a.owed + s.withAgent }),
-    { pcs: 0, earned: 0, stock: 0, fee: 0, ads: 0, profit: 0, owed: 0 });
+  const t = list.reduce((a, s) => ({ pcs: a.pcs + s.mainPieces, earned: a.earned + s.earned, stock: a.stock + s.stock, fee: a.fee + s.fee, ads: a.ads + s.ads, ops: a.ops + (s.ops ?? 0), profit: a.profit + s.profit, owed: a.owed + s.withAgent }),
+    { pcs: 0, earned: 0, stock: 0, fee: 0, ads: 0, ops: 0, profit: 0, owed: 0 });
   const each = (v: number) => (t.pcs > 0 ? money(Math.round(v / t.pcs)) : "—");
   if (all.length === 0) return <div className={`${card} p-6 text-center text-[13px] text-gray-500`}>No loan stock sold yet. Each sale shows here once an order with loan stock is delivered.</div>;
   return (
@@ -117,12 +118,13 @@ export function EachSaleTab({ entry }: { entry: LoanEntry }) {
           </div>
           <span className={`rounded-full px-3 py-1 text-[12px] font-bold ${t.owed > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-700"}`}>{t.owed > 0 ? `${money(t.owed)} still with agents` : "All paid in"}</span>
         </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-5">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-6">
           {[
             ["Money in", each(t.earned), "#0891b2", "after agents' fees"],
             ["Stock", each(t.stock), COLORS.stock, "rack + glue + hooks"],
             ["Waybill fees", each(t.fee), COLORS.fee, "every trip"],
             ["Ads", each(t.ads), COLORS.ads, "from each order's day"],
+            ["Running costs", each(t.ops), COLORS.ops, "salaries, data…"],
             ["Profit", each(t.profit), t.profit >= 0 ? COLORS.profit : COLORS.loss, "before interest"]
           ].map(([l, v, c, n]) => (
             <div key={l} className="rounded-xl border border-gray-100 p-3 dark:border-slate-800">
@@ -132,8 +134,8 @@ export function EachSaleTab({ entry }: { entry: LoanEntry }) {
             </div>
           ))}
         </div>
-        <div className="mt-3"><Split stock={t.stock} fee={t.fee} ads={t.ads} profit={t.profit} /></div>
-        <p className="m-0 mt-2 text-[11.5px] text-gray-500">Totals for the orders shown: money in {money(t.earned)} − stock {money(t.stock)} − waybill fees {money(t.fee)} − ads {money(t.ads)} = <b>{signedMoney(t.profit)}</b>. Interest ({money(entry.summary.interest)}) comes off the loan as a whole, not each sale.</p>
+        <div className="mt-3"><Split stock={t.stock} fee={t.fee} ads={t.ads} ops={t.ops} profit={t.profit} /></div>
+        <p className="m-0 mt-2 text-[11.5px] text-gray-500">Totals for the orders shown: money in {money(t.earned)} − stock {money(t.stock)} − waybill fees {money(t.fee)} − ads {money(t.ads)} − running costs {money(t.ops)} = <b>{signedMoney(t.profit)}</b>. Interest ({money(entry.summary.interest)}) comes off the loan as a whole, not each sale.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -148,7 +150,7 @@ export function EachSaleTab({ entry }: { entry: LoanEntry }) {
 
       <div className="space-y-2">
         {list.length === 0 && <div className={`${card} p-5 text-center text-[13px] text-gray-500`}>No sales match. Clear the search or pick All rounds.</div>}
-        {list.map((s) => <SaleCard key={s.orderId} s={s} open={openId === s.orderId} onToggle={() => setOpenId(openId === s.orderId ? null : s.orderId)} />)}
+        {list.map((s) => <SaleCard key={s.orderId} s={s} open={openId === s.orderId} onToggle={() => setOpenId(openId === s.orderId ? null : s.orderId)} opsPerOrder={entry.ops?.perOrder} />)}
       </div>
     </div>
   );
