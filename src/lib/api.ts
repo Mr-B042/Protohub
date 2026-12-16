@@ -6813,6 +6813,17 @@ export type LoanFeeLine = {
   products: Array<{ productName: string; pieces: number; main: boolean }>;
   parts: Array<{ kind: string; amount: number; note: string | null; paidBy: string | null; loggedBy: string | null }>;
 };
+/** One order that sold loan stock, with where each naira went (16 Dec 2026). */
+export type LoanSaleLine = {
+  productName: string; main: boolean; pieces: number; round: number; waybillId: string;
+  earned: number; stock: number; fee: number; ads: number; profit: number; paidIn: number; withAgent: number; sellDays: number | null; via: string[];
+};
+export type LoanSale = {
+  orderId: string; day: string; hub: string; state: string; customer: string; packageName: string;
+  gross: number; agentFee: number; net: number; notLoan: number; mainPieces: number;
+  earned: number; stock: number; fee: number; ads: number; profit: number; paidIn: number; withAgent: number; paid: boolean;
+  rounds: number[]; sellDays: number | null; via: string[]; lines: LoanSaleLine[];
+};
 export type LoanFeeRound = { round: number; total: number; lines: LoanFeeLine[] };
 
 export type LoanRound = {
@@ -6903,6 +6914,7 @@ export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   track?: LoanOnTrack; sentOn?: LoanSentOn[]; feeRounds?: LoanFeeRound[];
   ads?: Array<{ productId: string; productName: string; perPiece: number; spend: number; pieces: number; days: number; from: string; to: string }>;
+  sales?: LoanSale[];
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };

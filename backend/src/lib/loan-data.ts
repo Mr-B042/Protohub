@@ -12,7 +12,7 @@ import { mainProductIds } from "./waybill-cost-book.js";
 import { isStockWaybill, shareWaybillCost } from "./waybill-cost-rules.js";
 import {
   DEFAULT_LEAD_DAYS, addDays, countsAsPiece, dailySales, daysBetween, hubRows, loanCostFor, matchLots, median, onTrack, summarizeLoan, sundayOf,
-  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer, type LotResult
+  type InterestMode, type LoanDelivery, type LoanLot, type LoanTerms, type LoanTransfer, type LotResult, type LotTake
 } from "./loan-model.js";
 import { CHECK_WEEKS, PREDICT_WEEKS, predictLoan, type HistoryMove, type HistorySale } from "./loan-predict.js";
 
@@ -199,7 +199,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
   const recentOrders = recentRows.map((row) => ({ agentId: String(row.agent_id), status: String(row.status ?? ""), createdOn: String(row.created_at ?? "").slice(0, 10), lines: orderLines(row) }));
   const orderRows = firstArrival && sellingAgents.length
     ? await inChunks<any>(sellingAgents, (part) => supabase.from("orders")
-      .select("id, agent_id, agent_location_id, delivered_date, created_at, amount, logistics_cost, amount_remitted, remittance_status, product_id, product_name, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
+      .select("id, agent_id, agent_location_id, delivered_date, created_at, amount, logistics_cost, amount_remitted, remittance_status, product_id, product_name, package_name, customer, state, quantity, package_components_snapshot, cross_sell_lines, additional_lines, free_gift_lines")
       .eq("org_id", args.orgId).eq("branch_id", args.branchId).eq("status", "Delivered").in("agent_id", part)
       .gte("delivered_date", firstArrival).lte("delivered_date", today).limit(REPORT_ROW_CEILING), "delivered orders")
     : [];
@@ -419,8 +419,38 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       }).sort((a, b) => (a.leg === b.leg ? String(a.sentOn).localeCompare(String(b.sentOn)) : a.leg === "first" ? -1 : 1));
       return { round: rd.round, total: rd.fees, lines };
     });
+    // Every sale of loan stock, order by order, with where each naira went (16 Dec 2026).
+    const orderById = new Map(orderRows.map((o) => [String(o.id), o]));
+    const saleMap = new Map<string, LotTake[]>();
+    for (const t of takes) if (t.loanId === id) saleMap.set(t.orderId, [...(saleMap.get(t.orderId) ?? []), t]);
+    const sales = [...saleMap.entries()].map(([orderId, ts]) => {
+      const o = orderById.get(orderId);
+      const lines = ts.map((t) => {
+        const ads = t.main !== false ? t.pieces * (adPerPiece[t.productId ?? ""] ?? 0) : 0;
+        const earned = t.earned, stock = t.cost, fee = t.fee ?? 0;
+        return {
+          productName: t.productName ?? "", main: t.main !== false, pieces: t.pieces, round: t.round ?? 1, waybillId: t.waybillId,
+          earned: Math.round(earned), stock: Math.round(stock), fee: Math.round(fee), ads: Math.round(ads), profit: Math.round(earned - stock - fee - ads),
+          paidIn: Math.round(t.paidIn ?? 0), withAgent: Math.round(t.withAgent ?? 0), sellDays: t.sellDays ?? null, via: t.via ?? []
+        };
+      });
+      const sum = (k: "earned" | "stock" | "fee" | "ads" | "profit" | "paidIn" | "withAgent") => lines.reduce((x, l) => x + l[k], 0);
+      const gross = num(o?.amount), agentFee = num(o?.logistics_cost), net = Math.max(0, gross - agentFee);
+      return {
+        orderId, day: ts[0].day, hub: ts[0].hubLabel ?? "", state: ts[0].state ?? "",
+        customer: String(o?.customer ?? "").trim().split(/\s+/)[0] || "", packageName: String(o?.package_name ?? o?.product_name ?? ""),
+        gross, agentFee, net,
+        // Part of the order's money that was NOT loan stock (other products on the same order).
+        notLoan: Math.max(0, Math.round(net - sum("earned"))),
+        mainPieces: lines.filter((l) => l.main).reduce((x, l) => x + l.pieces, 0),
+        earned: sum("earned"), stock: sum("stock"), fee: sum("fee"), ads: sum("ads"), profit: sum("profit"),
+        paidIn: sum("paidIn"), withAgent: sum("withAgent"), paid: String(o?.remittance_status ?? "") === "Paid",
+        rounds: [...new Set(lines.map((l) => l.round))].sort(), sellDays: lines.find((l) => l.main)?.sellDays ?? null,
+        via: lines.find((l) => l.main)?.via ?? [], lines
+      };
+    }).sort((a, b) => b.day.localeCompare(a.day) || b.orderId.localeCompare(a.orderId));
     return {
-      loan, summary, prediction, products, track, sentOn, feeRounds,
+      loan, summary, prediction, products, track, sentOn, feeRounds, sales,
       ads: [...new Set(mine.filter((l) => l.main !== false).map((l) => l.productId))].map((pid) => ({
         productId: pid, productName: mine.find((l) => l.productId === pid)?.productName ?? "", perPiece: adPerPiece[pid] ?? 0, ...adInfo[pid]
       })),
