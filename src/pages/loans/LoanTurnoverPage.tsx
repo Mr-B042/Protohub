@@ -16,6 +16,7 @@ import { RestockAdvice } from "./RestockAdvice";
 import { TurnForecast, turnForecastLine } from "./TurnForecast";
 import { askConfirm } from "../../lib/ask-confirm";
 import { OnTrackCard, SentOnPanel } from "./OnTrack";
+import { CashRecoveryCard } from "./CashRecovery";
 import { RoundFeesModal } from "./RoundFeesModal";
 import { OwnMoneyModal } from "./OwnMoneyModal";
 import { EachSaleTab } from "./EachSaleTab";
@@ -266,6 +267,7 @@ function OverviewTab({ entry, today, onCosts, onTick, onChanged }: { entry: Loan
   return (
     <div className="space-y-4">
       <OnTrackCard entry={entry} />
+      <CashRecoveryCard entry={entry} />
       <div className="grid gap-4 min-[1900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] xl:grid-cols-2">
         {/* Safe plan */}
         <section className="relative overflow-hidden rounded-2xl border p-5" style={{ borderColor: `${h.ring}55`, background: `linear-gradient(135deg, ${h.ring}12, transparent 60%)` }}>
@@ -752,14 +754,17 @@ function ProfitTab({ entry }: { entry: LoanEntry }) {
     { label: "Ads", value: -(s.adCost ?? 0), tone: "#f59e0b", note: (s.adCost ?? 0) > 0
       ? `each sale carries its order day's ads${s.adPerPieceSold ? ` · ${money(s.adPerPieceSold)} a piece sold so far` : ""}`
       : "no ad spend found for these products" },
+    { label: "Running costs", value: -(s.opsCost ?? 0), tone: "#8b5cf6", note: entry.ops && entry.ops.spend > 0
+      ? `salaries, bonuses, data… ${money(entry.ops.perOrder)} a delivered order (last ${entry.ops.days} days)`
+      : "no running costs found in Expenses for the last 28 days" },
     { label: "Interest", value: -s.interest, tone: "#e11d48", note: "counted in full from day one" }
   ];
-  const max = Math.max(1, s.earned, s.costOfSold + s.fees + (s.adCost ?? 0) + s.interest);
+  const max = Math.max(1, s.earned, s.costOfSold + s.fees + (s.adCost ?? 0) + (s.opsCost ?? 0) + s.interest);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat icon={IconProfit} tone={s.profitSoFar >= 0 ? "#10b981" : "#e11d48"} label="Profit so far" value={signedMoney(s.profitSoFar)} sub="after interest" />
-        <Stat icon={IconProfit} tone="#7c3aed" label="Profit when all sold" value={s.expectedProfit === null ? "Not selling yet" : signedMoney(s.expectedProfit)} sub={s.netPerPiece !== null ? `if the rest sells at ${money(s.netPerPiece)} a piece, less ads` : "needs some sales first"} />
+        <Stat icon={IconProfit} tone="#7c3aed" label="Profit when all sold" value={s.expectedProfit === null ? "Not selling yet" : signedMoney(s.expectedProfit)} sub={s.netPerPiece !== null ? `if the rest sells at ${money(s.netPerPiece)} a piece, less ads and running costs` : "needs some sales first"} />
         <Stat icon={IconLoan} tone="#2563eb" label="Return on the loan" value={pct(s.returnOnLoan)} sub="expected profit ÷ amount borrowed" />
         <Stat icon={IconSold} tone="#0891b2" label="Margin before interest" value={pct(s.marginBeforeInterest)} sub="(sales − stock cost − ads) ÷ sales" />
       </div>

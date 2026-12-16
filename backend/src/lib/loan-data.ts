@@ -333,6 +333,25 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       recent: recent.map((d) => ({ day: d.day, spend: d.spend, placed: d.placed, delivered: d.delivered, lost: d.lost, open: d.open, perDelivered: Math.round(d.perDelivered), final: d.final }))
     };
   }
+  // Running costs (16 Dec 2026): every expense in the branch over the last 28 days
+  // EXCEPT the ones already charged per order (ads, delivery, waybill), ÷ orders
+  // delivered in those days. A loan sale carries its share of its order's money.
+  const OPS_SKIP = new Set(["Ad Spend", "Delivery", "Waybill", "Failed Delivery"]);
+  const opsRows = await fetchAllRowsOrThrow<any>(() => supabase.from("expenses").select("id, category, amount")
+    .eq("org_id", args.orgId).eq("branch_id", args.branchId).gte("date", adFrom).lte("date", today).order("id"));
+  const opsSpend = opsRows.filter((e) => !OPS_SKIP.has(String(e.category))).reduce((t, e) => t + num(e.amount), 0);
+  const opsByCategory = new Map<string, number>();
+  for (const e of opsRows) if (!OPS_SKIP.has(String(e.category))) opsByCategory.set(String(e.category), (opsByCategory.get(String(e.category)) ?? 0) + num(e.amount));
+  const deliveredLately = historyLines.filter(({ row }) => String(row.delivered_date).slice(0, 10) >= adFrom).length;
+  const opsPerOrder = deliveredLately > 0 ? opsSpend / deliveredLately : 0;
+  const orderNet = new Map(orderRows.map((o) => [String(o.id), Math.max(0, num(o.amount) - num(o.logistics_cost))]));
+  const takeOps = (t: LotTake) => { const net = orderNet.get(t.orderId) ?? 0; return net > 0 ? opsPerOrder * Math.min(1, t.earned / net) : 0; };
+  const piecesPerOrder = (() => { const ds = Object.values(adInfo); return ds.length && ds[0].perOrder > 0 && ds[0].perPiece > 0 ? ds[0].perOrder / ds[0].perPiece : 1.25; })();
+  const opsInfo = {
+    perOrder: Math.round(opsPerOrder), perPiece: Math.round(opsPerOrder / piecesPerOrder), spend: Math.round(opsSpend), orders: deliveredLately, days: AD_DAYS,
+    byCategory: [...opsByCategory.entries()].map(([category, amount]) => ({ category, amount: Math.round(amount) })).sort((a, b) => b.amount - a.amount)
+  };
+
   // A loan take's ads: its order's ads × its share of the order's pieces of that product.
   const orderPiecesOf = new Map<string, number>();
   for (const t of takes) if (t.main !== false) orderPiecesOf.set(`${t.orderId}|${t.productId}`, (orderPiecesOf.get(`${t.orderId}|${t.productId}`) ?? 0) + t.pieces);
@@ -355,6 +374,8 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
     const summary = summarizeLoan({
       terms, lots: mine, daily: dailySales(takes, id), today, adPerPiece,
       adByRound: takes.filter((t) => t.loanId === id).reduce<Record<number, number>>((m, t) => { const k = t.round ?? 1; m[k] = (m[k] ?? 0) + takeAds(t); return m; }, {}),
+      opsByRound: takes.filter((t) => t.loanId === id).reduce<Record<number, number>>((m, t) => { const k = t.round ?? 1; m[k] = (m[k] ?? 0) + takeOps(t); return m; }, {}),
+      opsPerPiece: opsPerOrder / piecesPerOrder,
       ownMoney: fundingRows.filter((f) => String(f.loan_id) === id).map((f) => ({ round: num(f.round), amount: num(f.own_money), note: f.note ?? null, byName: f.set_by_name ?? null, at: f.set_at ?? null }))
     });
     const prediction = row.status === "closed" || !mine.some((l) => l.left > 0) ? null : predictLoan({
@@ -464,14 +485,15 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       const o = orderById.get(orderId);
       const lines = ts.map((t) => {
         const ads = takeAds(t);
+        const ops = takeOps(t);
         const earned = t.earned, stock = t.cost, fee = t.fee ?? 0;
         return {
           productName: t.productName ?? "", main: t.main !== false, pieces: t.pieces, round: t.round ?? 1, waybillId: t.waybillId,
-          earned: Math.round(earned), stock: Math.round(stock), fee: Math.round(fee), ads: Math.round(ads), profit: Math.round(earned - stock - fee - ads),
+          earned: Math.round(earned), stock: Math.round(stock), fee: Math.round(fee), ads: Math.round(ads), ops: Math.round(ops), profit: Math.round(earned - stock - fee - ads - ops),
           paidIn: Math.round(t.paidIn ?? 0), withAgent: Math.round(t.withAgent ?? 0), sellDays: t.sellDays ?? null, via: t.via ?? []
         };
       });
-      const sum = (k: "earned" | "stock" | "fee" | "ads" | "profit" | "paidIn" | "withAgent") => lines.reduce((x, l) => x + l[k], 0);
+      const sum = (k: "earned" | "stock" | "fee" | "ads" | "ops" | "profit" | "paidIn" | "withAgent") => lines.reduce((x, l) => x + l[k], 0);
       const gross = num(o?.amount), agentFee = num(o?.logistics_cost), net = Math.max(0, gross - agentFee);
       return {
         orderId, day: ts[0].day, hub: ts[0].hubLabel ?? "", state: ts[0].state ?? "",
@@ -480,7 +502,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
         // Part of the order's money that was NOT loan stock (other products on the same order).
         notLoan: Math.max(0, Math.round(net - sum("earned"))),
         mainPieces: lines.filter((l) => l.main).reduce((x, l) => x + l.pieces, 0),
-        earned: sum("earned"), stock: sum("stock"), fee: sum("fee"), ads: sum("ads"), profit: sum("profit"),
+        earned: sum("earned"), stock: sum("stock"), fee: sum("fee"), ads: sum("ads"), ops: sum("ops"), profit: sum("profit"),
         paidIn: sum("paidIn"), withAgent: sum("withAgent"), paid: String(o?.remittance_status ?? "") === "Paid",
         rounds: [...new Set(lines.map((l) => l.round))].sort(), sellDays: lines.find((l) => l.main)?.sellDays ?? null,
         via: lines.find((l) => l.main)?.via ?? [], lines,
@@ -488,7 +510,7 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       };
     }).sort((a, b) => b.day.localeCompare(a.day) || b.orderId.localeCompare(a.orderId));
     return {
-      loan, summary, prediction, products, track, sentOn, feeRounds, sales,
+      loan, summary, prediction, products, track, sentOn, feeRounds, sales, ops: opsInfo,
       ads: [...new Set(mine.filter((l) => l.main !== false).map((l) => l.productId))].map((pid) => ({
         productId: pid, productName: mine.find((l) => l.productId === pid)?.productName ?? "", ...adInfo[pid], perPiece: adPerPiece[pid] ?? 0
       })),
