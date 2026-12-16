@@ -245,6 +245,12 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
 
   const { lots: matched, takes } = matchLots(lots, deliveries, costOf, transfersUsed);
 
+  // Own money put into each round (16 Dec 2026).
+  const fundingRows = loanIds.length
+    ? await inChunks<any>(loanIds, (part) => supabase.from("loan_round_funding")
+      .select("loan_id, round, own_money, note, set_by_name, set_at").eq("org_id", args.orgId).in("loan_id", part), "loan own money")
+    : [];
+
   // Each waybill's cost parts and who paid them, for the round fee breakdown (16 Dec 2026).
   const feeWaybillIds = [...new Set(matched.map((l) => l.waybillId))];
   const costPartRows = feeWaybillIds.length
@@ -290,7 +296,10 @@ export async function loadLoanBook(args: { orgId: string; branchId: string }) {
       repayments: payRows.filter((p) => String(p.loan_id) === id).map((p) => ({ paidOn: String(p.paid_on), amount: num(p.amount) }))
     };
     const mine = matched.filter((l) => l.loanId === id);
-    const summary = summarizeLoan({ terms, lots: mine, daily: dailySales(takes, id), today });
+    const summary = summarizeLoan({
+      terms, lots: mine, daily: dailySales(takes, id), today,
+      ownMoney: fundingRows.filter((f) => String(f.loan_id) === id).map((f) => ({ round: num(f.round), amount: num(f.own_money), note: f.note ?? null, byName: f.set_by_name ?? null, at: f.set_at ?? null }))
+    });
     const prediction = row.status === "closed" || !mine.some((l) => l.left > 0) ? null : predictLoan({
       lots: mine, sales: history, moves, today, leadDays,
       amount: terms.amount, costOfSold: summary.costOfSold, profitSoFar: summary.profitSoFar, pot: summary.pot, withAgent: summary.withAgent,

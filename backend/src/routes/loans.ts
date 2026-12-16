@@ -233,6 +233,35 @@ router.put("/transfers/:waybillId/choice", async (req, res) => {
   } catch (error) { fail(res, "transfer-choice", "The mark was not saved", error); }
 });
 
+// Own money put into a round (Bright, 16 Dec 2026): 0 clears it.
+router.put("/:id/rounds/:round/own-money", async (req, res) => {
+  const branchId = branchOf(req, res);
+  if (!branchId) return;
+  const parsed = z.object({ amount: z.coerce.number().min(0).max(1_000_000_000), note: z.string().max(300).nullable().optional() }).safeParse(req.body);
+  const round = Number(req.params.round);
+  if (!parsed.success || !Number.isInteger(round) || round < 1 || round > 12) {
+    return res.status(400).json({ error: "Type how much of your own money went into this round (0 or more)." });
+  }
+  try {
+    const loanId = String(req.params.id);
+    const { data: loan, error: loanError } = await supabase.from("loans").select("id")
+      .eq("org_id", req.user!.orgId).eq("branch_id", branchId).eq("id", loanId).maybeSingle();
+    if (loanError) throw loanError;
+    if (!loan) return res.status(404).json({ error: "That loan was not found in this branch." });
+    if (parsed.data.amount <= 0) {
+      const { error } = await supabase.from("loan_round_funding").delete().eq("org_id", req.user!.orgId).eq("loan_id", loanId).eq("round", round);
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.from("loan_round_funding").upsert({
+        org_id: req.user!.orgId, branch_id: branchId, loan_id: loanId, round, own_money: Math.round(parsed.data.amount * 100) / 100,
+        note: parsed.data.note?.trim() || null, set_by: req.user!.id, set_by_name: req.user!.name ?? null, set_at: new Date().toISOString()
+      }, { onConflict: "loan_id,round" });
+      if (error) throw error;
+    }
+    res.json({ ok: true });
+  } catch (error) { fail(res, "own-money", "Your own money was not saved", error); }
+});
+
 router.delete("/:id/waybills/:waybillId", async (req, res) => {
   const branchId = branchOf(req, res);
   if (!branchId) return;

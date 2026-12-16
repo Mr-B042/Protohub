@@ -354,3 +354,31 @@ test("on track: ahead, too early and no history", () => {
   assert.equal(onTrack({ ...base, sold: 2, normalPerDay: 0 }).verdict, "no_history");
   assert.equal(onTrack({ ...base, sold: 30, normalPerDay: 4 }).verdict, "sold_out");
 });
+
+test("own money in a round: pot, turnovers and profit split (16 Dec 2026)", () => {
+  // Round 1: 10 pieces at 1,000 from the loan. Round 2: 40 pieces at 1,000
+  // (40,000), of which 30,000 came from the owner's own pocket. Sales take the
+  // oldest stock first: 10 from round 1, then 10 from round 2.
+  const lots = [
+    lot({ waybillId: "W1", pieces: 10, receivedOn: "2026-12-02" }),
+    lot({ waybillId: "W2", round: 2, pieces: 40, receivedOn: "2026-12-05", dispatchedOn: "2026-12-04" })
+  ];
+  // 10 sold from each round's stock, 2,000 each, all paid in.
+  const deliveries = Array.from({ length: 20 }, (_, i) => order({ orderId: `o${i}`, deliveredOn: `2026-12-${String(6 + (i % 5)).padStart(2, "0")}`, lines: [{ productId: "P", pieces: 1 }], net: 2_000, remitted: 2_000, paid: true }));
+  const { lots: out, takes } = matchLots(lots, deliveries, cost);
+  const base = { terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" };
+  const none = summarizeLoan(base);
+  const own = summarizeLoan({ ...base, ownMoney: [{ round: 2, amount: 30_000 }] });
+  const r2 = own.rounds.find((r) => r.round === 2)!;
+  assert.equal(r2.cost, 40_000);
+  assert.equal(r2.ownMoney, 30_000);
+  assert.equal(r2.loanMoney, 10_000);
+  assert.equal(r2.ownShare, 0.75);
+  // The owner's 30,000 is money in, so the pot is 30,000 higher than without it.
+  assert.equal(own.pot, none.pot + 30_000);
+  assert.equal(own.ownMoneyIn, 30_000);
+  // Turnovers count only the loan's share of stock sold.
+  assert.ok(own.turnovers < none.turnovers);
+  // Profit split adds back up to the whole.
+  assert.equal(Math.round(own.ownProfitSoFar + own.loanProfitSoFar), Math.round(own.profitSoFar));
+});

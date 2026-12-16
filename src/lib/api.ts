@@ -6819,6 +6819,10 @@ export type LoanRound = {
   round: number; pieces: number; arrived: number; sold: number; left: number; stockCost: number; fees: number; earned: number; paidIn: number;
   withAgent: number; costOfSold: number; waybills: number; firstArrived: string | null; lastSale: string | null; soldPct: number;
   status: "on_the_way" | "selling" | "sold_out"; daysToSell: number | null;
+  /** How the round was paid for (16 Dec 2026): own money set by the owner, the rest loan money. */
+  cost?: number; ownMoney?: number; loanMoney?: number; ownShare?: number;
+  profit?: number; ownProfit?: number; loanProfit?: number; loanCostOfSold?: number;
+  ownNote?: string | null; ownBy?: string | null; ownAt?: string | null;
 };
 export type LoanAdviceVerdict = "restock" | "not_yet" | "hold" | "short" | "no_sales" | "paid_off" | "empty_pot";
 export type LoanAdvice = {
@@ -6840,6 +6844,7 @@ export type LoanSummary = {
   pieces: number; sold: number; piecesLeft: number; piecesOnTheWay: number; piecesReturned: number; forwardFees: number; stockCost: number; fees: number; spent: number;
   earned: number; paidIn: number; withAgent: number; costOfSold: number; costLeft: number;
   pot: number; unusedLoan: number; loanLeft: number; ownMoneyAdded: number; firstRoundCost: number; firstRoundFees: number;
+  ownMoneyIn?: number; ownProfitSoFar?: number; loanProfitSoFar?: number; loanCostOfSold?: number;
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
@@ -6920,6 +6925,8 @@ export const loansApi = {
   untick: (id: string, waybillId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/waybills/${encodeURIComponent(waybillId)}`),
   setCosts: (id: string, costs: Record<string, number | null>) => put<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/costs`, { costs }),
   repay: (id: string, body: { paidOn: string; amount: number; note?: string | null }) => post<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments`, body),
+  setOwnMoney: (loanId: string, round: number, amount: number, note: string | null) =>
+    put<{ ok: boolean }>(`/api/loans/${encodeURIComponent(loanId)}/rounds/${round}/own-money`, { amount, note }),
   markTransfer: (waybillId: string, choice: "loan" | "old" | null) => put<{ ok: boolean }>(`/api/loans/transfers/${encodeURIComponent(waybillId)}/choice`, { choice }),
   removeRepayment: (id: string, repaymentId: string) => del<{ ok: boolean }>(`/api/loans/${encodeURIComponent(id)}/repayments/${encodeURIComponent(repaymentId)}`)
 };
