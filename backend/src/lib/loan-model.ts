@@ -290,6 +290,11 @@ export function summarizeLoan(args: {
    * fees paid from the owner's pocket. The rest of the round's cost is loan money.
    */
   ownMoney?: Array<{ round: number; amount: number; note?: string | null; byName?: string | null; at?: string | null }>;
+  /**
+   * Ad cost per piece sold, by product (Bright, 16 Dec 2026: "I hope you added the
+   * ads spent?"). The product's Ad Spend ÷ its delivered pieces over the same days.
+   */
+  adPerPiece?: Record<string, number>;
 }) {
   const { terms, lots, today } = args;
   const ownByRound = new Map<number, { amount: number; note: string | null; byName: string | null; at: string | null }>();
@@ -315,10 +320,11 @@ export function summarizeLoan(args: {
   // Ticked lots carry the stock; lots reached by a transfer (forwardedFrom) are the same
   // pieces further on, so they add sales and their own fee but never pieces or stock cost.
   // Pieces count main products only (countsAsPiece); money counts everything.
-  const roundMap = new Map<number, { round: number; pieces: number; arrived: number; sold: number; returned: number; stockCost: number; fees: number; tickedFees: number; earned: number; paidIn: number; withAgent: number; costOfSold: number; waybills: Set<string>; firstArrived: string | null; lastSale: string | null }>();
+  const roundMap = new Map<number, { round: number; pieces: number; arrived: number; sold: number; returned: number; stockCost: number; fees: number; tickedFees: number; earned: number; paidIn: number; withAgent: number; costOfSold: number; adCost: number; waybills: Set<string>; firstArrived: string | null; lastSale: string | null }>();
+  const adRate = (productId: string) => Math.max(0, args.adPerPiece?.[productId] ?? 0);
   for (const lot of lots) {
     const root = !lot.forwardedFrom;
-    const r = roundMap.get(lot.round) ?? { round: lot.round, pieces: 0, arrived: 0, sold: 0, returned: 0, stockCost: 0, fees: 0, tickedFees: 0, earned: 0, paidIn: 0, withAgent: 0, costOfSold: 0, waybills: new Set<string>(), firstArrived: null, lastSale: null };
+    const r = roundMap.get(lot.round) ?? { round: lot.round, pieces: 0, arrived: 0, sold: 0, returned: 0, stockCost: 0, fees: 0, tickedFees: 0, earned: 0, paidIn: 0, withAgent: 0, costOfSold: 0, adCost: 0, waybills: new Set<string>(), firstArrived: null, lastSale: null };
     const counted = countsAsPiece(lot);
     if (root) {
       if (counted) r.pieces += lot.pieces;
@@ -327,7 +333,7 @@ export function summarizeLoan(args: {
       r.tickedFees += lot.ownFee;
       r.waybills.add(lot.waybillId);
     }
-    if (counted) { r.sold += lot.sold; r.returned += lot.returned; }
+    if (counted) { r.sold += lot.sold; r.returned += lot.returned; r.adCost += lot.sold * adRate(lot.productId); }
     r.fees += lot.ownFee;
     r.earned += lot.earned;
     r.paidIn += lot.paidIn;
@@ -349,9 +355,9 @@ export function summarizeLoan(args: {
       const own = ownByRound.get(r.round);
       const ownMoney = round2(Math.min(own?.amount ?? 0, cost > 0 ? cost : own?.amount ?? 0));
       const ownShare = cost > 0 ? Math.min(1, ownMoney / cost) : 0;
-      const profit = round2(r.earned - r.costOfSold - r.fees);
+      const profit = round2(r.earned - r.costOfSold - r.fees - r.adCost);
       return {
-        cost, ownMoney, loanMoney: round2(Math.max(0, cost - ownMoney)), ownShare: Math.round(ownShare * 1000) / 1000,
+        adCost: round2(r.adCost), cost, ownMoney, loanMoney: round2(Math.max(0, cost - ownMoney)), ownShare: Math.round(ownShare * 1000) / 1000,
         profit, ownProfit: round2(profit * ownShare), loanProfit: round2(profit * (1 - ownShare)),
         loanCostOfSold: round2(r.costOfSold * (1 - ownShare)),
         ownNote: own?.note ?? null, ownBy: own?.byName ?? null, ownAt: own?.at ?? null
@@ -441,12 +447,20 @@ export function summarizeLoan(args: {
   else health = "safe";
 
   // Profit after interest. Interest counts in full from day one.
-  const profitSoFar = round2(earned - costOfSold - fees - interest);
+  // Ads: each main piece sold carries its product's ad cost per delivered piece.
+  const adCost = round2(rounds.reduce((t, r) => t + r.adCost, 0));
+  const leftAdRate = (() => {
+    const w = lots.filter((l) => countsAsPiece(l) && l.left > 0);
+    const n = w.reduce((t, l) => t + l.left, 0);
+    return n > 0 ? w.reduce((t, l) => t + l.left * adRate(l.productId), 0) / n : sold > 0 ? adCost / sold : 0;
+  })();
+  const adPerPieceSold = sold > 0 ? round2(adCost / sold) : round2(leftAdRate);
+  const profitSoFar = round2(earned - costOfSold - fees - adCost - interest);
   // The same profit split by whose money bought the stock; interest is the loan's.
   const ownProfitSoFar = round2(rounds.reduce((t, r) => t + r.ownProfit, 0));
   const loanProfitSoFar = round2(profitSoFar - ownProfitSoFar);
-  const expectedProfit = netPerPiece !== null ? round2(profitSoFar + piecesLeft * netPerPiece - costLeft) : null;
-  const marginBeforeInterest = earned > 0 ? Math.round(((earned - costOfSold) / earned) * 1000) / 10 : null;
+  const expectedProfit = netPerPiece !== null ? round2(profitSoFar + piecesLeft * (netPerPiece - leftAdRate) - costLeft) : null;
+  const marginBeforeInterest = earned > 0 ? Math.round(((earned - costOfSold - adCost) / earned) * 1000) / 10 : null;
   const returnOnLoan = expectedProfit !== null && terms.amount > 0 ? Math.round((expectedProfit / terms.amount) * 1000) / 10 : null;
 
   // Repay or restock: how much of the pot can go back into stock without missing a payment.
@@ -473,7 +487,7 @@ export function summarizeLoan(args: {
     pot, unusedLoan, loanLeft, ownMoneyAdded, ownMoneyIn, ownProfitSoFar, loanProfitSoFar, loanCostOfSold, firstRoundCost, firstRoundFees,
     paceDays, earnedPerDay, piecesPerDay, netPerPiece, daysToSellLeft,
     needPerDay, needPerWeek: round2(needPerDay * 7), keepPercent, wholeKeepPercent, stockLeftValue, stillComing, coverage,
-    health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
+    adCost, adPerPieceSold, health, profitSoFar, expectedProfit, marginBeforeInterest, returnOnLoan, advice, turnForecast,
     weeks: [...weeks.values()]
   };
 }

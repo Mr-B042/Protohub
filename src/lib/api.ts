@@ -6820,7 +6820,7 @@ export type LoanRound = {
   withAgent: number; costOfSold: number; waybills: number; firstArrived: string | null; lastSale: string | null; soldPct: number;
   status: "on_the_way" | "selling" | "sold_out"; daysToSell: number | null;
   /** How the round was paid for (16 Dec 2026): own money set by the owner, the rest loan money. */
-  cost?: number; ownMoney?: number; loanMoney?: number; ownShare?: number;
+  cost?: number; ownMoney?: number; loanMoney?: number; ownShare?: number; adCost?: number;
   profit?: number; ownProfit?: number; loanProfit?: number; loanCostOfSold?: number;
   ownNote?: string | null; ownBy?: string | null; ownAt?: string | null;
 };
@@ -6845,6 +6845,8 @@ export type LoanSummary = {
   earned: number; paidIn: number; withAgent: number; costOfSold: number; costLeft: number;
   pot: number; unusedLoan: number; loanLeft: number; ownMoneyAdded: number; firstRoundCost: number; firstRoundFees: number;
   ownMoneyIn?: number; ownProfitSoFar?: number; loanProfitSoFar?: number; loanCostOfSold?: number;
+  /** Ads charged to loan pieces sold (16 Dec 2026). */
+  adCost?: number; adPerPieceSold?: number;
   paceDays: number; earnedPerDay: number; piecesPerDay: number; netPerPiece: number | null; daysToSellLeft: number | null;
   needPerDay: number; needPerWeek: number; keepPercent: number | null; wholeKeepPercent: number | null;
   stockLeftValue: number | null; stillComing: number; coverage: number | null;
@@ -6900,6 +6902,7 @@ export type LoanSentOn = {
 export type LoanEntry = {
   loan: LoanRecord; summary: LoanSummary; prediction?: LoanPrediction | null; products: LoanProductCost[]; hubs: LoanHub[]; waybills: LoanWaybill[];
   track?: LoanOnTrack; sentOn?: LoanSentOn[]; feeRounds?: LoanFeeRound[];
+  ads?: Array<{ productId: string; productName: string; perPiece: number; spend: number; pieces: number; days: number; from: string; to: string }>;
   repayments: Array<{ id: string; paidOn: string; amount: number; note: string | null; byName: string }>;
 };
 export type LoanBook = { ready: boolean; today: string; loans: LoanEntry[] };

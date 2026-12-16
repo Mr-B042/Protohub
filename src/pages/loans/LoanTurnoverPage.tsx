@@ -85,7 +85,7 @@ export default function LoanTurnoverPage({ onToast }: { onToast: (message: strin
             <Stat icon={IconPayback} tone="#e11d48" label="Still to pay back" value={money(totals.owed)} sub="Amount borrowed + interest, less what you paid" />
             <Stat icon={IconAlarm} tone="#f59e0b" label="Next payment" value={totals.next ? money(totals.next.n!.left) : "None due"}
               sub={totals.next ? `${totals.next.l.loan.lender} · ${shortDay(totals.next.n!.dueOn)} (${inDays(totals.next.n!.daysAway)})` : "All payments met"} />
-            <Stat icon={IconProfit} tone="#10b981" label="Loan profit (expected)" value={signedMoney(totals.profit)} sub="After stock cost, waybill fees and interest" />
+            <Stat icon={IconProfit} tone="#10b981" label="Loan profit (expected)" value={signedMoney(totals.profit)} sub="After stock cost, waybill fees, ads and interest" />
           </div>
 
           {/* Loan cards */}
@@ -709,18 +709,26 @@ function ProfitTab({ entry }: { entry: LoanEntry }) {
     { label: "Money from loan stock sold", value: s.earned, tone: "#0891b2", note: `${pcs(s.sold)} pcs, after agents' delivery fees` },
     { label: "Cost of the stock sold", value: -s.costOfSold, tone: "#64748b", note: "cost per piece when the waybill was ticked" },
     { label: "Waybill fees", value: -s.fees, tone: "#64748b", note: s.forwardFees > 0 ? `ticked waybills + ${money(s.forwardFees)} hub-to-hub` : "every ticked waybill, all rounds" },
+    { label: "Ads", value: -(s.adCost ?? 0), tone: "#f59e0b", note: (entry.ads ?? []).filter((a) => a.perPiece > 0).length
+      ? (entry.ads ?? []).filter((a) => a.perPiece > 0).map((a) => `${money(a.perPiece)} a ${a.productName || "piece"} sold`).join(" · ")
+      : "no ad spend found for these products" },
     { label: "Interest", value: -s.interest, tone: "#e11d48", note: "counted in full from day one" }
   ];
-  const max = Math.max(1, s.earned, s.costOfSold + s.fees + s.interest);
+  const max = Math.max(1, s.earned, s.costOfSold + s.fees + (s.adCost ?? 0) + s.interest);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat icon={IconProfit} tone={s.profitSoFar >= 0 ? "#10b981" : "#e11d48"} label="Profit so far" value={signedMoney(s.profitSoFar)} sub="after interest" />
-        <Stat icon={IconProfit} tone="#7c3aed" label="Profit when all sold" value={s.expectedProfit === null ? "Not selling yet" : signedMoney(s.expectedProfit)} sub={s.netPerPiece !== null ? `if the rest sells at ${money(s.netPerPiece)} a piece` : "needs some sales first"} />
+        <Stat icon={IconProfit} tone="#7c3aed" label="Profit when all sold" value={s.expectedProfit === null ? "Not selling yet" : signedMoney(s.expectedProfit)} sub={s.netPerPiece !== null ? `if the rest sells at ${money(s.netPerPiece)} a piece, less ads` : "needs some sales first"} />
         <Stat icon={IconLoan} tone="#2563eb" label="Return on the loan" value={pct(s.returnOnLoan)} sub="expected profit ÷ amount borrowed" />
-        <Stat icon={IconSold} tone="#0891b2" label="Margin before interest" value={pct(s.marginBeforeInterest)} sub="(sales − stock cost) ÷ sales" />
+        <Stat icon={IconSold} tone="#0891b2" label="Margin before interest" value={pct(s.marginBeforeInterest)} sub="(sales − stock cost − ads) ÷ sales" />
       </div>
       <Panel title="How the profit is worked out" sub="Only loan stock: pieces on ticked waybills">
+        {(entry.ads ?? []).some((a) => a.spend > 0) && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+            <b>Ads are counted.</b> {(entry.ads ?? []).filter((a) => a.spend > 0).map((a) => `${a.productName}: ${money(a.spend)} of ads in the last ${a.days} days ÷ ${pcs(a.pieces)} delivered = ${money(a.perPiece)} a piece`).join(" · ")}. Each loan piece sold carries that. Ads are paid from your ad account, so the loan pot and repayment are not touched.
+          </div>
+        )}
         <div className="space-y-3">
           {steps.map((st) => (
             <div key={st.label} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-3">

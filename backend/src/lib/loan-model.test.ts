@@ -382,3 +382,20 @@ test("own money in a round: pot, turnovers and profit split (16 Dec 2026)", () =
   // Profit split adds back up to the whole.
   assert.equal(Math.round(own.ownProfitSoFar + own.loanProfitSoFar), Math.round(own.profitSoFar));
 });
+
+test("ads: each main piece sold carries its product's ad cost (16 Dec 2026)", () => {
+  const lots = [lot({ pieces: 20, receivedOn: "2026-12-02" })];
+  const deliveries = Array.from({ length: 10 }, (_, i) => order({ orderId: `a${i}`, deliveredOn: `2026-12-0${3 + (i % 5)}`, lines: [{ productId: "P", pieces: 1 }], net: 5_000, remitted: 5_000, paid: true }));
+  const { lots: out, takes } = matchLots(lots, deliveries, cost);
+  const base = { terms: terms(), lots: out, daily: dailySales(takes, "L1"), today: "2026-12-12" };
+  const noAds = summarizeLoan(base);
+  const ads = summarizeLoan({ ...base, adPerPiece: { P: 1_500 } });
+  assert.equal(ads.adCost, 15_000); // 10 sold × 1,500
+  assert.equal(ads.adPerPieceSold, 1_500);
+  assert.equal(ads.profitSoFar, noAds.profitSoFar - 15_000);
+  assert.equal(ads.rounds[0].adCost, 15_000);
+  // The pot is cash: ads are paid from the ad account, not the loan pot.
+  assert.equal(ads.pot, noAds.pot);
+  // Expected profit also charges the 10 pieces still to sell.
+  assert.equal(ads.expectedProfit, (noAds.expectedProfit ?? 0) - 30_000);
+});
