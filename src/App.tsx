@@ -254,7 +254,8 @@ import CartLogOwedBanner from "./components/CartLogOwedBanner";
 import OrderHistoryModal from "./components/OrderHistoryModal";
 import DateWindowNav from "./components/DateWindowNav";
 import RemitOrderCard from "./components/RemitOrderCard";
-import BatchAllocationPreview, { AddedPill, RepChip, StatusPill, addedKeyFor } from "./components/BatchAllocationPreview";
+import BatchAllocationPreview, { AddedPill, FeeStampLine, RepChip, StatusPill, addedKeyFor } from "./components/BatchAllocationPreview";
+import { useFeeStamps } from "./lib/fee-stamps";
 import { CartIntegrityPanel } from "./pages/cart-integrity/CartIntegrityPanel";
 import { MyInterestedPanel } from "./pages/cart-integrity/MyInterestedPanel";
 import type { UpsellPerfOrder } from "./pages/UpsellPerformancePage";
@@ -24021,6 +24022,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     .filter((order) => order.remittanceEditOpen && !remittanceBatchOrders.includes(order))
     .sort((a, b) => remittanceOrderSortValue(a) - remittanceOrderSortValue(b));
   const remittanceSinglePickOrders = [...remittanceOpenForCorrectionOrders, ...remittanceBatchOrders];
+  // "Fee added" time + who under each Delivery Fee (Bright, 17 Dec 2026). Only
+  // while the remittance window is open, and only for the roles that use it.
+  const { stamps: remittanceFeeStamps, error: remittanceFeeStampsError } = useFeeStamps(
+    modal === "recordBatchRemittance" && (currentRole === "Owner" || currentRole === "Admin" || currentRole === "Manager")
+      ? remittanceSinglePickOrders.filter((order) => orderLogisticsCost(order) > 0).map((order) => order.id)
+      : []
+  );
   const remittanceBatchOutstandingTotal = remittanceBatchOrders.reduce((sum, order) => sum + orderRemittanceOutstanding(order), 0);
   const remittanceBatchAmountValue = Math.max(0, Number(remittanceBatchAmount) || 0);
   const remittanceBatchAllocationPreview = (() => {
@@ -113680,6 +113688,11 @@ ${waybillLineItems(w).length > 1
                             placeholder="Search this partner's orders by id, customer or phone..."
                           />
                         </label>
+                        {remittanceFeeStampsError && (
+                          <p className="m-0 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                            Couldn't load when each delivery fee was added ({remittanceFeeStampsError}). The fees themselves are fine; close and reopen this window to try again.
+                          </p>
+                        )}
                         {matches.length === 0 ? (
                           <p className="m-0 py-8 text-center text-sm italic text-gray-400">
                             {remittanceSinglePickOrders.length === 0 ? "This partner has nothing outstanding." : "No order here matches that search."}
@@ -113717,6 +113730,7 @@ ${waybillLineItems(w).length > 1
                                   {orderLogisticsCost(order) > 0
                                     ? <span className="block text-[13.5px] font-semibold text-gray-700 dark:text-slate-200">− {formatProductMoney(orderLogisticsCost(order), order.currency)}</span>
                                     : <span className="block text-[12px] font-semibold text-amber-600">{order.status === "Delivered" ? "Not recorded" : "—"}</span>}
+                                  {orderLogisticsCost(order) > 0 && <span className="flex lg:justify-end"><FeeStampLine stamp={remittanceFeeStamps[order.id]} stockAt={order.stockReconciledAt} /></span>}
                                 </div>
                                 <div className="text-left lg:text-right">
                                   <span className="block text-[10px] uppercase tracking-wider text-gray-400 lg:hidden">To remit</span>
@@ -113952,6 +113966,8 @@ ${waybillLineItems(w).length > 1
                     money={money}
                     totalToApply={remittanceBatchAmountValue}
                     stepBadge={stepBadge(4)}
+                    feeStamps={remittanceFeeStamps}
+                    feeStampsError={remittanceFeeStampsError}
                     onOpenOrder={(orderId) => {
                       const order = remittanceSinglePickOrders.find((item) => item.id === orderId);
                       if (!order) return;

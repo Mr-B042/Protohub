@@ -43,6 +43,9 @@ type Props = {
   /** Pencil: open this one order to record or fix its cash on its own. */
   onOpenOrder?: (orderId: string) => void;
   footer?: ReactNode;
+  /** "Fee added" time + who, by order id (from useFeeStamps). */
+  feeStamps?: Record<string, { at: string; by: string | null }>;
+  feeStampsError?: string | null;
 };
 
 type Tab = "orders" | "reps" | "summary";
@@ -75,6 +78,23 @@ export function AddedPill({ k, at }: { k: AddedKey; at?: string | null }) {
   const pill = <AddedBadge k={k} />;
   if (k !== "added" || !stampOf(at)) return pill;
   return <span className="inline-block">{pill}<span className="mt-1 block whitespace-nowrap text-[11.5px] text-gray-500 dark:text-slate-400">Added {stampOf(at)}</span></span>;
+}
+
+/**
+ * Under the Delivery Fee: when the fee was added and by whom (database clock,
+ * Lagos time). Amber when it was added after Logistics had already closed the
+ * delivery in stock (Bright, 17 Dec 2026).
+ */
+export function FeeStampLine({ stamp, stockAt }: { stamp?: { at: string; by: string | null } | null; stockAt?: string | null }) {
+  if (!stamp || !stampOf(stamp.at)) return null;
+  const late = !!stockAt && new Date(stamp.at).getTime() > new Date(stockAt).getTime();
+  return (
+    <span className={`mt-1 block whitespace-nowrap text-[11.5px] ${late ? "font-semibold text-amber-600 dark:text-amber-400" : "text-gray-500 dark:text-slate-400"}`}
+      title={late ? "This fee was added after Logistics had already closed the delivery in stock." : "When this delivery fee was added (Lagos time)."}>
+      Fee added {stampOf(stamp.at)}{stamp.by ? ` · ${stamp.by}` : ""}
+      {late && <span className="block text-[11px]">after stock was closed</span>}
+    </span>
+  );
 }
 
 function AddedBadge({ k }: { k: AddedKey }) {
@@ -145,7 +165,7 @@ function Head({ label, tip, right }: { label: string; tip: string; right?: boole
   return <th className={`px-3 py-3 text-[12.5px] font-semibold text-gray-600 dark:text-slate-300 ${right ? "text-right" : "text-left"}`}><span className="inline-flex items-center gap-1 whitespace-nowrap" title={tip}>{label}<Info className="h-3.5 w-3.5 text-gray-400" /></span></th>;
 }
 
-export default function BatchAllocationPreview({ rows, repName, money, totalToApply, stepBadge, onOpenOrder, footer }: Props) {
+export default function BatchAllocationPreview({ rows, repName, money, totalToApply, stepBadge, onOpenOrder, footer, feeStamps, feeStampsError }: Props) {
   const [open, setOpen] = useState(true);
   const [tab, setTab] = useState<Tab>("orders");
   const [q, setQ] = useState("");
@@ -285,6 +305,11 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
             </div>
           )}
 
+          {feeStampsError && (
+            <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              Couldn't load when each delivery fee was added ({feeStampsError}). The fees themselves are fine; close and reopen this window to try again.
+            </p>
+          )}
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-slate-700">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1040px] border-collapse text-[13.5px]">
@@ -324,6 +349,7 @@ export default function BatchAllocationPreview({ rows, repName, money, totalToAp
                       <td className={`${td} whitespace-nowrap text-right`}>
                         {Number(r.order.logisticsCost) > 0 ? <span className="font-semibold text-gray-700 dark:text-slate-200">− {money(Number(r.order.logisticsCost))}</span>
                           : isDelivered(r.order.status) ? <span className="text-[12px] font-semibold text-amber-600">Not recorded</span> : <span className="text-gray-400">—</span>}
+                        {Number(r.order.logisticsCost) > 0 && <span className="flex justify-end"><FeeStampLine stamp={feeStamps?.[r.order.id]} stockAt={r.order.stockReconciledAt} /></span>}
                       </td>
                       <td className={`${td} whitespace-nowrap text-right`}>
                         <span className="font-bold text-gray-900 dark:text-slate-50">{money(toRemitOf(r.order))}</span>

@@ -2301,6 +2301,36 @@ router.get("/:id/audit", requireRole("Owner", "Admin", "Manager", "Sales Rep", "
   }));
 });
 
+// ── POST /api/orders/fee-stamps ───────────────────────────
+// When each order's delivery fee was last set, and by whom (Bright, 17 Dec
+// 2026: show "Fee added" next to "Delivered Added?" on the remittance
+// tables). Times are the database clock, never the user's device.
+router.post("/fee-stamps", requireRole("Owner", "Admin", "Manager"), async (req, res) => {
+  const ids = Array.isArray(req.body?.ids)
+    ? [...new Set((req.body.ids as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean))].slice(0, 2000)
+    : [];
+  if (ids.length === 0) { res.json([]); return; }
+  type Row = { order_id: string; to_value: unknown; changed_by_name: string | null; created_at: string };
+  const latest = new Map<string, Row>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200);
+    const { data, error } = await supabase
+      .from("order_field_edits")
+      .select("order_id, to_value, changed_by_name, created_at")
+      .eq("org_id", req.user!.orgId)
+      .eq("field_name", "logistics_cost")
+      .in("order_id", part)
+      .order("created_at", { ascending: false })
+      .limit(5000);
+    if (error) { res.status(500).json({ error: `Could not load when delivery fees were added: ${error.message}` }); return; }
+    for (const row of (data ?? []) as Row[]) {
+      const key = String(row.order_id);
+      if (Number(row.to_value) > 0 && !latest.has(key)) latest.set(key, row);
+    }
+  }
+  res.json([...latest.values()].map((row) => ({ orderId: String(row.order_id), at: row.created_at, by: row.changed_by_name ?? null })));
+});
+
 // ── GET /api/orders/:id/field-edits ───────────────────────
 // Per-field audit trail (companion to /audit which is status-only).
 // Surfaces who manually edited what on an order — product/package/
