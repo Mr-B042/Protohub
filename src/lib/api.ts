@@ -2111,6 +2111,7 @@ export const ordersApi = {
   // { [orderId]: ISO date the order was Failed/Cancelled }, from order_audit.
   closureDates: () => get<{ closedAt: Record<string, string> }>("/api/orders/closure-dates"),
   fieldEdits: (id: string) => get<any[]>(`/api/orders/${id}/field-edits`),
+  feeStamps: (ids: string[]) => post<Array<{ orderId: string; at: string; by: string | null }>>("/api/orders/fee-stamps", { ids }),
   followUpTasks: (id: string) => get<any[]>(`/api/orders/${id}/follow-up-tasks`),
   contactAttempts: (id: string) => get<any[]>(`/api/orders/${id}/contact-attempts`),
   logContactAttempt: (id: string, body: unknown) => post<any>(`/api/orders/${id}/contact-attempts`, body),
