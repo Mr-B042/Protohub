@@ -46,6 +46,20 @@
     <meta name="theme-color" content="#1F8FE0" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- iPhone "Add to Home Screen" label: short, so it doesn't read
+         "Protohub — Ord…". Uses the company's saved name when there is one. -->
+    <meta id="apple-app-title" name="apple-mobile-web-app-title" content="Protohub" />
+    <script>
+      (() => {
+        try {
+          var raw = localStorage.getItem("protohub.companyName");
+          var name = "";
+          if (raw) { try { var v = JSON.parse(raw); name = typeof v === "string" ? v : ""; } catch (e) { name = raw; } }
+          name = name.trim();
+          if (name) document.getElementById("apple-app-title").setAttribute("content", name.slice(0, 30));
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
