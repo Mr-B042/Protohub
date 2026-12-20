@@ -1,4 +1,5 @@
 import { spaceNaira } from "./naira-glyph";
+import { nairaSuffix } from "./money-privacy";
 import { 
   Period, 
   DateRange, 
@@ -64,7 +65,7 @@ export const formatMoney = (amount: number, currency: CurrencyCode, currencies: 
     style: "currency",
     currency: selectedCurrency.currency,
     maximumFractionDigits: 0
-  }).format(amount || 0));
+  }).format(amount || 0)) + nairaSuffix(amount || 0, selectedCurrency.currency);
 };
 
 export const formatProductMoney = (amount: number, code: ProductCurrencyCode, productCurrencies: any) => {
@@ -73,7 +74,7 @@ export const formatProductMoney = (amount: number, code: ProductCurrencyCode, pr
     style: "currency",
     currency: def.currency,
     maximumFractionDigits: 0
-  }).format(amount || 0));
+  }).format(amount || 0)) + nairaSuffix(amount || 0, def.currency);
 };
 
 export const primaryPricing = (product: Product) => 

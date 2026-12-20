@@ -64,6 +64,34 @@ export const setActiveCurrency = (next: ActiveCurrency) => {
   currencyListeners.forEach((listener) => listener());
 };
 
+// ── Naira beside local money (Bright, 20 Dec 2026) ─────────────────────────
+// In a non-Nigerian branch every amount on staff screens also shows its naira
+// value: "GH₵430 · ₦50,121", at the Owner's rate (Data Sources card). Customers
+// never see this: order forms, receipts and messages use their own formatters.
+let activeNairaPer: number | null = null;
+/** Naira per one unit of the branch's money; null in Nigeria or while unknown. */
+export const setActiveNairaRate = (nairaPer: number | null) => {
+  const next = nairaPer && nairaPer > 0 ? nairaPer : null;
+  if (next === activeNairaPer) return;
+  activeNairaPer = next;
+  currencyListeners.forEach((listener) => listener());
+};
+const compactNaira = (abs: number) =>
+  abs >= 1_000_000 ? `${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M` : abs >= 1_000 ? `${Math.round(abs / 1_000)}K` : `${Math.round(abs)}`;
+/**
+ * " · ₦50,121" after an amount in the branch's money; "" in Nigeria, for other
+ * currencies, or before the rate has loaded.
+ */
+export const nairaSuffix = (value: number, code: string = activeCurrency.code, style: "full" | "signed" | "short" = "full"): string => {
+  if (!activeNairaPer || String(code).toUpperCase() === "NGN" || String(code).toUpperCase() !== activeCurrency.code) return "";
+  const naira = (Number(value) || 0) * activeNairaPer;
+  const rounded = Math.round(naira);
+  const sign = style === "signed" ? (rounded < 0 ? "−" : rounded > 0 ? "+" : "") : rounded < 0 ? "−" : "";
+  if (isMoneyHidden()) return spaceNaira(` · ${sign}₦••••`);
+  const digits = style === "short" ? compactNaira(Math.abs(naira)) : Math.abs(rounded).toLocaleString("en-NG");
+  return spaceNaira(` · ${sign}₦${digits}`);
+};
+
 export const subscribeActiveCurrency = (listener: () => void) => {
   currencyListeners.add(listener);
   return () => currencyListeners.delete(listener);
@@ -105,7 +133,7 @@ export const currencySymbol = () => activeCurrency.symbol;
 /** ₦1,234,567 in Nigeria, ₵1,234,567 in Ghana — masked when privacy mode is on. */
 export const money = (value: number): string => {
   const sym = activeCurrency.symbol;
-  return spaceNaira(isMoneyHidden() ? `${sym}••••` : `${sym}${moneyDigits(value)}`);
+  return spaceNaira(isMoneyHidden() ? `${sym}••••` : `${sym}${moneyDigits(value)}`) + nairaSuffix(value);
 };
 
 /** Explicitly signed, for variances where the direction is the whole point. */
@@ -116,23 +144,24 @@ export const signedMoney = (value: number): string => {
     // ⚠️ The SIGN survives masking. Whether money is missing or surplus is not
     // the sensitive part - the amount is - and hiding the direction would make
     // a variance panel useless rather than private.
-    if (rounded === 0) return spaceNaira(`${sym}••••`);
-    return spaceNaira(`${rounded < 0 ? "−" : "+"}${sym}••••`);
+    if (rounded === 0) return spaceNaira(`${sym}••••`) + nairaSuffix(value, undefined, "signed");
+    return spaceNaira(`${rounded < 0 ? "−" : "+"}${sym}••••`) + nairaSuffix(value, undefined, "signed");
   }
   if (rounded === 0) return spaceNaira(`${sym}0`);
-  return spaceNaira(`${rounded < 0 ? "−" : "+"}${sym}${Math.abs(rounded).toLocaleString(activeCurrency.locale)}`);
+  return spaceNaira(`${rounded < 0 ? "−" : "+"}${sym}${Math.abs(rounded).toLocaleString(activeCurrency.locale)}`) + nairaSuffix(value, undefined, "signed");
 };
 
 /** ₦1.2M / ₦450K, for axis labels and tight cells. */
 export const shortMoney = (value: number): string => {
   const sym = activeCurrency.symbol;
-  if (isMoneyHidden()) return spaceNaira(`${sym}••`);
+  if (isMoneyHidden()) return spaceNaira(`${sym}••`) + nairaSuffix(value, undefined, "short");
   const amount = Number(value) || 0;
   const abs = Math.abs(amount);
   const sign = amount < 0 ? "−" : "";
-  if (abs >= 1_000_000) return spaceNaira(`${sign}${sym}${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`);
-  if (abs >= 1_000) return spaceNaira(`${sign}${sym}${Math.round(abs / 1_000)}K`);
-  return spaceNaira(`${sign}${sym}${Math.round(abs)}`);
+  const tail = nairaSuffix(value, undefined, "short");
+  if (abs >= 1_000_000) return spaceNaira(`${sign}${sym}${(abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`) + tail;
+  if (abs >= 1_000) return spaceNaira(`${sign}${sym}${Math.round(abs / 1_000)}K`) + tail;
+  return spaceNaira(`${sign}${sym}${Math.round(abs)}`) + tail;
 };
 
 // ── Staff pay is always naira ───────────────────────────────────────────────
