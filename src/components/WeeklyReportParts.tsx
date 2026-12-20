@@ -550,7 +550,7 @@ export function MissingFeeNote({ detail, sym = "₦", onOpen }: { detail: Missin
  * stays on record beside the change for the owner to compare.
  */
 /** The "Initial" and "Taken off" cells of a rep row (Bright, 14 Oct 2026). */
-export function BonusInitialCells({ info, sym }: { info: { initial: number; takenOff: number; items: Array<{ label: string; amount: number }>; extraInInitial?: number; deliveryInInitial?: number }; sym: string }) {
+export function BonusInitialCells({ info, sym, charges = [] }: { info: { initial: number; takenOff: number; items: Array<{ label: string; amount: number }>; extraInInitial?: number; deliveryInInitial?: number }; sym: string; charges?: OrderCharge[] }) {
   return (
     <>
       <td className="px-2 py-3 font-semibold text-gray-800 dark:text-slate-200">
@@ -569,8 +569,9 @@ export function BonusInitialCells({ info, sym }: { info: { initial: number; take
                 {item.label}: -{sym}{nf(item.amount)}
               </span>
             ))}
+            <OrderChargeList charges={charges} sym={sym} />
           </>
-        ) : <span className="text-gray-400">0</span>}
+        ) : charges.length > 0 ? <OrderChargeList charges={charges} sym={sym} /> : <span className="text-gray-400">0</span>}
       </td>
     </>
   );
@@ -974,4 +975,48 @@ export function LateSendNote({ detail, sym, onOpen }: { detail: LateSendWeek | n
   // Only while something waits (Bright, 28 Oct 2026): decided chips go away.
   if (!status.urgent) return null;
   return <span className="block"><FlaggedChip kind="Sent late" count={detail.orders.length} status={status} onOpen={onOpen} /></span>;
+}
+
+
+// ── Each charged order, right in the Taken off column (Bright, 20 Dec 2026:
+// "visible and transparent of each order ID that was charged rather than going
+// inside breakdown"). These charges are already inside the Fines line above.
+
+export type OrderCharge = { orderId: string; kind: "Sent late" | "Fee missing"; amount: number; detail?: string };
+
+/** Orders charged THIS week for a late send-out or a missing delivery fee. */
+export function chargedOrdersOf(lateSend: LateSendWeek | null | undefined, missingFee: { orders: Array<{ orderId: string; decision?: { decision: string; amount: number; earlier?: boolean } | null }> } | null | undefined): OrderCharge[] {
+  const out: OrderCharge[] = [];
+  (lateSend?.orders ?? []).forEach((order) => {
+    const d = order.decision;
+    if (d?.decision !== "charged" || d.earlier || !(d.amount > 0)) return;
+    const late = order.workingMinutesLate ?? order.minutesLate;
+    out.push({ orderId: order.orderId, kind: "Sent late", amount: d.amount, detail: late > 0 ? `${late} min late` : undefined });
+  });
+  (missingFee?.orders ?? []).forEach((order) => {
+    const d = order.decision;
+    if (d?.decision !== "charged" || d.earlier || !(d.amount > 0)) return;
+    out.push({ orderId: order.orderId, kind: "Fee missing", amount: d.amount });
+  });
+  return out;
+}
+
+function OrderChargeList({ charges, sym }: { charges: OrderCharge[]; sym: string }) {
+  if (charges.length === 0) return null;
+  const total = charges.reduce((sum, c) => sum + c.amount, 0);
+  return (
+    <span className="mt-1.5 block w-max rounded-lg border border-rose-200 bg-rose-50/70 px-2 py-1.5 dark:border-rose-500/30 dark:bg-rose-500/10">
+      <span className="block text-[9.5px] font-black uppercase tracking-wide text-rose-700 dark:text-rose-200">
+        {charges.length} order{charges.length === 1 ? "" : "s"} charged · -{sym}{nf(total)}
+      </span>
+      {charges.map((c) => (
+        <span key={`${c.kind}-${c.orderId}`} className="mt-1 flex items-center gap-1 whitespace-nowrap text-[10.5px] font-semibold text-gray-700 dark:text-slate-200">
+          <span className="font-mono font-bold text-gray-900 dark:text-slate-100">#{c.orderId}</span>
+          <span className={`rounded px-1 text-[9px] font-black uppercase ${c.kind === "Sent late" ? "bg-orange-100 text-orange-800 dark:bg-orange-500/20 dark:text-orange-200" : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"}`}>{c.kind}</span>
+          {c.detail && <span className="text-gray-500 dark:text-slate-400">{c.detail}</span>}
+          <span className="ml-auto pl-1 font-bold text-rose-600 dark:text-rose-300">-{sym}{nf(c.amount)}</span>
+        </span>
+      ))}
+    </span>
+  );
 }

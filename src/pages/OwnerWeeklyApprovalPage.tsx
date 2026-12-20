@@ -5,7 +5,7 @@ import {
   ShieldAlert, ShoppingCart, Target, Unlock, Wallet, CheckCircle2, Clock3
 } from "lucide-react";
 import {
-  AuditTable, Avatar, BonusInitialCells, ChartLegend, CompanyStatusPill, CorrectionForm, CorrectionList, KpiCard, Modal, NoteBox, NumberedHeader,
+  AuditTable, Avatar, BonusInitialCells, chargedOrdersOf, ChartLegend, CompanyStatusPill, CorrectionForm, CorrectionList, KpiCard, Modal, NoteBox, NumberedHeader,
   OrdersRateChart, Panel, PayoutChangeNote, MissingFeeNote, LateSendNote, ProductDonut, RateBar, RepStatusPill, StepBadge, WeekPicker, WorkflowSteps, dailyChartRows, deltaPct,
   downloadCsv, longDate, nf, pctText, shortDateTime, type CorrectionDraft, type WorkflowStep
 } from "../components/WeeklyReportParts";
@@ -268,7 +268,7 @@ export default function OwnerWeeklyApprovalPage({
                 <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).crossSell : 0)}</td>
                 <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).upsell : 0)}</td>
                 <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).base : 0)}</td>
-                {snap ? <BonusInitialCells info={bonusInitialFinal(snap)} sym={paySym} /> : <><td className="px-2 py-3">-</td><td className="px-2 py-3">-</td></>}
+                {snap ? <BonusInitialCells info={bonusInitialFinal(snap)} sym={paySym} charges={chargedOrdersOf(row.lateSend, snap.missingFeeDetail)} /> : <><td className="px-2 py-3">-</td><td className="px-2 py-3">-</td></>}
                 <td className="px-2 py-3 font-bold text-gray-900 dark:text-slate-100">
                   {nf(snap ? bonusInitialFinal(snap).final : 0)}
                   {row.payoutChange && <PayoutChangeNote change={row.payoutChange} sym={paySym} />}
