@@ -116,7 +116,7 @@ const OTHER: Record<Exclude<FormCountry, "NG">, CountryForm> = {
       "Greater Accra": ["Accra Central", "East Legon", "Osu", "Madina", "Adenta", "Spintex", "Tema", "Dansoman", "Lapaz", "Achimota", "Teshie", "Nungua", "Dome", "Kaneshie", "Haatso"],
       Ashanti: ["Kumasi", "Obuasi", "Ejisu", "Konongo", "Mampong"], Western: ["Takoradi", "Sekondi", "Tarkwa"], Central: ["Cape Coast", "Kasoa", "Winneba"],
       Eastern: ["Koforidua", "Nkawkaw", "Nsawam"], Volta: ["Ho", "Hohoe", "Keta"], Northern: ["Tamale", "Yendi"], Bono: ["Sunyani", "Berekum"],
-      "Bono East": ["Techiman", "Kintampo"], "Upper East": ["Bolgatanga"], "Upper West": ["Wa"]
+      "Bono East": ["Techiman", "Kintampo"], "Upper East": ["Bolgatanga", "Navrongo", "Bawku"], "Upper West": ["Wa", "Tumu", "Lawra"]
     },
     address: () => "House 12, Spintex Road, near Palace Mall"
   },
@@ -129,8 +129,8 @@ const OTHER: Record<Exclude<FormCountry, "NG">, CountryForm> = {
     ],
     towns: {
       "Dar es Salaam": ["Kinondoni", "Ilala", "Temeke", "Ubungo", "Kigamboni", "Mikocheni", "Masaki", "Sinza", "Mbezi", "Kariakoo", "Kimara", "Tegeta", "Mwenge"],
-      Arusha: ["Arusha City", "Usa River"], Dodoma: ["Dodoma City"], Mwanza: ["Mwanza City", "Ilemela"], Mbeya: ["Mbeya City", "Tunduma"],
-      Morogoro: ["Morogoro Town"], Kilimanjaro: ["Moshi"], Tanga: ["Tanga City"], Pwani: ["Kibaha", "Bagamoyo"], "Mjini Magharibi": ["Zanzibar Town"]
+      Arusha: ["Arusha City", "Usa River"], Dodoma: ["Dodoma City"], Mwanza: ["Mwanza City", "Ilemela"], Mbeya: ["Mbeya City", "Tukuyu", "Chunya"],
+      Morogoro: ["Morogoro Town"], Kilimanjaro: ["Moshi"], Tanga: ["Tanga City"], Pwani: ["Kibaha", "Bagamoyo"], "Mjini Magharibi": ["Zanzibar Town", "Stone Town", "Mwanakwerekwe"]
     },
     address: () => "Plot 12, Bagamoyo Road, near Mlimani City"
   },
@@ -177,6 +177,54 @@ const OTHER: Record<Exclude<FormCountry, "NG">, CountryForm> = {
     address: () => "Rue 1.234, Bonapriso, near Carrefour Bonapriso"
   }
 };
+
+// Main towns for every other region (Bright, 20 Dec 2026: "add all the towns"),
+// so each region in each country shows tap-to-pick areas.
+const MORE_TOWNS: Partial<Record<Exclude<FormCountry, "NG" | "ZM">, Record<string, string[]>>> = {
+  KE: {
+    Kwale: ["Kwale Town", "Ukunda", "Diani", "Msambweni", "Lunga Lunga"], "Tana River": ["Hola", "Garsen", "Bura"],
+    Lamu: ["Lamu Town", "Mpeketoni", "Witu"], "Taita-Taveta": ["Voi", "Wundanyi", "Taveta", "Mwatate"],
+    Garissa: ["Garissa Town", "Dadaab", "Masalani"], Wajir: ["Wajir Town", "Habaswein"], Mandera: ["Mandera Town", "El Wak", "Rhamu"],
+    Marsabit: ["Marsabit Town", "Moyale", "Laisamis"], Isiolo: ["Isiolo Town", "Merti"], "Tharaka-Nithi": ["Chuka", "Kathwana", "Marimanti"],
+    Embu: ["Embu Town", "Runyenjes", "Siakago"], Kitui: ["Kitui Town", "Mwingi", "Mutomo"], Makueni: ["Wote", "Makindu", "Mtito Andei", "Emali"],
+    Nyandarua: ["Ol Kalou", "Engineer", "Njabini"], Kirinyaga: ["Kerugoya", "Kutus", "Sagana", "Wang'uru"],
+    "Murang'a": ["Murang'a Town", "Kangema", "Kenol", "Maragua"], Turkana: ["Lodwar", "Kakuma", "Lokichoggio"],
+    "West Pokot": ["Kapenguria", "Makutano", "Chepareria"], Samburu: ["Maralal", "Baragoi", "Archers Post"],
+    "Trans-Nzoia": ["Kitale", "Endebess", "Kiminini"], "Elgeyo-Marakwet": ["Iten", "Kapsowar", "Chepkorio"],
+    Nandi: ["Kapsabet", "Nandi Hills", "Mosoriot"], Baringo: ["Kabarnet", "Eldama Ravine", "Marigat"],
+    Laikipia: ["Nanyuki", "Nyahururu", "Rumuruti"], Narok: ["Narok Town", "Kilgoris", "Ololulunga"],
+    Kericho: ["Kericho Town", "Litein", "Kipkelion"], Bomet: ["Bomet Town", "Sotik", "Longisa"], Vihiga: ["Mbale", "Luanda", "Majengo"],
+    Bungoma: ["Bungoma Town", "Webuye", "Kimilili", "Chwele"], Busia: ["Busia Town", "Malaba", "Nambale", "Port Victoria"],
+    Siaya: ["Siaya Town", "Bondo", "Ugunja", "Usenge"], "Homa Bay": ["Homa Bay Town", "Mbita", "Oyugis", "Kendu Bay"],
+    Migori: ["Migori Town", "Rongo", "Awendo", "Isebania"], Kisii: ["Kisii Town", "Ogembo", "Suneka", "Marani"],
+    Nyamira: ["Nyamira Town", "Keroka", "Nyansiongo"]
+  },
+  GH: {
+    Ahafo: ["Goaso", "Bechem", "Kukuom", "Hwidiem"], "Western North": ["Sefwi Wiawso", "Bibiani", "Juaboso", "Enchi"],
+    Oti: ["Dambai", "Nkwanta", "Jasikan", "Kadjebi"], Savannah: ["Damongo", "Bole", "Salaga", "Buipe"],
+    "North East": ["Nalerigu", "Walewale", "Gambaga", "Chereponi"]
+  },
+  TZ: {
+    Geita: ["Geita Town", "Katoro", "Chato"], Iringa: ["Iringa Town", "Mafinga"], Kagera: ["Bukoba", "Muleba", "Kayanga"],
+    Katavi: ["Mpanda"], Kigoma: ["Kigoma-Ujiji", "Kasulu", "Kibondo"], Lindi: ["Lindi Town", "Nachingwea", "Kilwa Masoko"],
+    Manyara: ["Babati", "Mbulu", "Katesh"], Mara: ["Musoma", "Tarime", "Bunda"], Mtwara: ["Mtwara Town", "Masasi", "Newala"],
+    Njombe: ["Njombe Town", "Makambako"], Rukwa: ["Sumbawanga"], Ruvuma: ["Songea", "Mbinga", "Tunduru"],
+    Shinyanga: ["Shinyanga Town", "Kahama"], Simiyu: ["Bariadi", "Maswa"], Singida: ["Singida Town", "Manyoni"],
+    Songwe: ["Vwawa", "Tunduma", "Mlowo"], Tabora: ["Tabora Town", "Nzega", "Urambo", "Igunga"],
+    "Kaskazini Pemba": ["Wete", "Konde"], "Kusini Pemba": ["Chake Chake", "Mkoani"],
+    "Kaskazini Unguja": ["Mkokotoni", "Nungwi"], "Kusini Unguja": ["Koani", "Makunduchi", "Paje"]
+  },
+  CD: {
+    "Kasaï": ["Tshikapa", "Ilebo"], Kwango: ["Kenge", "Kasongo-Lunda"], "Mai-Ndombe": ["Inongo", "Bolobo", "Nioki"],
+    Lomami: ["Kabinda", "Mwene-Ditu"], Sankuru: ["Lusambo", "Lodja"], Maniema: ["Kindu", "Kasongo"],
+    "Haut-Uélé": ["Isiro", "Watsa", "Durba"], "Bas-Uélé": ["Buta", "Aketi"], Mongala: ["Lisala", "Bumba"],
+    "Nord-Ubangi": ["Gbadolite", "Mobayi-Mbongo"], "Sud-Ubangi": ["Gemena", "Zongo", "Libenge"], Tshuapa: ["Boende", "Ikela"],
+    "Haut-Lomami": ["Kamina", "Kabongo", "Malemba-Nkulu"]
+  }
+};
+for (const [country, extra] of Object.entries(MORE_TOWNS) as Array<[Exclude<FormCountry, "NG" | "ZM">, Record<string, string[]>]>) {
+  OTHER[country].towns = { ...OTHER[country].towns, ...extra };
+}
 
 /** Regions shown in the form's picker for a non-Nigerian country. */
 export const regionsFor = (country: FormCountry): string[] => (country === "NG" ? [] : [...OTHER[country].regions]);
