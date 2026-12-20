@@ -1,3 +1,4 @@
+import { storedCurrencyOr } from "../../lib/currencies";
 import { useMemo, useState } from "react";
 import { ArrowLeftRight, CalendarPlus, CheckCircle2, Loader2, PencilLine, ShoppingCart, UserPlus, XCircle } from "lucide-react";
 import { ordersApi, socialLeadsApi, type SlLeadDetail, type SlProduct } from "../../lib/api";
@@ -57,7 +58,7 @@ export function CreateOrderModal({ detail, products, onClose, onDone, onToast }:
       const order = await ordersApi.create({
         customer: form.customer.trim(), phone: form.phone.trim(), whatsapp: form.whatsapp.trim() || undefined, state: form.state.trim() || undefined,
         address: form.address.trim() || undefined, productId: product.id, packageId: pkg?.id, productName: product.name, packageName: pkg?.name,
-        quantity: Math.max(1, Number(form.quantity) || 1), amount, currency: pkg?.currency === "ZMW" ? "ZMW" : "NGN", source: ORDER_SOURCE[lead.platform] ?? "Facebook",
+        quantity: Math.max(1, Number(form.quantity) || 1), amount, currency: storedCurrencyOr(pkg?.currency), source: ORDER_SOURCE[lead.platform] ?? "Facebook",
         assignedRepId: lead.assignedTo ?? undefined, utmSource: lead.platform, utmCampaign: form.campaign || undefined, utmContent: lead.ref,
         sourceSocialLeadId: lead.id, response: form.note.trim() || undefined
       });

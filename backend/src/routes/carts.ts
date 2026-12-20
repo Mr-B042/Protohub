@@ -1,3 +1,4 @@
+import { CURRENCIES } from "../lib/currencies.js";
 import { tidyOrderState } from "../lib/order-state.js";
 import { cartFollowUpCheck, cartFoulPlaySummary } from "../lib/cart-follow-up-check.js";
 import { writtenReasonProblem } from "../lib/cart-written-reason.js";
@@ -274,7 +275,7 @@ const CartUpsertSchema = z.object({
   productName:  z.string().min(1),
   packageName:  z.string().min(1),
   amount:       z.number().min(0),
-  currency:     z.enum(["NGN", "USD", "GBP", "ZMW"]),
+  currency:     z.enum(CURRENCIES),
   source:       z.string().optional(),
   embedLabel:   z.string().max(120).optional(),
   preferredDelivery: z.string().optional(),

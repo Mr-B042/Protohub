@@ -10,7 +10,8 @@
 //
 // Org context derives from the package's product (same pattern as public-carts).
 
-import { branchCountry, zambianPhoneForSave } from "../lib/branch-country.js";
+import { branchCountry } from "../lib/branch-country.js";
+import { phoneForSave } from "../lib/country-phones.js";
 import { nigerianPhoneForSave } from "../lib/ng-phone.js";
 import { cleanEmail } from "../lib/email-clean.js";
 import { Router, type Request } from "express";
@@ -817,11 +818,12 @@ router.post("/", submitRateLimit, async (req, res) => {
     res.status(404).json({ error: "Product not available." });
     return;
   }
-  // Zambia branch (11 Nov 2026): Zambian numbers saved as 0971234567, and Meta told "zm".
+  // Other countries (Zambia 11 Nov, six more 20 Dec 2026): numbers saved the
+  // way people there write them (0971234567, 0712345678, 677123456...).
   const orderCountry = await branchCountry((product as any).branch_id ?? null);
-  if (orderCountry === "zm") {
-    d.phone = zambianPhoneForSave(d.phone) as string;
-    if (d.whatsapp) d.whatsapp = zambianPhoneForSave(d.whatsapp) as string;
+  if (orderCountry !== "ng") {
+    d.phone = phoneForSave(orderCountry, d.phone) as string;
+    if (d.whatsapp) d.whatsapp = phoneForSave(orderCountry, d.whatsapp) as string;
   }
 
   if (requestedPackageSet && String((pkg as { package_set?: string | null }).package_set ?? "Default").trim().toLowerCase() !== requestedPackageSet.toLowerCase()) {

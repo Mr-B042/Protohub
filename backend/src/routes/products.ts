@@ -1,3 +1,4 @@
+import { CURRENCIES } from "../lib/currencies.js";
 import { randomUUID } from "node:crypto";
 import { shareRepeatedPictures } from "../lib/shared-pictures.js";
 import { humanFieldErrors } from "../lib/validation-message.js";
@@ -436,7 +437,7 @@ router.get("/:id/pricings", requireRole("Owner", "Admin", "Manager", "Sales Rep"
 
 // ── POST /api/products/:id/pricings ──────────────────────
 const PricingSchema = z.object({
-  currency:     z.enum(["NGN", "USD", "GBP", "ZMW"]),
+  currency:     z.enum(CURRENCIES),
   sellingPrice: z.number().min(0),
   unitCost:     z.number().min(0),
   isPrimary:    z.boolean().default(false)
@@ -645,7 +646,7 @@ const PackageSchema = z.object({
   description:  z.string().optional(),
   quantity:     z.number().int().min(1),
   price:        z.number().min(0),
-  currency:     z.enum(["NGN", "USD", "GBP", "ZMW"]).default("NGN"),
+  currency:     z.enum(CURRENCIES).default("NGN"),
   displayOrder: z.number().int().default(0),
   active:       z.boolean().default(false),
   stateFilterMode:   z.enum(["all", "allow", "block"]).default("all"),
@@ -749,7 +750,7 @@ const PackageUpdateSchema = z.object({
   description:  z.string().optional(),
   quantity:     z.number().int().min(1).optional(),
   price:        z.number().min(0).optional(),
-  currency:     z.enum(["NGN", "USD", "GBP", "ZMW"]).optional(),
+  currency:     z.enum(CURRENCIES).optional(),
   displayOrder: z.number().int().optional(),
   active:       z.boolean().optional(),
   stateFilterMode:   z.enum(["all", "allow", "block"]).optional(),

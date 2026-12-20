@@ -5,11 +5,15 @@
  */
 import { nigerianPhoneProblem } from "./ng-phone";
 
-export type FormCountry = "NG" | "ZM";
-export const formCountryOf = (code: string | null | undefined): FormCountry => (String(code ?? "").toUpperCase() === "ZM" ? "ZM" : "NG");
+export type FormCountry = "NG" | "ZM" | "KE" | "GH" | "TZ" | "CI" | "CD" | "CM";
+const FORM_COUNTRIES: readonly FormCountry[] = ["NG", "ZM", "KE", "GH", "TZ", "CI", "CD", "CM"];
+export const formCountryOf = (code: string | null | undefined): FormCountry => {
+  const c = String(code ?? "").toUpperCase() as FormCountry;
+  return FORM_COUNTRIES.includes(c) ? c : "NG";
+};
 
-export const DIAL_CODE: Record<FormCountry, string> = { NG: "+234", ZM: "+260" };
-export const META_COUNTRY: Record<FormCountry, string> = { NG: "ng", ZM: "zm" };
+export const DIAL_CODE: Record<FormCountry, string> = { NG: "+234", ZM: "+260", KE: "+254", GH: "+233", TZ: "+255", CI: "+225", CD: "+243", CM: "+237" };
+export const META_COUNTRY: Record<FormCountry, string> = { NG: "ng", ZM: "zm", KE: "ke", GH: "gh", TZ: "tz", CI: "ci", CD: "cd", CM: "cm" };
 
 // ── Zambia ──────────────────────────────────────────────────────────
 
@@ -62,17 +66,172 @@ export function zambianPhoneProblem(value: string): string | null {
   return null;
 }
 
-// ── Either country ──────────────────────────────────────────────────
+// ── Six more countries (Bright, 20 Dec 2026: Edge Brusher Max) ──────────
 
-export const phoneProblemFor = (country: FormCountry, value: string) => (country === "ZM" ? zambianPhoneProblem(value) : nigerianPhoneProblem(value));
-export const phonePlaceholderFor = (country: FormCountry) => (country === "ZM" ? ZM_PHONE_EXAMPLE : null);
+type CountryForm = {
+  /** "Kenyan numbers have 10 digits". */
+  people: string;
+  /** What the form calls a region: county, region, district, province. */
+  regionWord: string;
+  /** National number without the trunk 0, and whether people write a 0 first. */
+  digits: number; trunkZero: boolean; mobile: RegExp; phoneExample: string;
+  regions: readonly string[];
+  towns: Record<string, string[]>;
+  address: (region: string) => string;
+};
 
-/** Full international digits for Meta's matching (234… or 260…). */
+const OTHER: Record<Exclude<FormCountry, "NG">, CountryForm> = {
+  ZM: {
+    people: "Zambian", regionWord: "province", digits: 9, trunkZero: true, mobile: /^[79]/, phoneExample: ZM_PHONE_EXAMPLE,
+    regions: ZAMBIA_PROVINCES, towns: ZAMBIA_TOWNS, address: zambiaAddressExample
+  },
+  KE: {
+    people: "Kenyan", regionWord: "county", digits: 9, trunkZero: true, mobile: /^[17]/, phoneExample: "0712345678",
+    regions: [
+      "Nairobi", "Mombasa", "Kiambu", "Nakuru", "Kisumu", "Machakos", "Kajiado", "Uasin Gishu", "Kilifi", "Kakamega", "Nyeri", "Meru",
+      "Kwale", "Tana River", "Lamu", "Taita-Taveta", "Garissa", "Wajir", "Mandera", "Marsabit", "Isiolo", "Tharaka-Nithi", "Embu", "Kitui",
+      "Makueni", "Nyandarua", "Kirinyaga", "Murang'a", "Turkana", "West Pokot", "Samburu", "Trans-Nzoia", "Elgeyo-Marakwet", "Nandi",
+      "Baringo", "Laikipia", "Narok", "Kericho", "Bomet", "Vihiga", "Bungoma", "Busia", "Siaya", "Homa Bay", "Migori", "Kisii", "Nyamira"
+    ],
+    towns: {
+      Nairobi: ["Nairobi CBD", "Westlands", "Kilimani", "Kileleshwa", "Lavington", "Karen", "Langata", "South B", "South C", "Embakasi", "Kasarani", "Roysambu", "Eastleigh", "Parklands", "Donholm", "Kahawa"],
+      Mombasa: ["Mombasa CBD", "Nyali", "Bamburi", "Kisauni", "Likoni", "Tudor", "Changamwe"],
+      Kiambu: ["Thika", "Ruiru", "Juja", "Kiambu Town", "Kikuyu", "Ruaka", "Limuru"],
+      Nakuru: ["Nakuru Town", "Naivasha", "Gilgil", "Molo"],
+      Kisumu: ["Kisumu CBD", "Milimani", "Kondele", "Mamboleo"],
+      Machakos: ["Machakos Town", "Athi River", "Syokimau", "Mlolongo"],
+      Kajiado: ["Kitengela", "Ongata Rongai", "Ngong", "Kajiado Town"],
+      "Uasin Gishu": ["Eldoret"], Kilifi: ["Kilifi Town", "Malindi", "Mtwapa", "Watamu"], Kakamega: ["Kakamega Town", "Mumias"],
+      Nyeri: ["Nyeri Town", "Karatina"], Meru: ["Meru Town", "Maua"]
+    },
+    address: () => "House 12, Ngong Road, near Prestige Plaza"
+  },
+  GH: {
+    people: "Ghanaian", regionWord: "region", digits: 9, trunkZero: true, mobile: /^[235]/, phoneExample: "0241234567",
+    regions: [
+      "Greater Accra", "Ashanti", "Western", "Central", "Eastern", "Volta", "Northern", "Bono", "Bono East", "Ahafo",
+      "Western North", "Oti", "Savannah", "North East", "Upper East", "Upper West"
+    ],
+    towns: {
+      "Greater Accra": ["Accra Central", "East Legon", "Osu", "Madina", "Adenta", "Spintex", "Tema", "Dansoman", "Lapaz", "Achimota", "Teshie", "Nungua", "Dome", "Kaneshie", "Haatso"],
+      Ashanti: ["Kumasi", "Obuasi", "Ejisu", "Konongo", "Mampong"], Western: ["Takoradi", "Sekondi", "Tarkwa"], Central: ["Cape Coast", "Kasoa", "Winneba"],
+      Eastern: ["Koforidua", "Nkawkaw", "Nsawam"], Volta: ["Ho", "Hohoe", "Keta"], Northern: ["Tamale", "Yendi"], Bono: ["Sunyani", "Berekum"],
+      "Bono East": ["Techiman", "Kintampo"], "Upper East": ["Bolgatanga"], "Upper West": ["Wa"]
+    },
+    address: () => "House 12, Spintex Road, near Palace Mall"
+  },
+  TZ: {
+    people: "Tanzanian", regionWord: "region", digits: 9, trunkZero: true, mobile: /^[67]/, phoneExample: "0712345678",
+    regions: [
+      "Dar es Salaam", "Arusha", "Dodoma", "Mwanza", "Mbeya", "Morogoro", "Kilimanjaro", "Tanga", "Pwani", "Mjini Magharibi",
+      "Geita", "Iringa", "Kagera", "Katavi", "Kigoma", "Lindi", "Manyara", "Mara", "Mtwara", "Njombe", "Rukwa", "Ruvuma",
+      "Shinyanga", "Simiyu", "Singida", "Songwe", "Tabora", "Kaskazini Pemba", "Kusini Pemba", "Kaskazini Unguja", "Kusini Unguja"
+    ],
+    towns: {
+      "Dar es Salaam": ["Kinondoni", "Ilala", "Temeke", "Ubungo", "Kigamboni", "Mikocheni", "Masaki", "Sinza", "Mbezi", "Kariakoo", "Kimara", "Tegeta", "Mwenge"],
+      Arusha: ["Arusha City", "Usa River"], Dodoma: ["Dodoma City"], Mwanza: ["Mwanza City", "Ilemela"], Mbeya: ["Mbeya City", "Tunduma"],
+      Morogoro: ["Morogoro Town"], Kilimanjaro: ["Moshi"], Tanga: ["Tanga City"], Pwani: ["Kibaha", "Bagamoyo"], "Mjini Magharibi": ["Zanzibar Town"]
+    },
+    address: () => "Plot 12, Bagamoyo Road, near Mlimani City"
+  },
+  CI: {
+    people: "Ivorian", regionWord: "district", digits: 10, trunkZero: false, mobile: /^0[157]/, phoneExample: "0707123456",
+    regions: [
+      "Abidjan", "Yamoussoukro", "Vallée du Bandama", "Bas-Sassandra", "Sassandra-Marahoué", "Montagnes", "Lagunes", "Comoé",
+      "Savanes", "Gôh-Djiboua", "Lacs", "Zanzan", "Woroba", "Denguélé"
+    ],
+    towns: {
+      Abidjan: ["Cocody", "Yopougon", "Abobo", "Adjamé", "Plateau", "Marcory", "Treichville", "Koumassi", "Port-Bouët", "Attécoubé", "Bingerville", "Anyama", "Songon"],
+      Yamoussoukro: ["Yamoussoukro"], "Vallée du Bandama": ["Bouaké", "Katiola"], "Bas-Sassandra": ["San-Pédro", "Soubré", "Sassandra"],
+      "Sassandra-Marahoué": ["Daloa", "Bouaflé"], Montagnes: ["Man", "Danané", "Duékoué"], Lagunes: ["Dabou", "Agboville"],
+      Comoé: ["Abengourou", "Grand-Bassam", "Aboisso"], Savanes: ["Korhogo", "Ferkessédougou"], "Gôh-Djiboua": ["Gagnoa", "Divo"],
+      Lacs: ["Dimbokro", "Toumodi"], Zanzan: ["Bondoukou", "Bouna"], Woroba: ["Séguéla", "Touba"], "Denguélé": ["Odienné"]
+    },
+    address: () => "Cocody Riviera 2, near the Riviera 2 pharmacy"
+  },
+  CD: {
+    people: "Congolese", regionWord: "province", digits: 9, trunkZero: true, mobile: /^[89]/, phoneExample: "0812345678",
+    regions: [
+      "Kinshasa", "Haut-Katanga", "Lualaba", "North Kivu", "South Kivu", "Kongo Central", "Tshopo", "Kasaï-Oriental", "Kasaï-Central",
+      "Kasaï", "Ituri", "Équateur", "Kwilu", "Kwango", "Mai-Ndombe", "Lomami", "Sankuru", "Maniema", "Haut-Uélé", "Bas-Uélé",
+      "Mongala", "Nord-Ubangi", "Sud-Ubangi", "Tshuapa", "Tanganyika", "Haut-Lomami"
+    ],
+    towns: {
+      Kinshasa: ["Gombe", "Limete", "Ngaliema", "Kintambo", "Lemba", "Matete", "Masina", "Ndjili", "Kalamu", "Bandalungwa", "Kasa-Vubu", "Lingwala", "Barumbu", "Ngaba", "Mont-Ngafula", "Kimbanseke", "Selembao", "Makala"],
+      "Haut-Katanga": ["Lubumbashi", "Likasi", "Kipushi"], Lualaba: ["Kolwezi"], "North Kivu": ["Goma", "Butembo", "Beni"], "South Kivu": ["Bukavu", "Uvira"],
+      "Kongo Central": ["Matadi", "Boma", "Mbanza-Ngungu"], Tshopo: ["Kisangani"], "Kasaï-Oriental": ["Mbuji-Mayi"], "Kasaï-Central": ["Kananga"],
+      Ituri: ["Bunia"], "Équateur": ["Mbandaka"], Kwilu: ["Kikwit", "Bandundu"], Tanganyika: ["Kalemie"]
+    },
+    address: () => "12 Avenue de la Justice, Gombe, near the Gombe roundabout"
+  },
+  CM: {
+    people: "Cameroonian", regionWord: "region", digits: 9, trunkZero: false, mobile: /^[26]/, phoneExample: "677123456",
+    regions: ["Littoral", "Centre", "West", "Northwest", "Southwest", "South", "East", "Adamawa", "North", "Far North"],
+    towns: {
+      Littoral: ["Douala Akwa", "Bonapriso", "Bonanjo", "Bonamoussadi", "Makepe", "Deido", "Ndokoti", "Logbaba", "PK14", "Nkongsamba"],
+      Centre: ["Yaoundé Bastos", "Mvan", "Essos", "Biyem-Assi", "Mendong", "Nlongkak", "Odza", "Omnisport", "Mbalmayo", "Obala"],
+      West: ["Bafoussam", "Dschang", "Mbouda"], Northwest: ["Bamenda", "Kumbo"], Southwest: ["Buea", "Limbe", "Kumba", "Tiko"],
+      South: ["Ebolowa", "Kribi", "Sangmélima"], East: ["Bertoua", "Batouri"], Adamawa: ["Ngaoundéré", "Meiganga"], North: ["Garoua", "Guider"],
+      "Far North": ["Maroua", "Kousséri", "Mokolo"]
+    },
+    address: () => "Rue 1.234, Bonapriso, near Carrefour Bonapriso"
+  }
+};
+
+/** Regions shown in the form's picker for a non-Nigerian country. */
+export const regionsFor = (country: FormCountry): string[] => (country === "NG" ? [] : [...OTHER[country].regions]);
+export const townsFor = (country: FormCountry): Record<string, string[]> => (country === "NG" ? {} : OTHER[country].towns);
+export const knownAreasFor = (country: FormCountry): readonly string[] => (country === "NG" ? [] : Object.values(OTHER[country].towns).flat());
+/** "state" in Nigeria, "province" in Zambia, "county" in Kenya... */
+export const regionWordFor = (country: FormCountry) => (country === "NG" ? "state" : OTHER[country].regionWord);
+export const addressExampleIn = (country: Exclude<FormCountry, "NG">, region: string) => OTHER[country].address(region);
+export function areaSuggestionsIn(country: Exclude<FormCountry, "NG">, region: string, typed: string, limit = 8): string[] {
+  const towns = OTHER[country].towns[region] ?? [];
+  const query = fold(typed);
+  if (!query) return towns.slice(0, limit);
+  if (towns.some((town) => fold(town) === query)) return [];
+  return towns.filter((town) => fold(town).includes(query)).slice(0, limit);
+}
+
+function nationalCore(country: Exclude<FormCountry, "NG">, value: string | null | undefined) {
+  const c = OTHER[country];
+  const dial = DIAL_CODE[country].slice(1);
+  let digits = String(value ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith(dial) && digits.length > c.digits) digits = digits.slice(dial.length);
+  if (digits.length === c.digits + 1 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits;
+}
+function otherPhoneProblem(country: Exclude<FormCountry, "NG">, value: string): string | null {
+  const c = OTHER[country];
+  const core = nationalCore(country, value);
+  if (!core) return null;
+  const written = c.trunkZero ? c.digits + 1 : c.digits;
+  if (core.length < c.digits) return `This number is too short. ${c.people} numbers have ${written} digits, like ${c.phoneExample}.`;
+  if (core.length > c.digits) return `This number is too long. ${c.people} numbers have ${written} digits, like ${c.phoneExample}.`;
+  if (!c.mobile.test(core)) return `Please check this number. It should look like ${c.phoneExample}.`;
+  return null;
+}
+
+// ── Any country ─────────────────────────────────────────────────────
+
+export const phoneProblemFor = (country: FormCountry, value: string) =>
+  country === "NG" ? nigerianPhoneProblem(value) : country === "ZM" ? zambianPhoneProblem(value) : otherPhoneProblem(country, value);
+export const phonePlaceholderFor = (country: FormCountry) => (country === "NG" ? null : OTHER[country].phoneExample);
+
+/** Full international digits for Meta's matching (234…, 260…, 254…). */
 export function metaPhoneDigits(country: FormCountry, value: string) {
   const digits = String(value ?? "").replace(/\D+/g, "");
   if (!digits) return "";
-  const code = country === "ZM" ? "260" : "234";
-  if (digits.startsWith(code)) return digits;
-  if (digits.startsWith("0")) return `${code}${digits.slice(1)}`;
-  return (country === "ZM" ? digits.length === 9 : digits.length === 10) ? `${code}${digits}` : digits;
+  if (country === "NG") {
+    if (digits.startsWith("234")) return digits;
+    if (digits.startsWith("0")) return `234${digits.slice(1)}`;
+    return digits.length === 10 ? `234${digits}` : digits;
+  }
+  const core = nationalCore(country, value);
+  return core.length === OTHER[country].digits ? `${DIAL_CODE[country].slice(1)}${core}` : digits;
 }
+
+/** The country a cart or order belongs to, from its money (DR Congo sells in US dollars). */
+const COUNTRY_BY_CURRENCY: Record<string, FormCountry> = { NGN: "NG", ZMW: "ZM", KES: "KE", GHS: "GH", TZS: "TZ", XOF: "CI", XAF: "CM", USD: "CD" };
+export const countryOfCurrency = (currency: string | null | undefined): FormCountry => COUNTRY_BY_CURRENCY[String(currency ?? "NGN").toUpperCase()] ?? "NG";

@@ -3,7 +3,14 @@ import { supabase } from "./supabase.js";
 // Exchange rates for booking (Bright, 15 Nov 2026): Zambia books naira ad spend
 // in kwacha with the naira shown underneath. Defaults until the Owner sets one.
 export const DEFAULT_RATES: Record<string, { fromPerTo: number; source: string }> = {
-  "NGN>ZMW": { fromPerTo: 65.8, source: "Mid-market rate, 10–12 Nov 2026 (about 0.0152 kwacha per naira: exchange-rates.org, World Forex Rates, XE)" }
+  "NGN>ZMW": { fromPerTo: 65.8, source: "Mid-market rate, 10–12 Nov 2026 (about 0.0152 kwacha per naira: exchange-rates.org, World Forex Rates, XE)" },
+  // 20 Dec 2026 (new countries): official / mid-market rates, 15–19 Dec 2026.
+  "NGN>USD": { fromPerTo: 1397.5, source: "Official market (NFEM) close, 15 Dec 2026" },
+  "NGN>GHS": { fromPerTo: 116.56, source: "Bank of Ghana cross rate, 18 Dec 2026" },
+  "NGN>KES": { fromPerTo: 10.8, source: "Indicative mid-market rate, 19 Dec 2026" },
+  "NGN>TZS": { fromPerTo: 0.512, source: "Mid-market rate, 15 Dec 2026 (about 1.95 shillings per naira)" },
+  "NGN>XOF": { fromPerTo: 2.26, source: "Mid-market rate, 16 Dec 2026 (about 0.443 CFA per naira, XE)" },
+  "NGN>XAF": { fromPerTo: 2.26, source: "Same as West African CFA (both fixed to the euro), 16 Dec 2026" }
 };
 
 export type Rate = { from: string; to: string; fromPerTo: number; source: string; setBy: string | null; updatedAt: string | null; isDefault: boolean };

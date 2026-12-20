@@ -1,3 +1,4 @@
+import { storedCurrencyOr } from "../../lib/currencies";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BarChart3, Check, ChevronDown, Download, Filter, Gift, LayoutGrid, Layers, Loader2, MoreVertical, Package, Pencil, Plus, Power, Search, Star, Table2, X
@@ -390,7 +391,7 @@ function CreateOfferPanel({ products, template, onCreated, onToast }: { products
     const components = extraItems.length
       ? [{ productId: main.id, quantity: qty, isFreeGift: false }, ...extraItems.map((item) => ({ ...item, isFreeGift: false })), ...giftItems.map((item) => ({ ...item, isFreeGift: true }))]
       : giftItems.map((item) => ({ ...item, isFreeGift: true }));
-    const currency = ["NGN", "USD", "GBP", "ZMW"].includes(main.packages[0]?.currency ?? "NGN") ? (main.packages[0]?.currency ?? "NGN") : "NGN";
+    const currency = storedCurrencyOr(main.packages[0]?.currency);
     setBusy(true);
     try {
       const saved = await productsApi.createPackage(main.id, {

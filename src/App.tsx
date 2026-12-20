@@ -1,3 +1,4 @@
+import { storedCurrencyOr } from "./lib/currencies";
 import { suggestWinBack } from "./lib/win-back";
 import WinBackModal from "./components/WinBackModal";
 import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason } from "./components/FestiveSeason";
@@ -207,7 +208,7 @@ import { writeClipboard } from "./lib/clipboard";
 import { useFormProblemExplainer } from "./lib/form-problem-explainer";
 import { SameCustomerCopyDialog } from "./components/SameCustomerCopyDialog";
 import { NIGERIA_STATES, canonicalOrderState, UNPLACED_ORDER_STATE } from "./lib/nigeria";
-import { ZAMBIA_PROVINCES } from "./lib/country-form";
+import { countryOfCurrency, regionsFor } from "./lib/country-form";
 import type { RecoveryWorklistView, RetentionWorklistRow, RetentionBonusSummary, RetentionBonusSettings, RetentionTouchpointPayload, RetentionDashboardSummary, RetentionCustomerDetail, RetentionCustomerRow, RetentionActivityLogRow, RetentionProductTiming, RetentionManualTask, RetentionManualTaskInput, RetentionReferral, RetentionReferralInput, RecoveryTemplate, RecoveryTemplateUsage, RecoveryCandidatesView, CartFollowUpRow, CartAttemptRow, CartFollowUpGrid,CartRecoverySummary, CartGridRow, CartLogPenaltiesView, CartLogRangePreset, RecoveryCalendarView, RecoveryFollowUpPairs, PersonalDeliveryAgentRow, PersonalDeliveryAgentOverview, PdaAgentDetail, PdaGuarantor, PdaAssignment, PdaMySummary, PdaCodView, PdaWallet, PdaDispatchRow, PdaCandidateView, PdaFeeRule, PdaIncident, PdaReportRow, PdaSettings, PdaApplicationsView, PdaApplicationRow, PdaApplicationLink, PdaBlockedApplicant, PdaReviewView, PdaGuarantorQueueRow, PdaGuarantorDetail, PdaNote, PdaActivityEntry, PdaDocument, PdaDocumentViewRow, PdaActiveAgentsView, PdaDispatchSummary, PdaInventoryOverview, PdaStockLedgerView, PdaCodOverview, PdaAgentRemittance, PdaPaymentsView, PdaCodDiscrepancyView, PdaIncidentsOverview, PdaReportsView, PdaSettingsOverview, SalesLead, SalesCloserOverview, SalesCloserFollowUps, SalesCloserOrders, SalesCloserPerformance, SalesCloserBonus, SalesCloserBonusComponent, SalesCloserLeaderboardRow, DeliveryGoalsView, ProductDeliveryGoal, TargetPeriod, TargetProgressView, TargetSuggestion, BankAccountsView, AgentAccessView, AgentLoginEvent, PortalSendOptions, CostChangeImpact, WeeklyReconciliationView, ReconciliationHistoryWeek, ReservesView, InventoryValueView, StockConditionKey, AccountReconciliationsView, ReconciliationWorkspace, PeriodCloseView, WeeklyOverviewView, UpsellPerformanceLog } from "./lib/api";
 import {
   FOLLOW_UP_OUTCOME_DEFINITIONS,
@@ -2445,6 +2446,8 @@ const BRANCH_COUNTRIES: { code: string; name: string; currency: CurrencyCode }[]
   { code: "KE", name: "Kenya", currency: "KES" },
   { code: "ZM", name: "Zambia", currency: "ZMW" },
   { code: "CI", name: "Ivory Coast", currency: "XOF" },
+  // DR Congo sells in US dollars (Bright, 20 Dec 2026).
+  { code: "CD", name: "DR Congo", currency: "USD" },
   { code: "TZ", name: "Tanzania", currency: "TZS" },
   { code: "MW", name: "Malawi", currency: "MWK" },
   { code: "SN", name: "Senegal", currency: "XOF" },
@@ -7901,7 +7904,7 @@ const normalizeExpenseRecord = (value: any): ExpenseRecord => {
     id: row.id,
     type: allowedExpenseTypes.includes(normalizedType as ExpenseType) ? (normalizedType as ExpenseType) : "Other",
     amount: Number(row.amount ?? 0),
-    currency: (["NGN", "USD", "GBP", "ZMW"].includes(row.currency) ? row.currency : "NGN") as CurrencyCode,
+    currency: storedCurrencyOr(row.currency) as CurrencyCode,
     date: row.date ?? "",
     createdAt: row.createdAt ?? undefined,
     productId: row.productId ?? undefined,
@@ -19919,7 +19922,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const prevExpenses = expenses;
     try {
       for (const product of activeProds) {
-        const productCurrency = (["NGN", "USD", "GBP", "ZMW"].includes(product.pricings?.[0]?.currency) ? product.pricings[0].currency : "NGN") as CurrencyCode;
+        const productCurrency = storedCurrencyOr(product.pricings?.[0]?.currency) as CurrencyCode;
         for (const day of adSpendWeekDays) {
           const key = `${product.id}-${day}`;
           const draftVal = parseFloat(adSpendDraft[key] ?? "") || 0;
@@ -24155,7 +24158,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         id: expenseId,
         type: category,
         amount: fee,
-        currency: (["NGN", "USD", "GBP", "ZMW"].includes(order.currency) ? order.currency : "NGN") as CurrencyCode,
+        currency: storedCurrencyOr(order.currency) as CurrencyCode,
         date,
         productId: order.productId,
         productName: order.productName,
@@ -47615,7 +47618,7 @@ ${waybillLineItems(w).length > 1
     setCartConverting(true);
     try {
       const typed = String(selectedCart.state ?? "").trim();
-      const picked = typed || (convertCartState.cartId === selectedCart.id ? convertCartState.state : "") || (selectedCart.currency === "ZMW" ? "" : canonicalOrderState(null, selectedCart.city) ?? "");
+      const picked = typed || (convertCartState.cartId === selectedCart.id ? convertCartState.state : "") || (countryOfCurrency(selectedCart.currency) !== "NG" ? "" : canonicalOrderState(null, selectedCart.city) ?? "");
       if (!picked) {
         showToast(`Pick the customer's state first: ${selectedCart.id} has no state.`);
         return;
@@ -108546,8 +108549,9 @@ ${waybillLineItems(w).length > 1
 
 	            {modal === "convertCart" && selectedCart && (
 	              <div className="px-6 py-5 flex flex-col gap-4"><p>Convert <strong>{selectedCart.id}</strong> into a new order for {selectedCart.customer}?</p>{!String(selectedCart.state ?? "").trim() && (() => {
-                const options: readonly string[] = selectedCart.currency === "ZMW" ? ZAMBIA_PROVINCES : NIGERIA_STATES;
-                const guess = selectedCart.currency === "ZMW" ? "" : canonicalOrderState(null, selectedCart.city) ?? "";
+                const cartCountry = countryOfCurrency(selectedCart.currency);
+                const options: readonly string[] = cartCountry !== "NG" ? regionsFor(cartCountry) : NIGERIA_STATES;
+                const guess = cartCountry !== "NG" ? "" : canonicalOrderState(null, selectedCart.city) ?? "";
                 const value = convertCartState.cartId === selectedCart.id ? convertCartState.state : guess;
                 return (
                   <label className="flex flex-col gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm">
