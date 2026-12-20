@@ -1,5 +1,6 @@
 import { supabase } from "./supabase.js";
-import { weekEndFromStart } from "./sales-bonus-engine.js";
+import { lagosDateKey, weekEndFromStart } from "./sales-bonus-engine.js";
+import { reflectFineInSentReport } from "./sent-report-fines.js";
 import { MISSING_FEE_TYPE, type MissingFeeOrder } from "./missing-fee-penalty.js";
 import { LATE_SEND_FINE_TYPE, type LateSendOrder } from "./late-send.js";
 
@@ -133,15 +134,27 @@ export async function saveDecision(args: {
     if (tableMissing(error)) throw Object.assign(new Error("Charging or skipping orders is not switched on yet. Ask the owner to finish the setup."), { status: 503 });
     throw error;
   }
+  // Charged after the rep sent the report: take it off the sent figures too,
+  // or the final payout would ignore it.
+  if (penaltyId) {
+    await reflectFineInSentReport(args.orgId, args.branchId, args.repId, args.weekStart, {
+      id: penaltyId, label: `${fineTypeLabel(args.kind)} - ${args.chargeLine}`, amount: Number(args.amount ?? 0), date: lagosDateKey()
+    }, true);
+  }
 }
+
+const fineTypeLabel = (kind: DecisionKind) => kind === "missing_fee" ? "No delivery fee" : "Late order send";
 
 /** Undo: the decision goes, and its fine with it. */
 export async function removeDecision(orgId: string, id: string) {
-  const { data, error } = await supabase.from("weekly_review_order_decisions").select("id, penalty_id, week_start, branch_id, rep_id")
+  const { data, error } = await supabase.from("weekly_review_order_decisions").select("id, penalty_id, amount, week_start, branch_id, rep_id")
     .eq("org_id", orgId).eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
   if (data.penalty_id) {
+    // Put the amount back on the sent report before the fine goes.
+    await reflectFineInSentReport(orgId, String(data.branch_id), String(data.rep_id), String(data.week_start),
+      { id: String(data.penalty_id), label: "", amount: Number(data.amount ?? 0), date: "" }, false);
     const { error: fineError } = await supabase.from("rep_penalties").delete().eq("org_id", orgId).eq("id", data.penalty_id);
     if (fineError) throw fineError;
   }

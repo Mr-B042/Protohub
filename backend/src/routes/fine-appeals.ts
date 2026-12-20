@@ -7,7 +7,8 @@ import { lagosDateKey, sundayWeekStartForDateKey } from "../lib/sales-bonus-engi
 import { MISSING_FEE_TYPE } from "../lib/missing-fee-penalty.js";
 import { LATE_SEND_FINE_TYPE } from "../lib/late-send.js";
 import { NO_FEE_CHARGE_TYPE } from "../lib/review-order-decisions.js";
-import { HELD, canStillAppeal, cancelOutcome, snapshotWithFine } from "../lib/fine-appeal-rules.js";
+import { HELD, canStillAppeal, cancelOutcome } from "../lib/fine-appeal-rules.js";
+import { reflectFineInSentReport } from "../lib/sent-report-fines.js";
 import { deliver, leadershipRecipients } from "../lib/weekly-report-notifications.js";
 
 /**
@@ -76,16 +77,7 @@ async function companyStatusFor(orgId: string, branchId: string, weekStart: stri
 }
 
 /** A report the rep already sent holds its figures: take the fine out or put it back. */
-async function reflectInSentReport(orgId: string, branchId: string, repId: string, weekStart: string, fine: { id: string; label: string; amount: number; date: string }, include: boolean) {
-  const { data: report, error } = await supabase.from("rep_weekly_reports").select("id, status, snapshot")
-    .eq("org_id", orgId).eq("branch_id", branchId).eq("rep_id", repId).eq("week_start", weekStart).maybeSingle();
-  if (error) throw error;
-  if (!report || !report.snapshot || !["submitted", "manager_approved", "returned"].includes(String(report.status))) return;
-  const next = snapshotWithFine(report.snapshot, fine, include);
-  if (next === report.snapshot) return;
-  const { error: updateError } = await supabase.from("rep_weekly_reports").update({ snapshot: next, updated_at: new Date().toISOString() }).eq("id", report.id);
-  if (updateError) throw updateError;
-}
+const reflectInSentReport = reflectFineInSentReport;
 
 async function audit(req: Request, branchId: string, weekStart: string, repId: string, action: string, detail: Record<string, unknown>) {
   await supabase.from("weekly_report_audit").insert({

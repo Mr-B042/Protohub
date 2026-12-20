@@ -299,12 +299,29 @@ async function ordersEditedAfterSubmit(orgId: string, reports: any[]) {
 }
 
 /**
- * Fines logged against reps during the week (by the day they were logged).
- * Served from here because the browser only loads penalties for admins - a
+ * Fines for the week: by the week they were charged for when the fine says
+ * (week_start), else by the day they were logged. Served from here because the browser only loads penalties for admins - a
  * rep's own report would otherwise show no deduction and then disagree with
  * the manager's view of the same week.
  */
 async function finesForWeek(orgId: string, repIds: string[] | null, weekStart: string) {
+  // A fine that says which week it is for (late send / no fee, charged at the
+  // review AFTER the week) counts in that week; others by the day logged.
+  // Without this the charge missed its own week and hit the next one instead.
+  const [forWeek, loggedInWeek] = await Promise.all([
+    finesQuery(orgId, repIds).eq("week_start", weekStart),
+    finesQuery(orgId, repIds).is("week_start", null)
+      .gte("created_at", lagosDayStartIso(weekStart))
+      .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)))
+  ]);
+  if (forWeek.error) throw forWeek.error;
+  if (loggedInWeek.error) throw loggedInWeek.error;
+  const data = [...(forWeek.data ?? []), ...(loggedInWeek.data ?? [])]
+    .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
+  return finesOut(orgId, data);
+}
+
+function finesQuery(orgId: string, repIds: string[] | null) {
   let query = supabase.from("rep_penalties")
     .select("id, rep_id, type, amount, reason, remove_all_bonuses, created_at")
     .eq("org_id", orgId)
@@ -315,13 +332,13 @@ async function finesForWeek(orgId: string, repIds: string[] | null, weekStart: s
     // The old automatic missing delivery fee charges (stopped 23 Oct 2026)
     // stay out of the rep's fines so the reports they were on do not change.
     .neq("type", MISSING_FEE_TYPE)
-    .gte("created_at", lagosDayStartIso(weekStart))
-    .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)))
     .order("created_at", { ascending: true })
     .limit(2000);
   if (repIds) query = query.in("rep_id", repIds);
-  const { data, error } = await query;
-  if (error) throw error;
+  return query;
+}
+
+async function finesOut(orgId: string, data: any[]) {
   // A fine under appeal is not deducted until it is decided (Bright, 4 Nov 2026).
   const held = await heldPenaltyIds(orgId, (data ?? []).map((row: any) => String(row.id)));
   return (data ?? []).filter((row: any) => !held.has(String(row.id))).map((row: any) => ({
