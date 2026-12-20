@@ -656,6 +656,22 @@ router.post("/mine/submit", requireRole("Sales Rep"), async (req, res) => {
       throw httpError(400, `Answer the manager's ${unanswered.length === 1 ? "comment" : `${unanswered.length} comments`} before you resubmit.`);
     }
 
+    // A report built before the rep's orders had loaded goes out as all zeros
+    // (Esther, week of 6 Dec 2026: 52 orders, sent with none). Refuse it.
+    if ((snapshot as any)?.repId && (snapshot as any).repId !== req.user!.id) throw httpError(400, "These figures are for another rep. Refresh and send again.");
+    if ((snapshot as any)?.weekStart && (snapshot as any).weekStart !== weekStart) throw httpError(400, "These figures are for another week. Refresh and send again.");
+    const sentOrders = Number((snapshot as any)?.totals?.orders ?? 0) + (Array.isArray((snapshot as any)?.orders) ? (snapshot as any).orders.length : 0);
+    if (sentOrders === 0) {
+      const { count, error: countError } = await supabase.from("orders").select("id", { count: "exact", head: true })
+        .eq("org_id", orgId).eq("branch_id", branchId).eq("assigned_rep_id", req.user!.id).eq("review_hold", false)
+        .gte("created_at", lagosDayStartIso(weekStart))
+        .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)));
+      if (countError) throw countError;
+      if ((count ?? 0) > 0) {
+        throw httpError(409, `Your report shows no orders, but you have ${count} order${count === 1 ? "" : "s"} this week. Your orders had not finished loading. Refresh the page, wait a moment, and send again.`);
+      }
+    }
+
     const now = new Date().toISOString();
     const isResubmit = report.status === "returned";
     const { data: updated, error: updateError } = await supabase
