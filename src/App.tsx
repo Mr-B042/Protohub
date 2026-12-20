@@ -15023,6 +15023,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const ordersHaveLoadedRef = useRef(!auth.isLoggedIn());
   const [ordersLoadError, setOrdersLoadError] = useState<string | null>(null);
   const [ordersHistoryComplete, setOrdersHistoryComplete] = useState(false);
+  // True once the full recent order list (not just the quick first 100) has loaded.
+  const [ordersRecentLoaded, setOrdersRecentLoaded] = useState(false);
   const [ordersHistoryError, setOrdersHistoryError] = useState("");
   const [hasCompletedInitialDataLoad, setHasCompletedInitialDataLoad] = useState(() => !auth.isLoggedIn());
   const hasCompletedInitialDataLoadRef = useRef(!auth.isLoggedIn());
@@ -30516,6 +30518,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           }
           ordersHaveLoadedRef.current = true;
           setOrdersLoadError(null);
+          if (!firstBatch) setOrdersRecentLoaded(true);
         } else {
           setOrdersLoadError("Orders could not load. Check your connection and retry; existing rows are kept on screen.");
         }
@@ -34074,7 +34077,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       }
       const me = currentManagedUser;
       const mine = weeklyMine && weeklyMine.weekStart === weeklyReportWeekStart ? weeklyMine : null;
-      const live = me && mine ? buildWeeklyRepSnapshot({ id: me.id, name: me.name }, weeklyReportWeekStart, mine.fines ?? [], mine.previousFines ?? [], mine.adjustments ?? [], mine.previousAdjustments ?? [], mine.logMisses ?? [], mine.previousLogMisses ?? [], mine.carriedFines ?? 0, mine.reviewBonuses ?? [], mine.previousReviewBonuses ?? []) : null;
+      // Never build the report from a part-loaded order list: it would send zeros.
+      const live = me && mine && ordersRecentLoaded ? buildWeeklyRepSnapshot({ id: me.id, name: me.name }, weeklyReportWeekStart, mine.fines ?? [], mine.previousFines ?? [], mine.adjustments ?? [], mine.previousAdjustments ?? [], mine.logMisses ?? [], mine.previousLogMisses ?? [], mine.carriedFines ?? 0, mine.reviewBonuses ?? [], mine.previousReviewBonuses ?? []) : null;
       return (
         <RepWeeklyReportPage
           {...weekProps}

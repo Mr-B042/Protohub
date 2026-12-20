@@ -33,3 +33,16 @@ test("a sent report's figures without the fine, then with it again", () => {
   assert.equal(snapshotWithFine(small, fine, false).totals.finalBonus, 300);
   assert.equal(snapshotWithFine(small, fine, false).totals.unpaidFines, 0);
 });
+
+test("a fine charged after sending keeps every bonus, review bonus included", () => {
+  // earned 6000 + 400 delivery + 1500 review = 7900; 500 of fines already in.
+  const sent = { fines: [{ id: "a", label: "x", amount: 500, date: "2026-12-08" }], totals: { baseBonus: 6000, deliveryBonus: 400, reviewBonus: 1500, fines: 500, carriedFines: 0, finalBonus: 7400, unpaidFines: 0 } };
+  const charged = snapshotWithFine(sent, { id: "late1", label: "Late order send", amount: 200, date: "2026-12-20" }, true);
+  assert.equal(charged.totals.fines, 700);
+  assert.equal(charged.totals.finalBonus, 7200);
+  assert.equal(snapshotWithFine(charged, { id: "late1", label: "", amount: 200, date: "" }, false).totals.finalBonus, 7400);
+  // Bigger than what is left: payout 0, the rest carries.
+  const big = snapshotWithFine(sent, { id: "late2", label: "Late order send", amount: 9000, date: "2026-12-20" }, true);
+  assert.equal(big.totals.finalBonus, 0);
+  assert.equal(big.totals.unpaidFines, 1600);
+});

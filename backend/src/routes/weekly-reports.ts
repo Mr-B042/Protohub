@@ -299,12 +299,29 @@ async function ordersEditedAfterSubmit(orgId: string, reports: any[]) {
 }
 
 /**
- * Fines logged against reps during the week (by the day they were logged).
- * Served from here because the browser only loads penalties for admins - a
+ * Fines for the week: by the week they were charged for when the fine says
+ * (week_start), else by the day they were logged. Served from here because the browser only loads penalties for admins - a
  * rep's own report would otherwise show no deduction and then disagree with
  * the manager's view of the same week.
  */
 async function finesForWeek(orgId: string, repIds: string[] | null, weekStart: string) {
+  // A fine that says which week it is for (late send / no fee, charged at the
+  // review AFTER the week) counts in that week; others by the day logged.
+  // Without this the charge missed its own week and hit the next one instead.
+  const [forWeek, loggedInWeek] = await Promise.all([
+    finesQuery(orgId, repIds).eq("week_start", weekStart),
+    finesQuery(orgId, repIds).is("week_start", null)
+      .gte("created_at", lagosDayStartIso(weekStart))
+      .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)))
+  ]);
+  if (forWeek.error) throw forWeek.error;
+  if (loggedInWeek.error) throw loggedInWeek.error;
+  const data = [...(forWeek.data ?? []), ...(loggedInWeek.data ?? [])]
+    .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
+  return finesOut(orgId, data);
+}
+
+function finesQuery(orgId: string, repIds: string[] | null) {
   let query = supabase.from("rep_penalties")
     .select("id, rep_id, type, amount, reason, remove_all_bonuses, created_at")
     .eq("org_id", orgId)
@@ -315,13 +332,13 @@ async function finesForWeek(orgId: string, repIds: string[] | null, weekStart: s
     // The old automatic missing delivery fee charges (stopped 23 Oct 2026)
     // stay out of the rep's fines so the reports they were on do not change.
     .neq("type", MISSING_FEE_TYPE)
-    .gte("created_at", lagosDayStartIso(weekStart))
-    .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)))
     .order("created_at", { ascending: true })
     .limit(2000);
   if (repIds) query = query.in("rep_id", repIds);
-  const { data, error } = await query;
-  if (error) throw error;
+  return query;
+}
+
+async function finesOut(orgId: string, data: any[]) {
   // A fine under appeal is not deducted until it is decided (Bright, 4 Nov 2026).
   const held = await heldPenaltyIds(orgId, (data ?? []).map((row: any) => String(row.id)));
   return (data ?? []).filter((row: any) => !held.has(String(row.id))).map((row: any) => ({
@@ -637,6 +654,22 @@ router.post("/mine/submit", requireRole("Sales Rep"), async (req, res) => {
     const unanswered = (openReturns ?? []).filter((row: any) => !responseById.get(row.id));
     if (unanswered.length > 0) {
       throw httpError(400, `Answer the manager's ${unanswered.length === 1 ? "comment" : `${unanswered.length} comments`} before you resubmit.`);
+    }
+
+    // A report built before the rep's orders had loaded goes out as all zeros
+    // (Esther, week of 6 Dec 2026: 52 orders, sent with none). Refuse it.
+    if ((snapshot as any)?.repId && (snapshot as any).repId !== req.user!.id) throw httpError(400, "These figures are for another rep. Refresh and send again.");
+    if ((snapshot as any)?.weekStart && (snapshot as any).weekStart !== weekStart) throw httpError(400, "These figures are for another week. Refresh and send again.");
+    const sentOrders = Number((snapshot as any)?.totals?.orders ?? 0) + (Array.isArray((snapshot as any)?.orders) ? (snapshot as any).orders.length : 0);
+    if (sentOrders === 0) {
+      const { count, error: countError } = await supabase.from("orders").select("id", { count: "exact", head: true })
+        .eq("org_id", orgId).eq("branch_id", branchId).eq("assigned_rep_id", req.user!.id).eq("review_hold", false)
+        .gte("created_at", lagosDayStartIso(weekStart))
+        .lte("created_at", lagosDayEndIso(weekEndFromStart(weekStart)));
+      if (countError) throw countError;
+      if ((count ?? 0) > 0) {
+        throw httpError(409, `Your report shows no orders, but you have ${count} order${count === 1 ? "" : "s"} this week. Your orders had not finished loading. Refresh the page, wait a moment, and send again.`);
+      }
     }
 
     const now = new Date().toISOString();
