@@ -20494,7 +20494,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const dashboardTransactionRows = [...dashboardTransactionMatches]
     .sort((a, b) => normalizeDateKey(b.createdAt ?? b.date).localeCompare(normalizeDateKey(a.createdAt ?? a.date)))
     .slice((dashboardTransactionCurrentPage - 1) * dashboardTransactionPageSize, dashboardTransactionCurrentPage * dashboardTransactionPageSize);
-  const deliveredOrderRows = trackedOrders.filter((order) => (order.status ?? "New") === "Delivered");
+  // Speed (20 Dec 2026, slow laptops hanging on Remittance): background refreshes
+  // redraw the whole app every few seconds, so heavy lists are worked out once
+  // and reused until their inputs really change.
+  const deliveredOrderRows = useMemo(() => trackedOrders.filter((order) => (order.status ?? "New") === "Delivered"), [trackedOrders]);
   const deliveredInPeriodRows = deliveredOrderRows.filter((order) => isInPeriod(orderDeliveredKey(order), deliveriesPeriod, deliveriesDateRange));
   // Per-delivered-order economics for the Deliveries list, as TWO figures:
   //  • Order Net = the order's OWN margin (revenue − product cost − its own delivery
@@ -23468,7 +23471,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const financeExpenseTotal = financeExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const financeProductLinkedExpenses = financeExpenses.filter((expense) => expense.productId).reduce((sum, expense) => sum + expense.amount, 0);
   const financeGeneralExpenses = financeExpenseTotal - financeProductLinkedExpenses;
-  const financeDeliveredRows = financeDeliveredSource.filter((order) => isInPeriod(orderDeliveredKey(order), financePeriod, financeDateRange) && orderMatchesProductFilter(order));
+  const financeDeliveredRows = useMemo(
+    () => financeDeliveredSource.filter((order) => isInPeriod(orderDeliveredKey(order), financePeriod, financeDateRange) && orderMatchesProductFilter(order)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [financeDeliveredSource, financePeriod, financeDateRange.start, financeDateRange.end, financeProductFilterKey]
+  );
   const financeCreatedDateCorrectionCount = financePeriodOrders.filter((order) => orderHasCreatedAtCorrection(order)).length;
   const financeDeliveredDateCorrectionCount = financeDeliveredRows.filter((order) => orderHasDeliveredDateCorrection(order)).length;
   const financeIncludesManagerBonus = !productFilterActive;
@@ -23512,8 +23519,26 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // tabs). This keeps the number fair and defensible, and means the rows
   // can't sum to more than the company total the way the old overhead-
   // allocated "net profit" did.
+  const financeDeliveredByRep = useMemo(() => {
+    const map = new Map<string, TrackedOrder[]>();
+    financeDeliveredRows.forEach((order) => {
+      if (!order.assignedRepId) return;
+      const list = map.get(order.assignedRepId);
+      if (list) list.push(order); else map.set(order.assignedRepId, [order]);
+    });
+    return map;
+  }, [financeDeliveredRows]);
+  const financeDeliveredByAgent = useMemo(() => {
+    const map = new Map<string, TrackedOrder[]>();
+    financeDeliveredRows.forEach((order) => {
+      if (!order.agentId) return;
+      const list = map.get(order.agentId);
+      if (list) list.push(order); else map.set(order.agentId, [order]);
+    });
+    return map;
+  }, [financeDeliveredRows]);
   const financeRepRows = salesRepUsers.map((user) => {
-    const delivered = financeDeliveredRows.filter((order) => order.assignedRepId === user.id);
+    const delivered = financeDeliveredByRep.get(user.id) ?? [];
     const revenue = delivered.reduce((sum, order) => sum + order.amount, 0);
     const cogs = delivered.reduce((sum, order) => sum + costForOrder(order), 0);
     const logistics = delivered.reduce((sum, order) => sum + effectiveLogisticsCost(order), 0);
@@ -23537,7 +23562,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const financeRepCommissionTotal = financeRepRows.reduce((sum, row) => sum + row.commission, 0);
   const financeRepContributionTotal = financeRepRows.reduce((sum, row) => sum + row.contribution, 0);
   const financeAgentRows = agentRows.map((row) => {
-    const delivered = financeDeliveredRows.filter((order) => order.agentId === row.agent.id);
+    const delivered = financeDeliveredByAgent.get(row.agent.id) ?? [];
     const revenue = delivered.reduce((sum, order) => sum + order.amount, 0);
     const cogs = delivered.reduce((sum, order) => sum + costForOrder(order), 0);
     const logistics = delivered.reduce((sum, order) => sum + effectiveLogisticsCost(order), 0);
@@ -23614,7 +23639,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     });
     return Array.from(candidates);
   };
-  const deliveryFeeAuditedOrders = financeDeliveredRows
+  // Only worked out while the Delivery Fee Audit tab is open (it reads every
+  // delivered address and was slowing every other screen).
+  const deliveryFeeAuditOpen = activePage === "Finance & Accounting" && financeTab === "Delivery Fee Audit";
+  const deliveryFeeAuditedOrders = (deliveryFeeAuditOpen ? financeDeliveredRows : [])
     .filter((order) => (order.logisticsCost ?? 0) > 0 && order.agentId)
     .map((order) => {
       const agent = agents.find((row) => row.id === order.agentId);
@@ -23726,7 +23754,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   };
   const hasGpsPair = (value?: { latitude?: number | null; longitude?: number | null } | null) =>
     typeof value?.latitude === "number" && typeof value?.longitude === "number";
-  const deliveryDistanceEligibleOrders = financeDeliveredRows.filter((order) => (order.logisticsCost ?? 0) > 0 && order.agentId);
+  const deliveryDistanceEligibleOrders = (deliveryFeeAuditOpen ? financeDeliveredRows : []).filter((order) => (order.logisticsCost ?? 0) > 0 && order.agentId);
   const deliveryDistanceReadyOrders = deliveryDistanceEligibleOrders.filter((order) => hasGpsPair(order) && hasGpsPair(deliveryDistanceHubForOrder(order)));
   const deliveryDistanceAuditsInPeriod = deliveryDistanceEligibleOrders
     .map((order) => deliveryDistanceAuditByOrderId.get(order.id))
@@ -23766,10 +23794,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   };
   const remittancePartnerKey = (agentId: string | null | undefined, partnerName: string) =>
     agentId || `name:${partnerName.trim().toLowerCase() || "unassigned"}`;
-  const partnerCashMap = (() => {
+  const agentNameById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
+  const agentById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
+  const partnerCashMap = useMemo(() => {
     const map = new Map<string, { partnerName: string; agentId: string | null; remitted: number; transactionCount: number; lastReceivedAt: string | null }>();
     financeRemittanceTransactions.forEach((transaction) => {
-      const partnerName = transaction.agentName ?? agents.find((agent) => agent.id === transaction.agentId)?.name ?? "Unassigned";
+      const partnerName = transaction.agentName ?? (transaction.agentId ? agentNameById.get(transaction.agentId) : undefined) ?? "Unassigned";
       const key = remittancePartnerKey(transaction.agentId, partnerName);
       const current = map.get(key) ?? {
         partnerName,
@@ -23789,11 +23819,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       map.set(key, current);
     });
     return map;
-  })();
-  const remittanceRows = (() => {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [financeRemittanceTransactions, agentNameById]);
+  const remittanceRows = useMemo(() => {
     const partnerMap = new Map<string, { key: string; partnerName: string; agentId: string | null; orderCount: number; revenue: number; logisticsCost: number; expected: number; remitted: number; outstanding: number; oldestUnpaidDays: number; transactionCount: number; lastReceivedAt: string | null; orders: TrackedOrder[] }>();
     financeDeliveredRows.forEach((order) => {
-      const agent = agents.find((a) => a.id === order.agentId);
+      const agent = order.agentId ? agentById.get(order.agentId) : undefined;
       const partnerName = agent?.name ?? "Unassigned";
       const key = remittancePartnerKey(agent?.id ?? null, partnerName);
       const current = partnerMap.get(key) ?? { key, partnerName, agentId: agent?.id ?? null, orderCount: 0, revenue: 0, logisticsCost: 0, expected: 0, remitted: 0, outstanding: 0, oldestUnpaidDays: 0, transactionCount: 0, lastReceivedAt: null, orders: [] };
@@ -23833,31 +23864,34 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       partnerMap.set(key, current);
     });
     return Array.from(partnerMap.values()).sort((a, b) => b.outstanding - a.outstanding);
-  })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [financeDeliveredRows, partnerCashMap, agentById]);
   const totalRemittanceExpected = remittanceRows.reduce((s, r) => s + r.expected, 0);
   const totalRemittanceReceived = financeRemittanceTransactions.reduce((sum, row) => sum + row.deltaAmount, 0);
   const totalRemittanceOutstanding = remittanceRows.reduce((s, r) => s + r.outstanding, 0);
   const totalLogisticsCost = remittanceRows.reduce((s, r) => s + r.logisticsCost, 0);
   const financeRemittanceReceiptCount = financeRemittanceTransactions.length;
   const financeRemittanceTouchedOrderCount = new Set(financeRemittanceTransactions.map((row) => row.orderId).filter(Boolean)).size;
-  const financeRemittanceReceiptsByOrderId = financeRemittanceTransactions.reduce((map, row) => {
+  const financeRemittanceReceiptsByOrderId = useMemo(() => financeRemittanceTransactions.reduce((map, row) => {
     if (!row.orderId) return map;
     const current = map.get(row.orderId) ?? [];
     current.push(row);
     map.set(row.orderId, current);
     return map;
-  }, new Map<string, WeeklyAccountingRemittanceTransaction[]>());
+  }, new Map<string, WeeklyAccountingRemittanceTransaction[]>()), [financeRemittanceTransactions]);
   const financeRemittanceLedgerGapIds = new Set(financeRemittanceLedgerGaps.map((row) => row.orderId));
   // Same keying as partnerCashMap so the badge a partner row shows and the
   // receipts its history opens can never disagree.
-  const financeRemittanceReceiptsByPartnerKey = financeRemittanceTransactions.reduce((map, row) => {
-    const partnerName = row.agentName ?? agents.find((agent) => agent.id === row.agentId)?.name ?? "Unassigned";
+  const financeRemittanceReceiptsByPartnerKey = useMemo(() => financeRemittanceTransactions.reduce((map, row) => {
+    const partnerName = row.agentName ?? (row.agentId ? agentNameById.get(row.agentId) : undefined) ?? "Unassigned";
     const key = remittancePartnerKey(row.agentId, partnerName);
     const current = map.get(key) ?? [];
     current.push(row);
     map.set(key, current);
     return map;
-  }, new Map<string, WeeklyAccountingRemittanceTransaction[]>());
+  }, new Map<string, WeeklyAccountingRemittanceTransaction[]>()),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [financeRemittanceTransactions, agentNameById]);
   // Newest first - reading a disputed balance backwards from "now" is how you
   // find the entry that broke it.
   const receiptHistoryAllRows = (() => {
@@ -24081,7 +24115,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // must never be filed under a shortage reason.
   const remittanceBatchReasonOptions = remittanceBatchExcessAmount > 0 ? remittanceExcessCashReasons : remittanceShortCashReasons;
   const normalizedRemittanceOrderSearch = remittanceOrderSearch.trim().toLowerCase();
-  const financeRemittanceEditableOrders = financeDeliveredRows
+  const financeRemittanceSortedOrders = useMemo(() => financeDeliveredRows
     .slice()
     .sort((a, b) => {
       const aOutstanding = orderRemittanceOutstanding(a);
@@ -24092,10 +24126,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         || bOutstanding - aOutstanding
         || remittanceOrderSortValue(b) - remittanceOrderSortValue(a)
         || String(a.customer ?? "").localeCompare(String(b.customer ?? ""));
-    })
+    }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [financeDeliveredRows]);
+  const financeRemittanceEditableOrders = financeRemittanceSortedOrders
     .filter((order) => {
       if (!normalizedRemittanceOrderSearch) return true;
-      const partnerName = agents.find((agent) => agent.id === order.agentId)?.name ?? "Unassigned";
+      const partnerName = (order.agentId ? agentNameById.get(order.agentId) : undefined) ?? "Unassigned";
       return `${order.id} ${order.customer} ${order.phone} ${order.productName} ${order.packageName} ${partnerName}`
         .toLowerCase()
         .includes(normalizedRemittanceOrderSearch);
