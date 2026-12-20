@@ -1,3 +1,4 @@
+import { internationalDigits } from "./country-phones.js";
 import { createHash } from "node:crypto";
 import { logger } from "./logger.js";
 
@@ -159,15 +160,8 @@ function sha256(value?: string | null) {
 }
 
 function normalizePhone(value?: string | null, country?: string | null) {
-  const digits = String(value ?? "").replace(/\D+/g, "");
-  if (!digits) return "";
-  // Zambia (11 Nov 2026): +260 and 9-digit numbers; Nigeria as before.
-  const zm = String(country ?? "").toLowerCase() === "zm";
-  const code = zm ? "260" : "234";
-  if (digits.startsWith(code)) return digits;
-  if (digits.startsWith("0")) return `${code}${digits.slice(1)}`;
-  if (digits.length === (zm ? 9 : 10)) return `${code}${digits}`;
-  return digits;
+  // Each country's own code (Zambia 11 Nov, six more 20 Dec 2026); Nigeria as before.
+  return internationalDigits(country || "ng", value);
 }
 
 function splitName(value: string) {

@@ -1,3 +1,4 @@
+import { moneyText } from "./money-text.js";
 import { supabase } from "./supabase.js";
 import { logger } from "./logger.js";
 import { getOrgPushBranding } from "./push-branding.js";
@@ -160,7 +161,7 @@ async function variablesFor(lead: any, config: AutomationConfig) {
   if (lead.product_id) {
     const { data } = await supabase.from("product_packages").select("price, currency").eq("product_id", lead.package_id ? lead.product_id : lead.product_id).eq("active", true).order("display_order").limit(1);
     const p = (data ?? [])[0] as any;
-    if (p) price = p.currency === "ZMW" ? `K${Math.round(Number(p.price)).toLocaleString()}` : naira(Number(p.price));
+    if (p) price = String(p.currency ?? "NGN").toUpperCase() === "NGN" ? naira(Number(p.price)) : moneyText(Number(p.price), p.currency);
   }
   const { data: rep } = lead.assigned_to ? await supabase.from("users").select("name").eq("id", lead.assigned_to).maybeSingle() : { data: null };
   return {

@@ -1,9 +1,10 @@
+import { storedCurrencyOr } from "../lib/currencies";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cartsApi, embedSettingsApi, productsApi, publicOrdersApi, type PublicEmailOffer } from "../lib/api";
 import { browserSupabaseClient } from "../lib/realtime";
 import { makeCartId } from "../lib/cart-id";
 import { itemCountLabel } from "../lib/item-count-label";
-import { DIAL_CODE, META_COUNTRY, ZAMBIA_KNOWN_AREAS, ZAMBIA_PROVINCES, ZAMBIA_TOWNS, formCountryOf, metaPhoneDigits, phonePlaceholderFor, phoneProblemFor, zambiaAddressExample, zambiaAreaSuggestions, type FormCountry } from "../lib/country-form";
+import { DIAL_CODE, META_COUNTRY, addressExampleIn, areaSuggestionsIn, formCountryOf, knownAreasFor, metaPhoneDigits, phonePlaceholderFor, phoneProblemFor, regionWordFor, regionsFor, townsFor, type FormCountry } from "../lib/country-form";
 import { vagueAddressReason } from "../lib/nigeria";
 import { customerNameIssue, customerNameProblem, CUSTOMER_NAME_BLOCK_REASONS } from "../lib/customer-name";
 import { addressExampleFor, areaSuggestions, KNOWN_AREA_NAMES, STATE_AREAS } from "../lib/ng-areas";
@@ -271,8 +272,8 @@ const sanitizePhoneDigitsInput = (value: string) => {
 const vagueAddressMessage = (reason: "place" | "short" | "email", state?: string, country: FormCountry = "NG") => reason === "email"
   ? "This looks like an email. Please type where we should deliver: your street, area or a nearby landmark."
   : reason === "short"
-    ? `Please add a little more so we can find you: your house number and street, or a nearby landmark, e.g. ${country === "ZM" ? zambiaAddressExample(state ?? "") : addressExampleFor(state)}.`
-    : `You already gave us your ${country === "ZM" ? "province" : "state"} and city. Please add your house number, street and a nearby landmark so we can find you, e.g. ${country === "ZM" ? zambiaAddressExample(state ?? "") : addressExampleFor(state)}.`;
+    ? `Please add a little more so we can find you: your house number and street, or a nearby landmark, e.g. ${country !== "NG" ? addressExampleIn(country, state ?? "") : addressExampleFor(state)}.`
+    : `You already gave us your ${regionWordFor(country)} and city. Please add your house number, street and a nearby landmark so we can find you, e.g. ${country !== "NG" ? addressExampleIn(country, state ?? "") : addressExampleFor(state)}.`;
 
 type PendingUpsellOffer = {
   orderId: string;
@@ -314,6 +315,10 @@ const PRODUCT_CURRENCIES: Record<ProductCurrencyCode, { locale: string; currency
   GBP: { locale: "en-GB", currency: "GBP" },
   EUR: { locale: "de-DE", currency: "EUR" },
   ZMW: { locale: "en-ZM", currency: "ZMW" },
+  KES: { locale: "en-KE", currency: "KES" },
+  TZS: { locale: "en-TZ", currency: "TZS" },
+  XOF: { locale: "fr-CI", currency: "XOF" },
+  XAF: { locale: "fr-CM", currency: "XAF" },
 };
 
 const NIGERIA_STATES = [
@@ -1311,7 +1316,7 @@ export default function PublicOrderFormPage() {
   );
   const publicProductId = params?.get("product") ?? "";
   const rawPublicCurrency = params?.get("currency") ?? "NGN";
-  const publicCurrency: ProductCurrencyCode = rawPublicCurrency === "USD" || rawPublicCurrency === "GBP" || rawPublicCurrency === "ZMW" ? rawPublicCurrency : "NGN";
+  const publicCurrency: ProductCurrencyCode = storedCurrencyOr(rawPublicCurrency);
   const publicUtmSource = (params?.get("utm_source") ?? "direct").slice(0, 100);
   const publicUtmCampaign = (params?.get("utm_campaign") ?? "embed").slice(0, 100);
   const publicUtmMedium = (params?.get("utm_medium") ?? "").slice(0, 100);
@@ -1385,9 +1390,11 @@ export default function PublicOrderFormPage() {
   const [products, setProducts] = useState<PublicProduct[]>(() => bootProductBundle?.products ?? []);
   // The form's country, from the product's branch (Zambia: +260, provinces). Nigeria is unchanged.
   const formCountry: FormCountry = formCountryOf((products.find((product) => product.id === publicProductId) as { country?: string } | undefined)?.country);
-  const knownAreas = formCountry === "ZM" ? ZAMBIA_KNOWN_AREAS : KNOWN_AREA_NAMES;
-  const areasOf = (state: string) => (formCountry === "ZM" ? ZAMBIA_TOWNS[state] : STATE_AREAS[state]);
+  const knownAreas = formCountry !== "NG" ? knownAreasFor(formCountry) : KNOWN_AREA_NAMES;
+  const areasOf = (state: string) => (formCountry !== "NG" ? townsFor(formCountry)[state] : STATE_AREAS[state]);
   const [settings, setSettings] = useState<PublicEmbedSettings>(() => ({ ...DEFAULT_SETTINGS, ...(bootSettings ?? {}) }));
+  // The default commitment note is Nigerian (Lagos/Abuja, ₦1500); other countries only see a custom one (20 Dec 2026).
+  const showCommitmentNote = settings.showCommitment && (formCountry === "NG" || settings.commitmentText.trim() !== DEFAULT_COMMITMENT_TEXT);
   const [loading, setLoading] = useState(Boolean(publicProductId) && !(bootProductBundle?.products?.length));
   const [productCacheStatus, setProductCacheStatus] = useState<"empty" | "fresh_cache" | "stale_cache" | "live">(
     () => cachedProductBundle ? "fresh_cache" : staleProductBundle ? "stale_cache" : "empty"
@@ -1682,7 +1689,7 @@ export default function PublicOrderFormPage() {
     && (!settings.cityRequired || !!orderFormCity.trim())
     && (!settings.askDelivery || !!orderFormDeliveryWindow.trim())
     && (!settings.requireConfirmation || orderFormConfirmed)
-    && (!settings.showCommitment || settings.allowDisagree || orderFormCommitmentAccepted);
+    && (!showCommitmentNote || settings.allowDisagree || orderFormCommitmentAccepted);
   const reviewStepReady = !!chosenPackage && contactStepComplete && deliveryStepComplete;
 
   useEffect(() => {
@@ -1804,10 +1811,10 @@ export default function PublicOrderFormPage() {
     if (settings.addressRequired && !orderFormAddress.trim()) nextErrors.address = "Delivery address is required.";
     else if (addressVague) nextErrors.address = vagueAddressMessage(addressVague, orderFormState, formCountry);
     if (settings.cityRequired && !orderFormCity.trim()) nextErrors.city = "City is required.";
-    if (!orderFormState.trim()) nextErrors.state = formCountry === "ZM" ? "Please select your province." : "Please select your state.";
+    if (!orderFormState.trim()) nextErrors.state = `Please select your ${regionWordFor(formCountry)}.`;
     if (settings.askDelivery && !orderFormDeliveryWindow.trim()) nextErrors.delivery = "Please select a delivery time.";
     if (settings.requireConfirmation && !orderFormConfirmed) nextErrors.confirmation = "Please confirm before submitting.";
-    if (settings.showCommitment && !settings.allowDisagree && !orderFormCommitmentAccepted) {
+    if (showCommitmentNote && !settings.allowDisagree && !orderFormCommitmentAccepted) {
       nextErrors.commitment = "Please acknowledge the commitment fee notice.";
     }
     return nextErrors;
@@ -1959,7 +1966,7 @@ export default function PublicOrderFormPage() {
     settings.cityRequired,
     settings.requireConfirmation,
     settings.requireWhatsapp,
-    settings.showCommitment,
+    showCommitmentNote,
     settings.showWhatsapp,
     attemptRecoveredAutoSubmit,
     submitRetryArmed
@@ -3772,7 +3779,7 @@ export default function PublicOrderFormPage() {
   }
 
   const allowedStates = useMemo(() => {
-    if (formCountry === "ZM") return [...ZAMBIA_PROVINCES] as string[];
+    if (formCountry !== "NG") return regionsFor(formCountry);
     const normalizedAvailableStates = Array.from(new Set((publicProduct?.availableStates ?? []).map(normalizeStateName).filter(Boolean)));
     const treatAsAllNigeriaStates =
       normalizedAvailableStates.length >= NIGERIA_STATES.length - 1 &&
@@ -4943,7 +4950,7 @@ export default function PublicOrderFormPage() {
                     aria-describedby={fieldErrors.state ? "public-order-error-state" : undefined}
                     style={inputErrorStyle("state")}
                   >
-                    <option value="" disabled>{formCountry === "ZM" ? "Select your province *" : "Select your state *"}</option>
+                    <option value="" disabled>{`Select your ${regionWordFor(formCountry)} *`}</option>
                     {allowedStates.map((state) => (
                       <option key={state} value={state}>{state}</option>
                     ))}
@@ -4975,7 +4982,7 @@ export default function PublicOrderFormPage() {
                   {orderFormState && areasOf(orderFormState) && (() => {
                     // Area chips for the chosen state (Bright, 5 Nov 2026): tap one, or type any place.
                     const typed = orderFormCity.trim();
-                    const shown = !typed && showAllAreas ? areasOf(orderFormState)! : formCountry === "ZM" ? zambiaAreaSuggestions(orderFormState, typed, 8) : areaSuggestions(orderFormState, typed, 8);
+                    const shown = !typed && showAllAreas ? areasOf(orderFormState)! : formCountry !== "NG" ? areaSuggestionsIn(formCountry, orderFormState, typed, 8) : areaSuggestions(orderFormState, typed, 8);
                     if (shown.length === 0) return null;
                     const more = !typed && !showAllAreas && areasOf(orderFormState)!.length > shown.length;
                     return (
@@ -5037,7 +5044,7 @@ export default function PublicOrderFormPage() {
                   />
                   {!fieldErrors.address && (
                     <span style={{ marginTop: 6, display: "block", fontSize: 12, fontWeight: 600, color: "#6b7280", lineHeight: 1.35 }}>
-                      Your full delivery address, with a nearby landmark. E.g. {formCountry === "ZM" ? zambiaAddressExample(orderFormState) : addressExampleFor(orderFormState)}.
+                      Your full delivery address, with a nearby landmark. E.g. {formCountry !== "NG" ? addressExampleIn(formCountry, orderFormState) : addressExampleFor(orderFormState)}.
                     </span>
                   )}
                   {fieldErrors.address && (
@@ -5075,7 +5082,7 @@ export default function PublicOrderFormPage() {
                   <div style={{ border: "1px solid #dbeafe", borderRadius: 18, padding: 16, background: "#eff6ff", color: "#1e3a8a" }}>
                     <strong style={{ display: "block", fontSize: 15 }}>
                       {!normalizedSelectedState
-                        ? (formCountry === "ZM" ? "Pick your province first" : "Pick your state first")
+                        ? `Pick your ${regionWordFor(formCountry)} first`
                         : packageAvailabilityLoading
                           ? `Checking package availability in ${orderFormState}...`
                           : `No package is available in ${orderFormState} right now`}
@@ -6376,7 +6383,7 @@ export default function PublicOrderFormPage() {
                 )
               )}
 
-              {settings.showCommitment && (
+              {showCommitmentNote && (
                 <div
                   ref={setFieldRef("commitment") as any}
                   tabIndex={-1}

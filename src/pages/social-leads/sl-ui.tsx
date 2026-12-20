@@ -1,3 +1,4 @@
+import { priceText } from "../../lib/currencies";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -23,7 +24,7 @@ export const toMs = (iso: string | null | undefined) => { const t = toDate(iso).
 
 export const money = (value: number | null | undefined, currency = "NGN") => {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  if (currency === "ZMW") return `K${Math.round(value).toLocaleString("en-US")}`;
+  if (currency && String(currency).toUpperCase() !== "NGN") return priceText(value, currency);
   return spaceNaira(`₦${Math.round(value).toLocaleString("en-NG")}`);
 };
 export const num = (value: number | null | undefined) => (value === null || value === undefined ? "—" : value.toLocaleString("en-NG"));

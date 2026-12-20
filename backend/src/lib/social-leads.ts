@@ -1,3 +1,4 @@
+import { moneyText } from "./money-text.js";
 import { supabase } from "./supabase.js";
 import { logger } from "./logger.js";
 import { alertRecipients } from "./notification-routing.js";
@@ -643,7 +644,7 @@ async function productCard(lead: any, productId: string | null, packageId: strin
   if (packageId) pkgQuery = supabase.from("product_packages").select("id, name, price, currency, quantity").eq("id", packageId).limit(1);
   const { data: pkgs } = await pkgQuery;
   const pkg = (pkgs ?? [])[0] as any;
-  const price = pkg ? `${pkg.currency === "ZMW" ? "K" : "₦"}${Math.round(Number(pkg.price)).toLocaleString("en-NG")}` : "";
+  const price = pkg ? moneyText(Number(pkg.price), pkg.currency ?? "NGN") : "";
   const url = `${(process.env.FRONTEND_URL || "https://protohub-zeta.vercel.app").replace(/\/+$/, "")}/#/order-form/embed?product=${encodeURIComponent(product.id)}`;
   return {
     message: { type: "cards" as const, image_aspect_ratio: "square" as const, elements: [{ title: `${product.name}${price ? ` – ${price}` : ""}`.slice(0, 80), subtitle: String((product as any).description ?? pkg?.name ?? "").slice(0, 80) || undefined, image_url: (product as any).image_url || undefined, buttons: [{ type: "url" as const, caption: "View Details", url }] }] },

@@ -90,7 +90,7 @@ export const maskFormattedMoney = (formatted: string) => {
  * quantities, dates and percentages are left intact - masking those would make
  * a notification unreadable without hiding anything worth hiding.
  */
-const MONEY_IN_TEXT = /(₦|NGN\s?|\$|£|€)\s?\d[\d,]*(?:\.\d+)?/gi;
+const MONEY_IN_TEXT = /(₦|NGN\s?|\$|£|€|KSh\s?|GH₵\s?|TSh\s?|FCFA\s?|CFA\s?)\s?\d[\d,]*(?:\.\d+)?/gi;
 export const maskMoneyText = (text: string): string => {
   if (!isMoneyHidden()) return text;
   return String(text ?? "").replace(MONEY_IN_TEXT, (_match, symbol: string) => spaceNaira(`${symbol.trim()}••••`));

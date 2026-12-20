@@ -1,3 +1,4 @@
+import { CURRENCIES } from "../lib/currencies.js";
 import { WAYBILL_ONCE_FROM, ownCostExpenseIds, recomputeWaybillWeek, walletBaseId, waybillWeekPosition } from "../lib/waybill-costs.js";
 import { WAYBILL_COSTS_FROM } from "../lib/waybill-cost-rules.js";
 import { Router } from "express";
@@ -66,7 +67,7 @@ const ExpenseSchema = z.object({
   category:    z.string().min(1),
   description: z.string().optional(),
   amount:      z.number().min(0),
-  currency:    z.enum(["NGN", "USD", "GBP", "ZMW"]).default("NGN"),
+  currency:    z.enum(CURRENCIES).default("NGN"),
   paidBy:      z.string().optional(),
   productId:   z.string().optional()
 });
@@ -77,7 +78,7 @@ const AdSpendBatchEntrySchema = z.object({
   productId: z.string().min(1),
   description: z.string().optional(),
   amount: z.number().min(0),
-  currency: z.enum(["NGN", "USD", "GBP", "ZMW"]).default("NGN")
+  currency: z.enum(CURRENCIES).default("NGN")
 });
 
 const AdSpendBatchSchema = z.object({

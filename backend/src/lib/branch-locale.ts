@@ -1,3 +1,4 @@
+import { CURRENCY_NUMBER_LOCALE as NUMBER_LOCALE, CURRENCY_SYMBOL as SYMBOL } from "./currencies.js";
 import { supabase } from "./supabase.js";
 
 /**
@@ -6,9 +7,7 @@ import { supabase } from "./supabase.js";
  */
 export type BranchLocale = { branchId: string; countryCode: string; country: string; city: string; currency: string; symbol: string; timezone: string; numberLocale: string };
 
-const SYMBOL: Record<string, string> = { NGN: "₦", ZMW: "K", GHS: "GH₵", KES: "KSh ", USD: "$" };
-const NUMBER_LOCALE: Record<string, string> = { NGN: "en-NG", ZMW: "en-ZM", GHS: "en-GH", KES: "en-KE" };
-const TIMEZONE: Record<string, string> = { NG: "Africa/Lagos", ZM: "Africa/Lusaka", GH: "Africa/Accra", KE: "Africa/Nairobi" };
+const TIMEZONE: Record<string, string> = { NG: "Africa/Lagos", ZM: "Africa/Lusaka", GH: "Africa/Accra", KE: "Africa/Nairobi", TZ: "Africa/Dar_es_Salaam", CI: "Africa/Abidjan", CD: "Africa/Kinshasa", CM: "Africa/Douala" };
 
 export const NIGERIA_LOCALE: BranchLocale = { branchId: "", countryCode: "NG", country: "Nigeria", city: "Lagos", currency: "NGN", symbol: "₦", timezone: "Africa/Lagos", numberLocale: "en-NG" };
 
