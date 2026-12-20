@@ -9,7 +9,7 @@ import {
   Pencil, RotateCcw, Search, Send, ShoppingCart, Target, Undo2, Wallet, X, Crown, Flag, History, Users, BarChart3, ChevronLeft, HelpCircle
 } from "lucide-react";
 import {
-  Avatar, AuditTable, BonusInitialCells, ChartLegend, CorrectionForm, CorrectionList, KpiCard, Modal, NoteBox, NumberedHeader, OrderStatusPill, PayoutChangeForm, PayoutChangeNote, MissingFeeNote, LateSendNote, type LateSendWeek,
+  Avatar, AuditTable, BonusInitialCells, chargedOrdersOf, ChartLegend, CorrectionForm, CorrectionList, KpiCard, Modal, NoteBox, NumberedHeader, OrderStatusPill, PayoutChangeForm, PayoutChangeNote, MissingFeeNote, LateSendNote, type LateSendWeek,
   OrderTypePill, OrdersRateChart, Panel, ProductDonut, RateBar, RepStatusPill, StepBadge, WeekPicker, WorkflowSteps,
   dailyChartRows, deltaPct, downloadCsv, longDate, nf, pctText, shortDateTime, shortDay, type CorrectionDraft, type WorkflowStep
 } from "../components/WeeklyReportParts";
@@ -716,7 +716,7 @@ export default function ManagerWeeklyReviewPage({
                               <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).crossSell : 0)}</td>
                               <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).upsell : 0)}</td>
                               <td className="px-2 py-3 text-gray-800 dark:text-slate-200">{nf(snap ? bonusComponentsFull(snap).base : 0)}</td>
-                              {snap ? <BonusInitialCells info={bonusInitialFinal(snap)} sym={paySym} /> : <><td className="px-2 py-3">-</td><td className="px-2 py-3">-</td></>}
+                              {snap ? <BonusInitialCells info={bonusInitialFinal(snap)} sym={paySym} charges={chargedOrdersOf(row.lateSend, snap.missingFeeDetail)} /> : <><td className="px-2 py-3">-</td><td className="px-2 py-3">-</td></>}
                               <td className="px-2 py-3 font-bold text-gray-900 dark:text-slate-100">
                                 <span className="flex items-center gap-1">
                                   {nf(snap ? bonusInitialFinal(snap).final : 0)}
