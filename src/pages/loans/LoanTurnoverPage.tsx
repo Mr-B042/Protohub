@@ -357,7 +357,7 @@ function OverviewTab({ entry, today, onCosts, onTick, onChanged }: { entry: Loan
 }
 
 /** Borrowed → round-1 stock + waybill fees → what is left of the loan (or how far over it went). */
-function LoanUsedPanel({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: () => void; onTick: () => void }) {
+export function LoanUsedPanel({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: () => void; onTick: () => void }) {
   const s = entry.summary;
   const amount = entry.loan.amount;
   const over = s.loanLeft < 0;
@@ -365,28 +365,69 @@ function LoanUsedPanel({ entry, onCosts, onTick }: { entry: LoanEntry; onCosts: 
   const scale = Math.max(amount, s.firstRoundCost + s.firstRoundFees) || 1;
   const own = entry.products.filter((p) => p.loanCost !== null).length;
   const seg = (v: number) => `${Math.max(0, (v / scale) * 100)}%`;
+  // Later rounds (Bright, 20 Dec 2026: "i cant find round 2"). Each one is
+  // paid first from what was left of the loan, then from sales money in the
+  // pot, plus any own money set on the round.
+  let leftover = Math.max(0, s.loanLeft);
+  const later = s.rounds.filter((r) => r.round > 1).sort((a, b) => a.round - b.round).map((r) => {
+    const cost = r.cost ?? r.stockCost + r.fees;
+    const ownPart = Math.max(0, r.ownMoney ?? 0);
+    const loanPart = Math.max(0, r.loanMoney ?? cost - ownPart);
+    const fromLeft = Math.min(leftover, loanPart);
+    leftover -= fromLeft;
+    return { r, cost, ownPart, fromLeft, fromSales: Math.max(0, loanPart - fromLeft) };
+  });
+  const usedLater = Math.max(0, s.loanLeft) - leftover;
+  const stillLeft = leftover;
+  const laterNames = later.filter((l) => l.fromLeft > 0).map((l) => `round ${l.r.round}`).join(" and ");
+  const statusWord = (st: string) => st === "on_the_way" ? "On the way" : st === "sold_out" ? "Sold out" : "Selling";
   return (
-    <Panel title="How the loan money was used" sub="Round 1 = stock bought with the loan itself"
+    <Panel title="How the loan money was used" sub={later.length > 0 ? "Round 1 = stock bought with the loan itself · later rounds = bought again from the loan pot" : "Round 1 = stock bought with the loan itself"}
       action={<button type="button" className={btnGhost} onClick={onCosts}><IconStock className="h-4 w-4" />Product costs{own > 0 ? ` (${own} changed)` : ""}</button>}>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <UseBox label="Borrowed" value={money(amount)} tone="#7c3aed" />
         <UseBox label="Round-1 stock (at loan costs)" value={money(s.firstRoundCost)} tone="#2563eb" note={`${pcs(s.rounds.find((r) => r.round === 1)?.pieces ?? 0)} pcs on ${s.rounds.find((r) => r.round === 1)?.waybills ?? 0} waybill(s)`} />
         <UseBox label="Waybill fees (round 1)" value={money(s.firstRoundFees)} tone="#64748b" />
-        <UseBox label={over ? "Went over the loan" : "Loan money left"} value={over ? money(-s.loanLeft) : money(s.loanLeft)} tone={over ? "#e11d48" : "#10b981"}
-          note={over ? "paid from your own money" : s.loanLeft > 0 ? "not in any stock yet" : "all of it is in stock"} />
+        <UseBox label={over ? "Went over the loan" : "Loan money left"} value={over ? money(-s.loanLeft) : money(stillLeft)} tone={over ? "#e11d48" : "#10b981"}
+          note={over ? "paid from your own money" : usedLater > 0 ? `${money(usedLater)} went into ${laterNames}` : s.loanLeft > 0 ? "not in any stock yet" : "all of it is in stock"} />
       </div>
       <div className="mt-4 flex h-4 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800">
         <span className="h-full bg-blue-600" style={{ width: seg(s.firstRoundCost) }} title={`Stock ${money(s.firstRoundCost)}`} />
         <span className="h-full bg-slate-400" style={{ width: seg(s.firstRoundFees) }} title={`Fees ${money(s.firstRoundFees)}`} />
-        {!over && <span className="h-full bg-emerald-400" style={{ width: seg(s.loanLeft) }} title={`Left ${money(s.loanLeft)}`} />}
+        {!over && usedLater > 0 && <span className="h-full bg-teal-600" style={{ width: seg(usedLater) }} title={`Went into ${laterNames} ${money(usedLater)}`} />}
+        {!over && <span className="h-full bg-emerald-400" style={{ width: seg(stillLeft) }} title={`Left ${money(stillLeft)}`} />}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] font-semibold text-gray-600">
         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />Stock</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-slate-400" />Waybill fees</span>
-        {!over && <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />Left</span>}
+        {!over && usedLater > 0 && <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-teal-600" />Went into {laterNames}</span>}
+        {!over && stillLeft > 0 && <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />Left</span>}
       </div>
+      {later.length > 0 && (
+        <div className="mt-4 rounded-2xl border border-gray-100 p-3 dark:border-slate-800">
+          <span className="block text-[12.5px] font-black text-gray-900 dark:text-slate-50">Later rounds: bought again from the loan pot</span>
+          <div className="mt-2 divide-y divide-gray-100 dark:divide-slate-800">
+            {later.map(({ r, cost, ownPart, fromLeft, fromSales }) => (
+              <div key={r.round} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                <div className="min-w-[150px]">
+                  <span className="block text-[13.5px] font-black text-gray-900 dark:text-slate-50">Round {r.round}</span>
+                  <span className="block text-[11.5px] text-gray-500">{pcs(r.pieces)} pcs · {statusWord(r.status)}{r.fees > 0 ? ` · fee ${money(r.fees)}` : " · waybill fee not logged yet"}</span>
+                </div>
+                <div className="flex flex-1 flex-wrap gap-1.5">
+                  {fromLeft > 0 && <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11.5px] font-bold text-teal-700 dark:bg-teal-500/10 dark:text-teal-300">{money(fromLeft)} left of the loan</span>}
+                  {fromSales > 0 && <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11.5px] font-bold text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">{money(fromSales)} sales money</span>}
+                  {ownPart > 0 && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11.5px] font-bold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{money(ownPart)} your own money</span>}
+                </div>
+                <span className="text-[15px] font-black text-gray-900 dark:text-slate-50">{money(cost)}</span>
+              </div>
+            ))}
+          </div>
+          <span className="mt-1 block text-[11.5px] text-gray-500">Each round's sales and what is left to sell are on the Turnovers tab.</span>
+        </div>
+      )}
       <ul className="m-0 mt-3 space-y-2 p-0">
-        {!over && s.loanLeft > 0 && <Say tone="warn">{money(s.loanLeft)} of the loan is not in any stock yet. Tick the waybills it paid for, or keep it for the next payment so it is not spent on other things.</Say>}
+        {!over && usedLater > 0 && <Say tone="good">The {money(usedLater)} left after round 1 went into {laterNames}{stillLeft > 0 ? `; ${money(stillLeft)} is still not in any stock` : ", so all of the loan is now in stock"}.</Say>}
+        {!over && stillLeft > 0 && usedLater === 0 && <Say tone="warn">{money(s.loanLeft)} of the loan is not in any stock yet. Tick the waybills it paid for, or keep it for the next payment so it is not spent on other things.</Say>}
         {over && <Say tone="bad">Round 1 cost {money(-s.loanLeft)} more than you borrowed. If that is wrong, check the product costs or untick a waybill that was not bought with the loan.</Say>}
         {s.rounds.length === 0 && <Say tone="info">No waybills ticked yet. <button type="button" onClick={onTick} className="!min-h-0 font-bold text-violet-700 underline">Tick them</button> to see how much of the loan is left.</Say>}
         {own > 0 && <Say tone="info">{own} product{own === 1 ? " uses" : "s use"} your own cost for this loan instead of the system cost.</Say>}
