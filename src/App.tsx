@@ -294,7 +294,7 @@ import { spaceNaira } from "./lib/naira-glyph";
 import {
   isMoneyHidden, maskFormattedMoney, maskMoneyText, money, money as moneyAmount,
   setActiveCurrency, setMoneyHiddenGlobal, shortMoney, subscribeMoneyHidden, payMoney
-, currencySymbol } from "./lib/money-privacy";
+, currencySymbol, nairaSuffix, setActiveNairaRate } from "./lib/money-privacy";
 import { lazyPage } from "./lib/lazy-page";
 import TelegramConnectCard from "./components/TelegramConnectCard";
 import type { ProductsStockPage as ProductsStockPageType } from "./components/products-stock/ProductsStockPage";
@@ -3465,7 +3465,8 @@ const makeSku = (name: string) => {
 // pages can share it - importing it from here would be circular. Behaviour is
 // unchanged; this file now consumes the same helpers everything else does.
 
-const formatProductMoney = (amount: number, code: ProductCurrencyCode) => {
+/** Local money only (GH₵430): for text that leaves the app, like WhatsApp messages to customers. */
+const formatProductMoneyLocal = (amount: number, code: ProductCurrencyCode) => {
   // An order sent without its money (the Logistics role gets no amount or
   // currency - inventory-operations-access.ts) must never take a whole page
   // down: Scheduled Deliveries crashed on it (7 Nov 2026).
@@ -3477,6 +3478,9 @@ const formatProductMoney = (amount: number, code: ProductCurrencyCode) => {
   }).format(amount || 0);
   return spaceNaira(isMoneyHidden() ? maskFormattedMoney(formatted) : formatted);
 };
+/** On staff screens: GH₵430 · ₦50,121 in a non-Nigerian branch (Bright, 20 Dec 2026). */
+const formatProductMoney = (amount: number, code: ProductCurrencyCode) =>
+  formatProductMoneyLocal(amount, code) + nairaSuffix(amount, code ?? "NGN");
 const formatFlexibleMoney = (amount: number, code?: string) => {
   const normalized = (code || "NGN").toUpperCase();
   if (normalized in productCurrencies) {
@@ -10018,6 +10022,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     payRateApi.get(currency).then((result) => { if (live) setPayRateNairaPer(result.nairaPer && result.nairaPer > 0 ? result.nairaPer : null); }).catch(() => undefined);
     return () => { live = false; };
   }, [currency]);
+  // Naira beside local money on every staff screen (Bright, 20 Dec 2026). Set
+  // during render like setActiveCurrency, so the first paint after the rate
+  // loads already shows it.
+  setActiveNairaRate(currency === "NGN" ? null : payRateNairaPer);
   /** A naira staff-pay amount in the branch's money (unchanged in naira branches). */
   const payInBranch = (nairaAmount: number) =>
     currency === "NGN" || !payRateNairaPer ? nairaAmount : Math.round((nairaAmount / payRateNairaPer) * 100) / 100;
@@ -16526,7 +16534,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       currency: selectedCurrency.currency,
       maximumFractionDigits: 0
     }).format(amount);
-    return spaceNaira(isMoneyHidden() ? maskFormattedMoney(formatted) : formatted);
+    return spaceNaira(isMoneyHidden() ? maskFormattedMoney(formatted) : formatted) + nairaSuffix(amount, selectedCurrency.currency);
   };
   const productEmbedCurrency = (product: Product | undefined) => (product ? embedCurrencyByProduct[product.id] ?? "NGN" : "NGN");
   const productEmbedRedirect = (product: Product | undefined) => (product ? embedRedirectUrls[product.id] ?? "" : "");
@@ -37877,7 +37885,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       `Product: ${productLabel}`,
       `Quantity: ${quantity} pc${quantity === 1 ? "" : "s"}`,
       ...(addonLines.length > 0 ? ["Add-ons:", ...addonLines] : []),
-      `Amount: ${formatProductMoney(order.amount, order.currency)}`,
+      `Amount: ${formatProductMoneyLocal(order.amount, order.currency)}`,
       "",
       "Please reply here if you'd like us to confirm or help with the order."
     ].join("\n");
@@ -37892,7 +37900,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       "",
       "You left this item in your cart:",
       `Product: ${productLabel}`,
-      `Amount: ${formatProductMoney(cart.amount, cart.currency)}`,
+      `Amount: ${formatProductMoneyLocal(cart.amount, cart.currency)}`,
       "",
       "Reply here and we'll help you complete the order."
     ].join("\n");
