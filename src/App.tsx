@@ -157,6 +157,7 @@ import { createLiveUpdateBatch } from "./lib/live-update-batch";
 import { applyOnlineSignals, onlyLastSeenChanged, type OnlineSignal } from "./lib/online-signal";
 import { onDemand } from "./lib/on-demand";
 import { useOnDemand } from "./lib/use-on-demand";
+import { dateFormat } from "./lib/date-format";
 import { createPacedReload } from "./lib/paced-reload";
 import { fetchAllChanged } from "./lib/changed-orders";
 import { periodBounds } from "./lib/period-bounds";
@@ -4325,7 +4326,7 @@ const formatDateKey = (date: Date) => {
 };
 
 const monthLabel = (date: Date) =>
-  new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(date);
+  dateFormat("en-US", { month: "long", year: "numeric" }).format(date);
 
 // Pure calendar-day arithmetic on a "YYYY-MM-DD" key, deliberately not
 // routed through a local-time Date object - a dateKey carries no time-of-day
@@ -4425,7 +4426,7 @@ const orgDayKey = (date: Date) => {
   try {
     const zone = _currentTimezone || DEFAULT_TIMEZONE;
     if (orgDayFormatter?.zone !== zone) {
-      orgDayFormatter = { zone, format: new Intl.DateTimeFormat("en-CA", { timeZone: zone }) };
+      orgDayFormatter = { zone, format: dateFormat("en-CA", { timeZone: zone }) };
       orgDayKeyByTimestamp.clear();
     }
     return orgDayFormatter.format.format(date);
@@ -4488,8 +4489,10 @@ const isTodayDate = (value?: string | null) => {
   return normalizeDateKey(parsed.toISOString()) === todayKey();
 };
 
-const displayDateFromKey = (value?: string) =>
-  new Date(`${normalizeDateKey(value)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const displayDateFromKey = (value?: string) => {
+  const day = new Date(`${normalizeDateKey(value)}T00:00:00`);
+  return Number.isNaN(day.getTime()) ? "Invalid Date" : dateFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(day);
+};
 
 // ── Timezone-aware date/time formatting ─────────────────────────────────
 // Default is Africa/Lagos (WAT, UTC+1). Org admins can change it via
@@ -4516,7 +4519,7 @@ const formatDateTime = (value?: string | Date | null) => {
   const d = typeof value === "string" || value instanceof Date ? new Date(value as any) : null;
   if (!d || isNaN(d.getTime())) return String(value ?? "");
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateFormat("en-GB", {
       timeZone: _currentTimezone,
       day: "numeric", month: "short", year: "numeric",
       hour: "numeric", minute: "2-digit", hour12: true
@@ -4531,7 +4534,7 @@ const formatDateOnly = (value?: string | Date | null) => {
   const d = typeof value === "string" || value instanceof Date ? new Date(value as any) : null;
   if (!d || isNaN(d.getTime())) return String(value ?? "");
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateFormat("en-GB", {
       timeZone: _currentTimezone,
       day: "numeric", month: "short", year: "numeric"
     }).format(d);
@@ -4547,7 +4550,7 @@ const formatDayMonth = (value?: string | Date | null) => {
   const d = new Date(value as any);
   if (isNaN(d.getTime())) return String(value ?? "");
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateFormat("en-GB", {
       timeZone: _currentTimezone, day: "numeric", month: "short"
     }).format(d);
   } catch {
@@ -4579,7 +4582,7 @@ const formatTimeOnly = (value?: string | Date | null) => {
   const d = typeof value === "string" || value instanceof Date ? new Date(value as any) : null;
   if (!d || isNaN(d.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateFormat("en-GB", {
       timeZone: _currentTimezone,
       hour: "numeric", minute: "2-digit", hour12: true
     }).format(d);
@@ -8399,7 +8402,7 @@ const formatDateWithWeekday = (value?: string | Date | null) => {
   const d = typeof value === "string" || value instanceof Date ? new Date(value as any) : null;
   if (!d || isNaN(d.getTime())) return String(value ?? "");
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    return dateFormat("en-GB", {
       timeZone: _currentTimezone,
       weekday: "short",
       day: "numeric",
