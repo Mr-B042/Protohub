@@ -40,10 +40,10 @@ const checks = [
     name: "Orders financial KPI split",
     why: "Sales reps see Bonus est.; owner/admin dashboards see Revenue in the same KPI slot.",
     required: [
-      "const orderWorkspaceFinancialMetric = canViewOrderBonusEstimate",
+      "const orderWorkspaceFinancialMetric = onDemand(() => canViewOrderBonusEstimate",
       "label: \"Bonus est.\"",
       "label: \"Revenue\"",
-      "orderWorkspaceFinancialMetric,"
+      "orderWorkspaceFinancialMetric(),"
     ]
   },
   {
