@@ -5,11 +5,8 @@ import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason
 import WaybillDetailsView from "./components/WaybillDetailsView";
 import { CallRecordingsList } from "./components/CallRecordingsList";
 import { rememberWhatsAppCall } from "./lib/call-recorder";
-import OurStorePage from "./pages/OurStorePage";
 import { type Dispatch, type ReactNode, type SetStateAction, Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mergeWaybillWeeks } from "./lib/waybill-expense-lines";
-import ExpenseIntelPage from "./pages/expense-intel/ExpenseIntelPage";
-import FinanceIntelPage from "./pages/finance-intel/FinanceIntelPage";
 import FinanceWorkspaceTabs from "./pages/finance-intel/WorkspaceTabs";
 import { isIntelTab, type FiCtx } from "./pages/finance-intel/context";
 import type { ProfitFn as FiProfitFn } from "./pages/finance-intel/model";
@@ -160,6 +157,8 @@ import { createLiveUpdateBatch } from "./lib/live-update-batch";
 import { applyOnlineSignals, onlyLastSeenChanged, type OnlineSignal } from "./lib/online-signal";
 import { onDemand } from "./lib/on-demand";
 import { useOnDemand } from "./lib/use-on-demand";
+import { createPacedReload } from "./lib/paced-reload";
+import { fetchAllChanged } from "./lib/changed-orders";
 import { periodBounds } from "./lib/period-bounds";
 import { periodDays } from "./lib/period-days";
 import { WhatsAppIcon } from "./components/WhatsAppIcon";
@@ -272,7 +271,6 @@ import RepScriptsPanel from "./components/RepScriptsPanel";
 import { buildEmbedSnippet } from "./lib/embed-snippet";
 import EmbedTrackingChoice from "./components/EmbedTrackingChoice";
 import { MetaCapiSummary, MetaOrderEventsCard } from "./components/MetaCapiParts";
-import SalesScriptingPage, { SalesScriptingOverviewCard } from "./pages/SalesScriptingPage";
 import { installErrorRecorder } from "./lib/error-recorder";
 
 // Failed requests and page errors in this tab, for bug reports (Issue Management).
@@ -341,6 +339,11 @@ import type { RecoverySummary, RecoveryOrder, RecoveryMonth } from "./pages/my-b
 import type { StaffRow, StaffMonthRow, StaffChartWeek, StaffPerson, StaffTab, StaffRepDetail } from "./pages/my-bonuses/StaffBonuses";
 import { CopyPhoneButton } from "./components/CopyPhoneButton";
 const TelegramCenterPage = lazyPage(() => import("./pages/telegram/TelegramCenterPage"));
+const OurStorePage = lazyPage(() => import("./pages/OurStorePage"));
+const ExpenseIntelPage = lazyPage(() => import("./pages/expense-intel/ExpenseIntelPage"));
+const FinanceIntelPage = lazyPage(() => import("./pages/finance-intel/FinanceIntelPage"));
+const SalesScriptingPage = lazyPage(() => import("./pages/SalesScriptingPage"));
+const SalesScriptingOverviewCard = lazyPage(() => import("./pages/SalesScriptingPage").then((m) => ({ default: m.SalesScriptingOverviewCard })));
 const StockBuyingPage = lazyPage(() => import("./pages/stock-buying/StockBuyingPage"));
 const LoanTurnoverPage = lazyPage(() => import("./pages/loans/LoanTurnoverPage"));
 import { WaybillCostsModal } from "./components/WaybillCostsModal";
@@ -5448,6 +5451,12 @@ const scheduleDateForRange = (range: ScheduleRange, customDate?: string) => {
   return formatDateKey(date);
 };
 
+/** How often orders missed by a dropped live connection are fetched. */
+const ORDER_CATCH_UP_MS = 3 * 60_000;
+/** After a live change, a whole list is downloaded again at most this often (lib/paced-reload.ts). */
+const LIST_RELOAD_GAP_MS = 15_000;
+/** Expenses: 3.5 MB, and every delivery writes one. */
+const BIG_LIST_RELOAD_GAP_MS = 30_000;
 const NO_STOCK_SIGNALS: SmartStockDemandSignal[] = [];
 
 /** The only pages that show who is online or when somebody was last seen. */
@@ -31044,7 +31053,6 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (!auth.isLoggedIn() || !realtimeClient) return;
 
     let cancelled = false;
-    let productsReloadTimer: number | null = null;
     const currentUser = auth.getUser();
     const realtimeIsMarketer = currentUser?.role === "Marketer";
     const realtimeMarketerUserId = realtimeIsMarketer ? currentUser?.id ?? "" : "";
@@ -31096,18 +31104,15 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (!token || !realtimeClient) return Promise.resolve();
       return realtimeClient.realtime.setAuth(token).catch(() => undefined);
     };
+    const productsReload = createPacedReload(() => {
+      return productsApi.list()
+        .then((rows) => {
+          if (!cancelled && Array.isArray(rows)) setProducts(rows as any);
+        });
+    }, LIST_RELOAD_GAP_MS);
     const queueProductsReload = () => {
-      if (productsReloadTimer) return;
-      productsReloadTimer = window.setTimeout(() => {
-        productsReloadTimer = null;
-        productsApi.list()
-          .then((rows) => {
-            if (!cancelled && Array.isArray(rows)) setProducts(rows as any);
-          })
-          .catch(() => undefined);
-      }, 300);
+      productsReload.changed();
     };
-    let agentsReloadTimer: number | null = null;
     // Realtime as an INVALIDATION signal rather than a data channel. These
     // slices live in state shaped by their own loaders, and hand-merging a raw
     // row into each would duplicate that shaping in a second place where it
@@ -31138,97 +31143,86 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       }, 600);
     };
 
+    const agentsReload = createPacedReload(() => {
+      return agentsApi.list()
+        .then((rows: any) => {
+          if (cancelled || !Array.isArray(rows)) return;
+          const normalised = (rows as any[]).map((a: any) => hydrateAgentFromApi(a));
+          setAgents(normalised as any);
+          const flat = (rows as any[]).flatMap((a: any) =>
+            (a.stock ?? []).map((s: any) => ({
+              agentId: a.id,
+              productId: s.productId ?? s.product_id,
+              quantity: Number(s.quantity ?? 0),
+              defective: Number(s.defective ?? 0),
+              missing: Number(s.missing ?? 0)
+            }))
+          );
+          setAgentStock(flat as any);
+        });
+    }, LIST_RELOAD_GAP_MS);
     const queueAgentsReload = () => {
       if (realtimeIsMarketer) return;
-      if (agentsReloadTimer) return;
-      agentsReloadTimer = window.setTimeout(() => {
-        agentsReloadTimer = null;
-        agentsApi.list()
-          .then((rows: any) => {
-            if (cancelled || !Array.isArray(rows)) return;
-            const normalised = (rows as any[]).map((a: any) => hydrateAgentFromApi(a));
-            setAgents(normalised as any);
-            const flat = (rows as any[]).flatMap((a: any) =>
-              (a.stock ?? []).map((s: any) => ({
-                agentId: a.id,
-                productId: s.productId ?? s.product_id,
-                quantity: Number(s.quantity ?? 0),
-                defective: Number(s.defective ?? 0),
-                missing: Number(s.missing ?? 0)
-              }))
-            );
-            setAgentStock(flat as any);
-          })
-          .catch(() => undefined);
-      }, 300);
+      agentsReload.changed();
     };
-    let stockMovementsReloadTimer: number | null = null;
+    const stockMovementsReload = createPacedReload(() => {
+      return stockApi.movements({ limit: "500" })
+        .then((result: any) => {
+          if (cancelled || !Array.isArray(result?.data)) return;
+          setStockMovements((result.data as any[]).map((m: any) => ({
+            id:           m.id,
+            date:         m.date         ?? m.createdAt   ?? m.created_at,
+            createdAt:    m.createdAt    ?? m.created_at,
+            productId:    m.productId    ?? m.product_id  ?? "",
+            productName:  m.productName  ?? m.product_name ?? "",
+            type:         m.type,
+            qty:          Number(m.qty ?? 0),
+            balanceAfter: Number(m.balanceAfter ?? m.balance_after ?? 0),
+            agent:        m.agent ?? (m.agentId   ?? m.agent_id) ?? undefined,
+            agentId:      m.agentId   ?? m.agent_id   ?? undefined,
+            order:        m.order ?? m.orderId ?? m.order_id ?? undefined,
+            orderId:      m.orderId   ?? m.order_id   ?? undefined,
+            by:           m.by ?? m.byName ?? m.by_name ?? "System",
+            byName:       m.byName    ?? m.by_name    ?? undefined,
+            note:         m.note ?? undefined,
+            waybillId:    m.waybillId ?? m.waybill_id ?? undefined,
+            fromLocation: m.fromLocation ?? m.from_location ?? undefined,
+            toLocation:   m.toLocation   ?? m.to_location   ?? undefined,
+            fromAgentLocationId: m.fromAgentLocationId ?? m.from_agent_location_id ?? undefined,
+            toAgentLocationId:   m.toAgentLocationId   ?? m.to_agent_location_id   ?? undefined
+          })) as any);
+        });
+    }, LIST_RELOAD_GAP_MS);
     const queueStockMovementsReload = () => {
       if (realtimeIsMarketer) return;
-      if (stockMovementsReloadTimer) return;
-      stockMovementsReloadTimer = window.setTimeout(() => {
-        stockMovementsReloadTimer = null;
-        stockApi.movements({ limit: "500" })
-          .then((result: any) => {
-            if (cancelled || !Array.isArray(result?.data)) return;
-            setStockMovements((result.data as any[]).map((m: any) => ({
-              id:           m.id,
-              date:         m.date         ?? m.createdAt   ?? m.created_at,
-              createdAt:    m.createdAt    ?? m.created_at,
-              productId:    m.productId    ?? m.product_id  ?? "",
-              productName:  m.productName  ?? m.product_name ?? "",
-              type:         m.type,
-              qty:          Number(m.qty ?? 0),
-              balanceAfter: Number(m.balanceAfter ?? m.balance_after ?? 0),
-              agent:        m.agent ?? (m.agentId   ?? m.agent_id) ?? undefined,
-              agentId:      m.agentId   ?? m.agent_id   ?? undefined,
-              order:        m.order ?? m.orderId ?? m.order_id ?? undefined,
-              orderId:      m.orderId   ?? m.order_id   ?? undefined,
-              by:           m.by ?? m.byName ?? m.by_name ?? "System",
-              byName:       m.byName    ?? m.by_name    ?? undefined,
-              note:         m.note ?? undefined,
-              waybillId:    m.waybillId ?? m.waybill_id ?? undefined,
-              fromLocation: m.fromLocation ?? m.from_location ?? undefined,
-              toLocation:   m.toLocation   ?? m.to_location   ?? undefined,
-              fromAgentLocationId: m.fromAgentLocationId ?? m.from_agent_location_id ?? undefined,
-              toAgentLocationId:   m.toAgentLocationId   ?? m.to_agent_location_id   ?? undefined
-            })) as any);
-          })
-          .catch(() => undefined);
-      }, 300);
+      stockMovementsReload.changed();
     };
-    let expensesReloadTimer: number | null = null;
+    const expensesReload = createPacedReload(() => {
+      return expensesApi.list()
+        .then((rows: any) => {
+          if (cancelled || !Array.isArray(rows)) return;
+          setExpenses((rows as any[]).map((e: any) => ({
+            ...e,
+            createdAt: e.createdAt ?? e.created_at ?? "",
+            type: e.type ?? e.category ?? "Other",
+            productName: e.productName ?? ""
+          })) as any);
+        });
+    }, BIG_LIST_RELOAD_GAP_MS);
     const queueExpensesReload = () => {
       if (realtimeIsMarketer) return;
-      if (expensesReloadTimer) return;
-      expensesReloadTimer = window.setTimeout(() => {
-        expensesReloadTimer = null;
-        expensesApi.list()
-          .then((rows: any) => {
-            if (cancelled || !Array.isArray(rows)) return;
-            setExpenses((rows as any[]).map((e: any) => ({
-              ...e,
-              createdAt: e.createdAt ?? e.created_at ?? "",
-              type: e.type ?? e.category ?? "Other",
-              productName: e.productName ?? ""
-            })) as any);
-          })
-          .catch(() => undefined);
-      }, 300);
+      expensesReload.changed();
     };
-    let waybillsReloadTimer: number | null = null;
+    const waybillsReload = createPacedReload(() => {
+      return waybillsApi.list()
+        .then((rows: any) => {
+          if (cancelled || !Array.isArray(rows)) return;
+          setWaybillRecords((rows as any[]).map(normalizeWaybillRecord));
+        });
+    }, LIST_RELOAD_GAP_MS);
     const queueWaybillsReload = () => {
       if (realtimeIsMarketer) return;
-      if (waybillsReloadTimer) return;
-      waybillsReloadTimer = window.setTimeout(() => {
-        waybillsReloadTimer = null;
-        waybillsApi.list()
-          .then((rows: any) => {
-            if (cancelled || !Array.isArray(rows)) return;
-            setWaybillRecords((rows as any[]).map(normalizeWaybillRecord));
-          })
-          .catch(() => undefined);
-      }, 300);
+      waybillsReload.changed();
     };
     // ⚠️ THE LIVE FEED IS A THIRD WAY ROUND THE BRANCH FILTER.
     //
@@ -31259,11 +31253,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // The branch is asked again when a change is shown: somebody may have
     // switched branch while it waited.
     const live = createLiveUpdateBatch();
+    const pacedReloads = [productsReload, agentsReload, stockMovementsReload, expensesReload, waybillsReload];
     const showLive = (row: any, apply: () => void) => live.add(() => {
       if (auth.isLoggedIn() && rowIsForThisBranch(row)) apply();
     });
     const showWaitingLive = () => {
-      if (document.visibilityState === "visible") live.flush();
+      if (document.visibilityState !== "visible") return;
+      live.flush();
+      pacedReloads.forEach((list) => list.opened());
     };
     document.addEventListener("visibilitychange", showWaitingLive);
 
@@ -31274,11 +31271,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       const orderId = row?.id;
       if (!orderId) return;
       if (!rowIsForThisBranch(row)) return;
-      const updatedStamp = row?.updatedAt ?? row?.updated_at ?? payload.commit_timestamp ?? "";
-      if (updatedStamp && updatedStamp > latestOrderUpdatedAt.current) latestOrderUpdatedAt.current = updatedStamp;
-      const createdStamp = row?.createdAt ?? row?.created_at ?? "";
-      if (createdStamp && createdStamp > latestOrderTimestamp.current) latestOrderTimestamp.current = createdStamp;
-
+      // The catch-up's "seen up to here" mark is NOT moved from here: a live row
+      // after a dropped connection would push it past the ones that were missed.
       if (payload.eventType === "DELETE") {
         showLive(row, () => setTrackedOrders((prev) => prev.filter((order) => order.id !== orderId)));
         return;
@@ -31481,7 +31475,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       cancelled = true;
       live.flush();
       document.removeEventListener("visibilitychange", showWaitingLive);
-      if (productsReloadTimer) window.clearTimeout(productsReloadTimer);
+      pacedReloads.forEach((list) => list.stop());
       window.removeEventListener("focus", syncRealtimeAuth);
       window.removeEventListener("online", syncRealtimeAuth);
       window.removeEventListener("protohub:auth-changed", syncRealtimeAuth as EventListener);
@@ -31555,7 +31549,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // See the note on the dependency array below: a poll fired while previewing
     // another role writes that role's stripped rows into the real session.
     if (isPreviewing) return;
+    let lastPolledAt = Date.now();
     const poll = async () => {
+      // Nobody is looking at a hidden tab: it catches up when it is opened.
+      if (document.visibilityState === "hidden") return;
+      lastPolledAt = Date.now();
       try {
         const params: Record<string, string> = { limit: "100" };
         // Prefer updatedSince once we've seen our first batch - it's a superset
@@ -31564,8 +31562,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         // doesn't wastefully refetch already-loaded rows.
         if (latestOrderUpdatedAt.current) params.updatedSince = latestOrderUpdatedAt.current;
         else if (latestOrderTimestamp.current) params.since = latestOrderTimestamp.current;
-        const result = await ordersApi.list(params);
-        if (!result?.data?.length) return;
+        // All of them: one page of 100 used to skip the rest after a long gap.
+        const changed = await fetchAllChanged(
+          (page) => ordersApi.list({ ...params, page: String(page) }),
+          100,
+          params.updatedSince ? undefined : 1 // no mark yet: just the newest, never the whole history
+        );
+        const result = { data: changed };
+        if (!result.data.length) return;
         // Update high-water marks. The server sorts by updated_at when
         // updatedSince is supplied, so result.data[0] holds the newest stamp.
         const newestUpdated = result.data[0]?.updatedAt ?? result.data[0]?.updated_at;
@@ -31594,8 +31598,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // live now, so this is the backfill for a dropped socket rather than the way
     // updates arrive. Incremental (updatedSince) so it was never expensive, but
     // there is no reason to ask every 30 seconds for what is already pushed.
-    const id = setInterval(poll, 3 * 60_000);
-    return () => clearInterval(id);
+    const id = setInterval(poll, ORDER_CATCH_UP_MS);
+    const onOpened = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastPolledAt >= ORDER_CATCH_UP_MS) void poll();
+    };
+    document.addEventListener("visibilitychange", onOpened);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onOpened); };
     // ⚠️ PAUSED WHILE PREVIEWING ANOTHER ROLE. Every request carries
     // X-Spy-User-Id once a preview starts, so this poll comes back with the
     // PREVIEWED role's shape - and for the logistics role the server strips
