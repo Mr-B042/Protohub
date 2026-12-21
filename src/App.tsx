@@ -156,7 +156,10 @@ import { SendOutTimer } from "./components/SendOutTimer";
 import { LATE_SEND_MINUTES, responseResult, responseTimeText, sentOutTimeText } from "./lib/late-send-clock";
 import { OrderSourceLogo } from "./components/OrderSourceLogo";
 import { LandingPagePreview, useProductLandingPages } from "./components/LandingPagePreview";
+import { createLiveUpdateBatch } from "./lib/live-update-batch";
+import { applyOnlineSignals, onlyLastSeenChanged, type OnlineSignal } from "./lib/online-signal";
 import { periodBounds } from "./lib/period-bounds";
+import { periodDays } from "./lib/period-days";
 import { WhatsAppIcon } from "./components/WhatsAppIcon";
 import type { ManagerChallengeDraft, ManagerProductChallenge } from "./components/ManagerProductChallenges";
 import { auth } from "./lib/auth";
@@ -5443,50 +5446,25 @@ const scheduleDateForRange = (range: ScheduleRange, customDate?: string) => {
   return formatDateKey(date);
 };
 
+/** The only pages that show who is online or when somebody was last seen. */
+const showsWhoIsOnline = (page: ActivePage) => page === "User Management" || page === "Sales Teams";
+
 const isInPeriod = (dateKey: string | undefined, activePeriod: Period, range: DateRange) => {
   const value = normalizeDateKey(dateKey);
-  const now = new Date();
-  const today = formatDateKey(now);
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - now.getDay());
-
   if (activePeriod === "Custom") {
     return Boolean(range.start && range.end && value >= range.start && value <= range.end);
   }
 
-  if (activePeriod === "Today") {
-    return value === today;
-  }
+  // Worked out once for all rows, not once per row (lib/period-days.ts).
+  const days = periodDays();
+  if (activePeriod === "Today") return value === days.today;
+  if (activePeriod === "Yesterday") return value === days.yesterday;
+  if (activePeriod === "This Week") return value >= days.weekStart && value <= days.today;
+  if (activePeriod === "Last Week") return value >= days.lastWeekStart && value <= days.lastWeekEnd;
+  if (activePeriod === "This Month") return value.slice(0, 7) === days.today.slice(0, 7);
+  if (activePeriod === "Last Month") return value.slice(0, 7) === days.lastMonth;
 
-  if (activePeriod === "Yesterday") {
-    const y = new Date(now);
-    y.setDate(now.getDate() - 1);
-    return value === formatDateKey(y);
-  }
-
-  if (activePeriod === "This Week") {
-    return value >= formatDateKey(weekStart) && value <= today;
-  }
-
-  if (activePeriod === "Last Week") {
-    const lastWeekStart = new Date(weekStart);
-    lastWeekStart.setDate(weekStart.getDate() - 7);
-    const lastWeekEnd = new Date(weekStart);
-    lastWeekEnd.setDate(weekStart.getDate() - 1);
-    return value >= formatDateKey(lastWeekStart) && value <= formatDateKey(lastWeekEnd);
-  }
-
-  if (activePeriod === "This Month") {
-    return value.slice(0, 7) === today.slice(0, 7);
-  }
-
-  if (activePeriod === "Last Month") {
-    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const ym = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, "0")}`;
-    return value.slice(0, 7) === ym;
-  }
-
-  return value.slice(0, 4) === today.slice(0, 4);
+  return value.slice(0, 4) === days.today.slice(0, 4);
 };
 
 /**
@@ -11752,6 +11730,26 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     ? "Owner"
     : normalizeManagedUserRole(realManagedUser?.role ?? authUser?.role ?? "Viewer");
 
+  // Who is online is shown on two pages only. Anywhere else the signals are
+  // kept here, without redrawing the app, and go on the list when one of those
+  // pages opens (lib/online-signal.ts).
+  const usersRef = useRef(users);
+  usersRef.current = users;
+  const heldOnlineSignalsRef = useRef(new Map<string, OnlineSignal>());
+  const recordOnlineSignal = (userId: string, signal: OnlineSignal) => {
+    heldOnlineSignalsRef.current.set(userId, { ...heldOnlineSignalsRef.current.get(userId), ...signal });
+    if (showsWhoIsOnline(activePageRef.current)) releaseOnlineSignals();
+  };
+  const releaseOnlineSignals = () => {
+    const held = heldOnlineSignalsRef.current;
+    if (held.size === 0) return;
+    heldOnlineSignalsRef.current = new Map();
+    setUsers((current) => applyOnlineSignals(current, held));
+  };
+  useEffect(() => {
+    if (showsWhoIsOnline(activePage)) releaseOnlineSignals();
+  }, [activePage]);
+
   // Every signed-in user writes one tiny heartbeat while their tab is active.
   // The returned timestamp is also applied locally so the current user does
   // not depend on a websocket round-trip to appear online.
@@ -11765,9 +11763,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       authApi.presence(presenceSessionIdRef.current)
         .then((result) => {
           if (cancelled || !result.lastSeenAt) return;
-          setUsers((current) => current.map((user) => (
-            user.id === authUser.id ? { ...user, online: true, lastSeenAt: result.lastSeenAt } : user
-          )));
+          recordOnlineSignal(authUser.id, { online: true, lastSeenAt: result.lastSeenAt });
         })
         .catch(() => undefined);
     };
@@ -11781,9 +11777,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         schedule();
       } else {
         void authApi.presenceOffline(presenceSessionIdRef.current).catch(() => undefined);
-        setUsers((current) => current.map((user) => (
-          user.id === authUser.id ? { ...user, online: false } : user
-        )));
+        recordOnlineSignal(authUser.id, { online: false });
         if (timer) {
           window.clearInterval(timer);
           timer = null;
@@ -31216,6 +31210,18 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       return rowBranchId === openBranchId;
     };
 
+    // Changes that arrive close together are shown together, as one redraw.
+    // The branch is asked again when a change is shown: somebody may have
+    // switched branch while it waited.
+    const live = createLiveUpdateBatch();
+    const showLive = (row: any, apply: () => void) => live.add(() => {
+      if (auth.isLoggedIn() && rowIsForThisBranch(row)) apply();
+    });
+    const showWaitingLive = () => {
+      if (document.visibilityState === "visible") live.flush();
+    };
+    document.addEventListener("visibilitychange", showWaitingLive);
+
     const channel = realtimeClient.channel(`protohub-live-${currentUser?.id ?? "session"}`);
 
     channel.on("postgres_changes", { event: "*", schema: "public", table: "orders" }, (payload) => {
@@ -31229,7 +31235,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (createdStamp && createdStamp > latestOrderTimestamp.current) latestOrderTimestamp.current = createdStamp;
 
       if (payload.eventType === "DELETE") {
-        setTrackedOrders((prev) => prev.filter((order) => order.id !== orderId));
+        showLive(row, () => setTrackedOrders((prev) => prev.filter((order) => order.id !== orderId)));
         return;
       }
 
@@ -31237,20 +31243,20 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       // Second guard behind the database rule (migration 315): a Silent Test
       // order never enters anyone's list but the Owner's.
       if (nextOrder.launchStage === "silent" && currentRoleRef.current !== "Owner") {
-        setTrackedOrders((prev) => prev.filter((order) => order.id !== nextOrder.id));
+        showLive(row, () => setTrackedOrders((prev) => prev.filter((order) => order.id !== nextOrder.id)));
         return;
       }
       if (realtimeIsMarketer && !realtimeOrderMatchesMarketer(nextOrder)) {
-        setTrackedOrders((prev) => prev.filter((order) => order.id !== nextOrder.id));
+        showLive(row, () => setTrackedOrders((prev) => prev.filter((order) => order.id !== nextOrder.id)));
         return;
       }
-      setTrackedOrders((prev) => {
+      showLive(row, () => setTrackedOrders((prev) => {
         const index = prev.findIndex((order) => order.id === nextOrder.id);
         if (index === -1) return [nextOrder, ...prev];
         const merged = prev.slice();
         merged[index] = { ...prev[index], ...nextOrder };
         return merged;
-      });
+      }));
     });
 
     channel.on("postgres_changes", { event: "*", schema: "public", table: "system_notifications" }, (payload) => {
@@ -31260,7 +31266,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (!rowIsForThisBranch(row)) return;
 
       if (payload.eventType === "DELETE") {
-        setSystemNotifications((prev) => prev.filter((notification) => notification.id !== notificationId));
+        showLive(row, () => setSystemNotifications((prev) => prev.filter((notification) => notification.id !== notificationId)));
         return;
       }
 
@@ -31278,13 +31284,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       ) {
         playChime(chimeForKind(nextNotification.type, nextNotification.title), { key: `note:${nextNotification.id}` });
       }
-      setSystemNotifications((prev) => {
+      showLive(row, () => setSystemNotifications((prev) => {
         const index = prev.findIndex((notification) => notification.id === nextNotification.id);
         if (index === -1) return [nextNotification, ...prev];
         const merged = prev.slice();
         merged[index] = { ...prev[index], ...nextNotification };
         return merged;
-      });
+      }));
     });
 
     channel.on("postgres_changes", { event: "*", schema: "public", table: "abandoned_carts" }, (payload) => {
@@ -31294,31 +31300,31 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (!rowIsForThisBranch(row)) return;
 
       if (payload.eventType === "DELETE") {
-        setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== cartId));
+        showLive(row, () => setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== cartId)));
         return;
       }
 
       const nextCart = normalizeRealtimeCart(row);
       // Second guard behind the database rule (migration 315): a held Silent Test cart is the Owner's alone.
       if (nextCart.productId && heldCartProductIdsRef.current.has(nextCart.productId) && currentRoleRef.current !== "Owner") {
-        setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id));
+        showLive(row, () => setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id)));
         return;
       }
       if (nextCart.mergedInto) {
-        setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id));
+        showLive(row, () => setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id)));
         return;
       }
       if (realtimeIsMarketer && !realtimeCartMatchesMarketer(nextCart)) {
-        setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id));
+        showLive(row, () => setAbandonedCarts((prev) => prev.filter((cart) => cart.id !== nextCart.id)));
         return;
       }
-      setAbandonedCarts((prev) => {
+      showLive(row, () => setAbandonedCarts((prev) => {
         const index = prev.findIndex((cart) => cart.id === nextCart.id);
         if (index === -1) return [nextCart, ...prev];
         const merged = prev.slice();
         merged[index] = { ...prev[index], ...nextCart };
         return merged;
-      });
+      }));
     });
 
     // Form steps (cart_journey_events) are NOT on this channel: they have
@@ -31335,6 +31341,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       }
 
       const nextUser = normalizeRealtimeUser(row);
+      const knownUser = usersRef.current.find((user) => user.id === nextUser.id);
+      if (!knownUser) return; // not on this screen's list; see the note below
+      if (onlyLastSeenChanged(knownUser, nextUser)) {
+        if (nextUser.lastSeenAt) recordOnlineSignal(nextUser.id, { lastSeenAt: nextUser.lastSeenAt });
+        return;
+      }
       setUsers((prev) => {
         const index = prev.findIndex((user) => user.id === nextUser.id);
         // ⚠️ `users` HAS NO BRANCH COLUMN, SO THE GUARD ABOVE CANNOT JUDGE IT.
@@ -31422,6 +31434,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
 
     return () => {
       cancelled = true;
+      live.flush();
+      document.removeEventListener("visibilitychange", showWaitingLive);
       if (productsReloadTimer) window.clearTimeout(productsReloadTimer);
       window.removeEventListener("focus", syncRealtimeAuth);
       window.removeEventListener("online", syncRealtimeAuth);
