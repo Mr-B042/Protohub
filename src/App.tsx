@@ -282,7 +282,7 @@ import type { WeeklyFinancialSummary } from "./pages/OwnerWeeklyApprovalPage";
 import { PageVisitsPanel } from "./pages/PageVisitsPanel";
 import {
   buildCompanySnapshot, buildRepWeeklySnapshot, compareSnapshots,
-  FIRST_REPORT_WEEK, WEEKLY_RATE_RULE_FROM, weeklyRateRule, monthlyIncentiveForWeek, reportDueDate, reportOpensOn, runBonusCheck, wasSubmittedLate, withMissingFees, withPayoutChange, bonusWeekFor, type ManagerBonusPreview, type NamedOrderLookup, type WeeklyReportSnapshot
+  FIRST_REPORT_WEEK, WEEKLY_RATE_RULE_FROM, weeklyRateRule, monthlyIncentiveForWeek, reportDueDate, reportOpensOn, runBonusCheck, wasSubmittedLate, withMissingFees, withPayoutChange, bonusWeekFor, bonusPayDayFor, type ManagerBonusPreview, type NamedOrderLookup, type WeeklyReportSnapshot
 } from "./pages/weekly-report-model";
 import type { CorrectionDraft } from "./components/WeeklyReportParts";
 import {
@@ -26734,9 +26734,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     && isInPeriod(orderCreatedKey(o), managerPeriod, managerDateRange)
     && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(o)))
   ));
+  // Bonus figures follow the weekly pay rule (Bright, 22 Dec 2026): an order
+  // placed last week and delivered by its report Tuesday counts in LAST week,
+  // as the weekly report pays it, not in the week it was delivered.
   const managerDeliveredInPeriod = onDemand(() => trackedOrders.filter((o) =>
     (o.status ?? "New") === "Delivered"
-    && isInPeriod(orderDeliveredKey(o), managerPeriod, managerDateRange)
+    && isInPeriod(bonusPayDayFor(orderCreatedKey(o), orderDeliveredKey(o)) ?? undefined, managerPeriod, managerDateRange)
     && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(o)))
   ));
 
@@ -28623,8 +28626,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
     setRepWorkspaceNavStart(SALES_BONUS_LAUNCH_WEEK_START);
   }, [currentRole, repBonusWeekStart, repWorkspacePeriod]);
-  const bonusCoachDeliveredKey = (order: TrackedOrder) =>
-    order.deliveredDate ? normalizeDateKey(order.deliveredDate) : normalizeDateKey(order.updatedAt ?? order.createdAt ?? order.date);
+  // The rep's bonus week follows the weekly pay rule (Bright, 22 Dec 2026):
+  // delivered by the next Tuesday, it counts in the week it was placed.
+  const bonusCoachDeliveredKey = (order: TrackedOrder) => {
+    const delivered = order.deliveredDate ? normalizeDateKey(order.deliveredDate) : normalizeDateKey(order.updatedAt ?? order.createdAt ?? order.date);
+    return bonusPayDayFor(orderCreatedKey(order), delivered) ?? delivered;
+  };
   const bonusAdminUsers = onDemand(() => users.filter((user) => user.role === "Admin").filter((user) => {
     const deliveredThisWeek = trackedOrders.filter((order) =>
       order.assignedRepId === user.id
@@ -35232,7 +35239,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                   <h3 className="text-base font-black text-gray-950">Rep Expansion Revenue</h3>
                 </div>
                 <p className="mt-1 max-w-3xl text-sm leading-5 text-gray-500">
-                  Delivered upsell and cross-sell revenue for this week. This counts only the extra value added to orders, not the full order value.
+                  Delivered upsell and cross-sell revenue for this week. This counts only the extra value added to orders, not the full order value. Counted by delivery date for this bonus; what each rep is paid is on their weekly report.
                 </p>
               </div>
               <div className="shrink-0 rounded-xl bg-blue-50 px-4 py-3 text-left lg:text-right">
@@ -35306,7 +35313,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                       { label: "Cross-sells", value: String(row.crossSellOrders), helper: "delivered", tone: "text-gray-900" },
                       // What the rep personally earned on this expansion work -
                       // the figure the Contribution beside it is net OF.
-                      { label: "Bonus earned", value: expansionAttributionReady ? formatUpsellMoney(row.bonusEarned) : "-", helper: "this week", tone: "text-emerald-700" },
+                      { label: "Add-on bonus", value: expansionAttributionReady ? formatUpsellMoney(row.bonusEarned) : "-", helper: "on these deliveries", tone: "text-emerald-700" },
                       { label: "Contribution", value: expansionAttributionReady ? formatUpsellMoney(row.contribution) : "-", helper: "after bonus", tone: "text-gray-900" }
                     ].map((metric) => (
                       <div key={metric.label} className="min-w-0">
@@ -82461,7 +82468,7 @@ ${waybillLineItems(w).length > 1
                         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1">
                           <div>
                             <h2 className="text-sm font-bold text-gray-800">Team performance</h2>
-                            <p className="text-xs text-gray-400">{managerPeriod} · placed/rate use the order cohort; add-ons and bonus use all deliveries settled in this window.</p>
+                            <p className="text-xs text-gray-400">{managerPeriod} · placed/rate use the order cohort; add-ons and bonus follow the weekly pay rule (an order delivered by the next Tuesday counts in the week it was placed).</p>
                           </div>
                           {nextInLine && (
                             <span
