@@ -26741,17 +26741,26 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [bonusMovedWeeks, setBonusMovedWeeks] = useState<Record<string, string>>({});
   // Add-on bonus each SENT weekly report pays, { weekStart: { repId: amount } } (Bright, 22 Dec 2026).
   const [bonusPaidAddOns, setBonusPaidAddOns] = useState<Record<string, Record<string, number>> | null>(null);
-  const bonusMovedWeeksPage = activePage === "Manager Dashboard" || activePage === "Sales Rep Workspace";
+  // Upsell + cross-sell bonus each sent weekly report paid, per order. The
+  // manager's growth bonus takes off THIS, not a full-rate guess (Bright, 22 Dec 2026).
+  const [bonusPaidByOrder, setBonusPaidByOrder] = useState<Record<string, { week: string; upsell: number; cross: number }>>({});
+  // Leadership on any page: the weekly reports and My Bonuses work out the growth bonus too.
+  const bonusMovedWeeksPage = activePage === "Manager Dashboard" || activePage === "Sales Rep Workspace" || currentRole === "Owner" || currentRole === "Manager" || currentRole === "Admin";
   useEffect(() => {
     if (!bonusMovedWeeksPage) return;
     let cancelled = false;
     (currentRole === "Sales Rep" ? weeklyReportsApi.myPayWeeks() : weeklyReportsApi.payWeeks())
-      .then((result) => { if (!cancelled) { setBonusMovedWeeks(result?.moved ?? {}); setBonusPaidAddOns(result?.paidAddOns ?? {}); } })
+      .then((result) => { if (!cancelled) { setBonusMovedWeeks(result?.moved ?? {}); setBonusPaidAddOns(result?.paidAddOns ?? {}); setBonusPaidByOrder(result?.paidByOrder ?? {}); } })
       .catch((error) => { console.warn("Could not load which week pays each order; using the pay rule alone.", error); });
     return () => { cancelled = true; };
   }, [bonusMovedWeeksPage, currentRole, activeBranchId]);
   const bonusPayDayOf = (o: TrackedOrder, deliveredKey: string | null | undefined = orderDeliveredKey(o)) =>
     bonusPayDayFor(orderCreatedKey(o), deliveredKey, bonusMovedWeeks[String(o.id)]);
+  /** A delivered order counts in the week that PAYS it (growth bonus, 22 Dec 2026), not the day it was delivered. */
+  const paidInWeek = (o: TrackedOrder, start: string, end: string) => {
+    const day = bonusPayDayOf(o);
+    return !!day && day >= start && day <= end;
+  };
   // Bonus figures follow the weekly pay rule (Bright, 22 Dec 2026): an order
   // placed last week and delivered by its report Tuesday counts in LAST week,
   // as the weekly report pays it, not in the week it was delivered.
@@ -27561,8 +27570,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const weekEnd = windowShiftDay(weeklyReportWeekStart, 6);
     const qualifying = trackedOrders.filter((order) => {
       if (order.reviewHold || (order.status ?? "New") !== "Delivered") return false;
-      const key = normalizeDateKey(orderDeliveredKey(order) ?? "");
-      return key >= weeklyReportWeekStart && key <= weekEnd && (orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
+      return paidInWeek(order, weeklyReportWeekStart, weekEnd) && (orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
     });
     const contribution = qualifying.reduce((sum, order) => sum + expansionProfitBreakdownForOrder(order, attribution as Record<string, SalesBonusOrderAttribution[]>).contributionProfit, 0);
     const evaluation = evaluateUpsellBonusClient(settings, Number(summary.metrics?.netProfitOps ?? 0), Number(summary.metrics?.deliveryRate ?? 0), contribution);
@@ -33279,6 +33287,11 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       }
       return parts.join(" + ") || "No expansion commission rule matched";
     };
+    // ⚠️ What the rep's SENT weekly report paid on this order wins (Bright, 22 Dec 2026):
+    // the full-rate rule amount ignores the delivery-rate halving and the pay week.
+    const paidOnReport = bonusPaidByOrder[String(order.id)] ?? null;
+    const paidDetail = (paid: number, fullRate: number) =>
+      `Paid on weekly report (week of ${paidOnReport?.week ?? ""}): ${formatProductMoney(paid, order.currency)}${paid !== fullRate ? ` · full rate would be ${formatProductMoney(fullRate, order.currency)}` : ""}`;
     const missingCostProducts = new Set<string>();
     // Costed on the day the order closed, not today: a later unit-cost change
     // must not restate a line that was already sold and already frozen.
@@ -33314,12 +33327,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       const unitCost = costForProduct(order.productId, order.productName, order.currency);
       const cogsDelta = qtyDelta * unitCost;
       const gross = revenueDelta - cogsDelta;
-      const commission = bonus.upgrade + enginePayable(upgradeEngineAttributions);
+      const commission = paidOnReport ? paidOnReport.upsell : bonus.upgrade + enginePayable(upgradeEngineAttributions);
       lines.push({
         kind: "Upsell",
         description: `${order.upsellFromQty ?? order.originalQuantity} to ${order.upsellToQty ?? quantityForOrder(order)} pcs · ${order.productName}`,
         cogsDetail: `${Math.max(0, qtyDelta)} added ${Math.max(0, qtyDelta) === 1 ? "unit" : "units"} × ${formatProductMoney(unitCost, order.currency)} cost`,
-        commissionDetail: commissionDetail(bonus.upgrade, upgradeEngineAttributions),
+        commissionDetail: paidOnReport ? paidDetail(paidOnReport.upsell, bonus.upgrade + enginePayable(upgradeEngineAttributions)) : `${commissionDetail(bonus.upgrade, upgradeEngineAttributions)} · estimate until the weekly report is sent`,
         revenue: revenueDelta,
         cogs: cogsDelta,
         commission,
@@ -33339,12 +33352,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       });
       const crossSellCost = crossSellCostParts.reduce((sum, part) => sum + part.total, 0);
       const gross = crossSellRevenue - crossSellCost;
-      const commission = bonus.crossSell + enginePayable(crossSellEngineAttributions);
+      const commission = paidOnReport ? paidOnReport.cross : bonus.crossSell + enginePayable(crossSellEngineAttributions);
       lines.push({
         kind: "Cross-sell",
         description: order.crossSellLines.map(crossSellLineDisplayName).join(" + "),
         cogsDetail: crossSellCostParts.map((part) => part.detail).join(" + "),
-        commissionDetail: commissionDetail(bonus.crossSell, crossSellEngineAttributions),
+        commissionDetail: paidOnReport ? paidDetail(paidOnReport.cross, bonus.crossSell + enginePayable(crossSellEngineAttributions)) : `${commissionDetail(bonus.crossSell, crossSellEngineAttributions)} · estimate until the weekly report is sent`,
         revenue: crossSellRevenue,
         cogs: crossSellCost,
         commission,
@@ -34048,8 +34061,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const detailEnd = windowShiftDay(detailWeek, 6);
     const qualifying = trackedOrders.filter((order) => {
       if (order.reviewHold || (order.status ?? "New") !== "Delivered") return false;
-      const key = normalizeDateKey(orderDeliveredKey(order) ?? "");
-      return key >= detailWeek && key <= detailEnd && (orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
+      return paidInWeek(order, detailWeek, detailEnd) && (orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
     });
     const byRepMap = new Map<string, { name: string; orders: number; profit: number }>();
     let growthProfit: number | null = null;
@@ -34604,7 +34616,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const deliveredThisWeek = trackedOrders.filter((order) =>
       !order.reviewHold
       && (order.status ?? "New") === "Delivered"
-      && inBonusWeek(orderDeliveredKey(order))
+      && paidInWeek(order, upsellBonusWeekStart, weekEnd)
       && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(order)))
     );
     const qualifyingOrders = deliveredThisWeek.filter((order) =>
@@ -34748,8 +34760,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         const weekEndKey = upsellBonusWeekEnd(weekStart);
         const delivered = trackedOrders.filter((order) => {
           if (order.reviewHold || (order.status ?? "New") !== "Delivered") return false;
-          const key = normalizeDateKey(orderDeliveredKey(order) ?? "");
-          return key >= weekStart && key <= weekEndKey
+          return paidInWeek(order, weekStart, weekEndKey)
             && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(order)));
         });
         const qualifying = delivered.filter((order) => orderHasVerifiedUpsell(order) || (order.crossSellLines?.length ?? 0) > 0);
@@ -35257,7 +35268,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                   <h3 className="text-base font-black text-gray-950">Rep Expansion Revenue</h3>
                 </div>
                 <p className="mt-1 max-w-3xl text-sm leading-5 text-gray-500">
-                  Delivered upsell and cross-sell revenue for this week. This counts only the extra value added to orders, not the full order value. Counted by delivery date for this bonus; what each rep is paid is on their weekly report.
+                  Delivered upsell and cross-sell revenue for this week. This counts only the extra value added to orders, not the full order value. Orders count in the week that pays them (delivered by the next Tuesday counts in the week it was placed), and the rep bonus taken off is what their weekly report paid.
                 </p>
               </div>
               <div className="shrink-0 rounded-xl bg-blue-50 px-4 py-3 text-left lg:text-right">
@@ -35334,7 +35345,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                       // ⚠️ What the rep's SENT weekly report pays, never a second sum (Bright, 22 Dec 2026):
                       // this panel counts by delivery date, the report by the pay rule and delivery rate.
                       { label: "Add-on bonus", value: bonusPaidAddOns?.[upsellBonusWeekStart]?.[row.rep.id] !== undefined ? formatUpsellMoney(bonusPaidAddOns[upsellBonusWeekStart][row.rep.id]) : "-", helper: bonusPaidAddOns?.[upsellBonusWeekStart]?.[row.rep.id] !== undefined ? "paid on weekly report" : "weekly report not sent yet", tone: "text-emerald-700" },
-                      { label: "Contribution", value: expansionAttributionReady ? formatUpsellMoney(row.contribution) : "-", helper: "after add-ons at full rate", tone: "text-gray-900" }
+                      { label: "Contribution", value: expansionAttributionReady ? formatUpsellMoney(row.contribution) : "-", helper: "after add-on bonus paid", tone: "text-gray-900" }
                     ].map((metric) => (
                       <div key={metric.label} className="min-w-0">
                         <p className="break-words text-[9px] font-black uppercase leading-4 tracking-[0.12em] text-gray-400">{metric.label}</p>
