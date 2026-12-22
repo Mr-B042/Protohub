@@ -74,3 +74,13 @@ test("movedPayWeeks: carried by a sent report, or waiting for the next unsent on
   ];
   assert.deepEqual(movedPayWeeks(reports as any, orders as any), { B: "2026-12-06", D: "2026-12-13" });
 });
+
+test("paidAddOnsByWeek: upsell + cross-sell from sent reports only", async () => {
+  const { paidAddOnsByWeek } = await import("./late-deliveries.js");
+  const paid = paidAddOnsByWeek([
+    { rep_id: "a", week_start: "2026-12-06", status: "submitted", upsell: 9400, cross: 3950 },
+    { rep_id: "b", week_start: "2026-12-06", status: "draft", upsell: 500, cross: 0 },
+    { rep_id: "a", week_start: "2026-11-29", status: "locked", upsell: null, cross: "200" }
+  ]);
+  assert.deepEqual(paid, { "2026-12-06": { a: 13350 }, "2026-11-29": { a: 200 } });
+});

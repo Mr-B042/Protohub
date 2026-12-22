@@ -12,7 +12,7 @@ import { MISSING_FEE_TYPE, missingFeesFor } from "../lib/missing-fee-penalty.js"
 import { LATE_SEND_FINE_TYPE, lateSendsFor } from "../lib/late-send.js";
 import { appealsForWeek, heldPenaltyIds, undecidedAppealCount } from "./fine-appeals.js";
 import { NO_FEE_CHARGE_TYPE, attachDecisions, chargeReason, removeDecision, saveDecision, undecidedFor } from "../lib/review-order-decisions.js";
-import { lateDeliveriesFor, movedPayWeeksFor } from "../lib/late-deliveries.js";
+import { lateDeliveriesFor, payWeeksFor } from "../lib/late-deliveries.js";
 import { QUESTION_COLUMNS, mapQuestion, notifyManagers, notifyOwner, openQuestionCount, questionsForWeek, syncAutoQuestions, type QuestionMessage } from "../lib/review-questions.js";
 import { addDaysToDateKey, sundayWeekStartForDateKey, lagosDateKey, weekEndFromStart } from "../lib/sales-bonus-engine.js";
 import { FIRST_REPORT_WEEK,
@@ -862,14 +862,14 @@ router.post("/bonus-queries/:id/resolve", requireRole("Manager", "Admin", "Owner
 // Manager Dashboard and Bonus Coach apply it so their weeks equal the reports.
 router.get("/pay-weeks", requireRole(...LEADERSHIP), async (req, res) => {
   try {
-    res.json({ moved: await movedPayWeeksFor(req.user!.orgId, requireBranch(req)) });
+    res.json(await payWeeksFor(req.user!.orgId, requireBranch(req)));
   } catch (error: any) {
     res.status(500).json({ error: error?.message ?? "Could not load which week pays each order." });
   }
 });
 router.get("/mine/pay-weeks", requireScopedRep, async (req, res) => {
   try {
-    res.json({ moved: await movedPayWeeksFor(req.user!.orgId, requireBranch(req), scopeOf(req).id) });
+    res.json(await payWeeksFor(req.user!.orgId, requireBranch(req), scopeOf(req).id));
   } catch (error: any) {
     res.status(500).json({ error: error?.message ?? "Could not load which week pays each order." });
   }

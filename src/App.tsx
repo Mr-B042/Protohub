@@ -26739,12 +26739,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // late-delivery logic: { orderId: weekStart }. Without it, a delivery
   // recorded after its report went out showed under the wrong week here.
   const [bonusMovedWeeks, setBonusMovedWeeks] = useState<Record<string, string>>({});
+  // Add-on bonus each SENT weekly report pays, { weekStart: { repId: amount } } (Bright, 22 Dec 2026).
+  const [bonusPaidAddOns, setBonusPaidAddOns] = useState<Record<string, Record<string, number>> | null>(null);
   const bonusMovedWeeksPage = activePage === "Manager Dashboard" || activePage === "Sales Rep Workspace";
   useEffect(() => {
     if (!bonusMovedWeeksPage) return;
     let cancelled = false;
     (currentRole === "Sales Rep" ? weeklyReportsApi.myPayWeeks() : weeklyReportsApi.payWeeks())
-      .then((result) => { if (!cancelled) setBonusMovedWeeks(result?.moved ?? {}); })
+      .then((result) => { if (!cancelled) { setBonusMovedWeeks(result?.moved ?? {}); setBonusPaidAddOns(result?.paidAddOns ?? {}); } })
       .catch((error) => { console.warn("Could not load which week pays each order; using the pay rule alone.", error); });
     return () => { cancelled = true; };
   }, [bonusMovedWeeksPage, currentRole, activeBranchId]);
@@ -35329,8 +35331,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
                       { label: "Cross-sells", value: String(row.crossSellOrders), helper: "delivered", tone: "text-gray-900" },
                       // What the rep personally earned on this expansion work -
                       // the figure the Contribution beside it is net OF.
-                      { label: "Add-on bonus", value: expansionAttributionReady ? formatUpsellMoney(row.bonusEarned) : "-", helper: "on these deliveries", tone: "text-emerald-700" },
-                      { label: "Contribution", value: expansionAttributionReady ? formatUpsellMoney(row.contribution) : "-", helper: "after bonus", tone: "text-gray-900" }
+                      // ⚠️ What the rep's SENT weekly report pays, never a second sum (Bright, 22 Dec 2026):
+                      // this panel counts by delivery date, the report by the pay rule and delivery rate.
+                      { label: "Add-on bonus", value: bonusPaidAddOns?.[upsellBonusWeekStart]?.[row.rep.id] !== undefined ? formatUpsellMoney(bonusPaidAddOns[upsellBonusWeekStart][row.rep.id]) : "-", helper: bonusPaidAddOns?.[upsellBonusWeekStart]?.[row.rep.id] !== undefined ? "paid on weekly report" : "weekly report not sent yet", tone: "text-emerald-700" },
+                      { label: "Contribution", value: expansionAttributionReady ? formatUpsellMoney(row.contribution) : "-", helper: "after add-ons at full rate", tone: "text-gray-900" }
                     ].map((metric) => (
                       <div key={metric.label} className="min-w-0">
                         <p className="break-words text-[9px] font-black uppercase leading-4 tracking-[0.12em] text-gray-400">{metric.label}</p>

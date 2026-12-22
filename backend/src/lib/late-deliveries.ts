@@ -159,9 +159,24 @@ export function movedPayWeeks(reports: ReportRow[], orders: OrderRow[]): Record<
   return moved;
 }
 
-/** movedPayWeeks for a branch (all reps, or one). */
-export async function movedPayWeeksFor(orgId: string, branchId: string, repId: string | null = null): Promise<Record<string, string>> {
-  let reportsQuery = supabase.from("rep_weekly_reports").select("rep_id, week_start, status, orders:snapshot->orders")
+/**
+ * Upsell + cross-sell bonus each SENT report pays: { weekStart: { repId: amount } }
+ * (Bright, 22 Dec 2026). Screens that show a rep's add-on bonus for a week read
+ * this, so they show what the report pays, never a second sum. Pure.
+ */
+export function paidAddOnsByWeek(reports: Array<{ rep_id: string; week_start: string; status: string; upsell?: unknown; cross?: unknown }>): Record<string, Record<string, number>> {
+  const paid: Record<string, Record<string, number>> = {};
+  for (const report of reports) {
+    if (!SENT.has(report.status)) continue;
+    const amount = (Number(report.upsell) || 0) + (Number(report.cross) || 0);
+    (paid[report.week_start] ??= {})[report.rep_id] = amount;
+  }
+  return paid;
+}
+
+/** movedPayWeeks for a branch (all reps, or one), plus paidAddOnsByWeek. */
+export async function payWeeksFor(orgId: string, branchId: string, repId: string | null = null): Promise<{ moved: Record<string, string>; paidAddOns: Record<string, Record<string, number>> }> {
+  let reportsQuery = supabase.from("rep_weekly_reports").select("rep_id, week_start, status, orders:snapshot->orders, upsell:snapshot->totals->upsellBonus, cross:snapshot->totals->crossSellBonus")
     .eq("org_id", orgId).eq("branch_id", branchId).gte("week_start", FIRST_REPORT_WEEK);
   let ordersQuery = supabase.from("orders").select("id, assigned_rep_id, delivered_date, created_at").neq("launch_stage", "silent")
     .eq("org_id", orgId).eq("branch_id", branchId).eq("status", "Delivered")
@@ -174,5 +189,6 @@ export async function movedPayWeeksFor(orgId: string, branchId: string, repId: s
   const [reports, orders] = await Promise.all([reportsQuery, ordersQuery.limit(20000)]);
   if (reports.error) throw reports.error;
   if (orders.error) throw orders.error;
-  return movedPayWeeks((reports.data ?? []) as any[], (orders.data ?? []) as any[]);
+  const rows = (reports.data ?? []) as any[];
+  return { moved: movedPayWeeks(rows, (orders.data ?? []) as any[]), paidAddOns: paidAddOnsByWeek(rows) };
 }

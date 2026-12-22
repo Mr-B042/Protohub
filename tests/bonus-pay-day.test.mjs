@@ -79,3 +79,9 @@ test("late-recorded orders: the server's moved week wins over the pay rule", () 
   // App applies the server's list everywhere it picks bonus orders.
   assert.match(app, /const bonusPayDayOf = [^\n]*\n\s*bonusPayDayFor\(orderCreatedKey\(o\), deliveredKey, bonusMovedWeeks\[String\(o\.id\)\]\)/);
 });
+
+test("Rep Expansion Revenue shows the add-on bonus the weekly report pays", () => {
+  const line = app.split("\n").find((l) => l.includes('label: "Add-on bonus"')) ?? "";
+  assert.match(line, /bonusPaidAddOns\?\.\[upsellBonusWeekStart\]/, "Add-on bonus must read the sent weekly report");
+  assert.doesNotMatch(line, /row\.bonusEarned/, "no second sum of add-on bonus");
+});
