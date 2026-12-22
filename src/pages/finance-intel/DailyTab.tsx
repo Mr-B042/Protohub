@@ -11,7 +11,7 @@ import PeriodBar, { type SetView, type View } from "./PeriodBar";
 import {
   AD, PRESETS, adSpendIn, addDays, alerts as buildAlerts, cohort, comparePeriod, counted, daysBetween, daysOf, deliveredFor, dayLabel,
   inRange, insights as buildInsights, isDelivered, matches, pct, periodLabel, presetOf, presetPeriod, recovery, shiftPeriod, shortDay,
-  agentSnapshot, agentStockAtEnd, stockAtEnd, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
+  agentSnapshot, agentSnapshotByProduct, agentStockAtEnd, stockAtEnd, sum, sundayOf, weekday, agentTable, type AgentRow, type Basis, type FiFilter, type Period, type ProductRow
 } from "./model";
 
 /** "486 + 56 on the way": pieces with agents, and what is travelling to them. */
@@ -47,6 +47,8 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
   const [daysOpen, setDaysOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  const [stockRowsOpen, setStockRowsOpen] = useState(false);
+  const [giftsOpen, setGiftsOpen] = useState(false);
   const [recoveryPick, setRecoveryPick] = useState("");
 
   const cp = counted(period, today);
@@ -132,6 +134,12 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
 
   // ── Stock and money put into it ──
   const snap = useMemo(() => (stock ? agentSnapshot(stock, cp, filter.productId, filter.agentId || undefined) : null), [stock, cp.from, cp.to, filter.productId, filter.agentId]);
+  // The same figures per product; gift-only products folded into one line.
+  const snapRows = useMemo(() => {
+    if (!stock || filter.productId) return null;
+    const gift = new Set(ctx.products.filter((p) => p.giftOnly).map((p) => p.id));
+    return agentSnapshotByProduct(stock, cp, (id) => gift.has(id), filter.agentId || undefined);
+  }, [stock, cp.from, cp.to, filter.productId, filter.agentId, ctx.products]);
   const overall = useMemo(() => (stock ? recovery(stock, ctx.orders, ctx.unitCost, filter.productId ?? null) : null), [stock, ctx.orders, ctx.unitCost, filter.productId]);
   const perProduct = useMemo(() => (stock ? ctx.products.filter((p) => p.onForm).map((p) => ({ p, r: recovery(stock, ctx.orders, ctx.unitCost, p.id) }))
     .filter((x) => x.r.investment > 0).sort((a, b) => b.r.investment - a.r.investment) : []), [stock, ctx.orders, ctx.unitCost, ctx.products]);
@@ -228,7 +236,11 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
       ...productRows.map((x) => [x.name, x.placed, x.delivered, x.rate?.toFixed(1), x.units, r(x.revenue), r(x.cogs), r(x.adSpend), r(x.net), x.margin?.toFixed(1), x.stockLeft ?? "", x.onTheWay ?? ""]),
       [], ["Agent", "Orders", "Delivered", "DR %", "Revenue", "Cash remitted", "Holding now"],
       ...agentRows.map((a) => [a.name, a.placed, a.delivered, a.rate?.toFixed(1), r(a.revenue), r(a.remitted), r(a.holding)]),
-      ...(snap?.known ? [[], ["Stock with agents (pieces)", ""], ["Opening", snap.opening], ["Received by agents", snap.received], ["Taken off for deliveries", snap.delivered], ["Sent back or moved on", snap.sentOut], ["Corrections & put-backs", snap.adjust], ["Stock with agents", snap.closing], ...(snap.onTheWay !== null ? [["On the way to agents", snap.onTheWay]] : [])] : [])
+      ...(snap?.known ? [[], ["Stock with agents (pieces)", ""], ["Opening", snap.opening], ["Received by agents", snap.received], ["Taken off for deliveries", snap.delivered], ["Sent back or moved on", snap.sentOut], ["Corrections & put-backs", snap.adjust], ["Stock with agents", snap.closing], ...(snap.onTheWay !== null ? [["On the way to agents", snap.onTheWay]] : [])] : []),
+      ...(snap?.known && snapRows ? [[], ["Product (stock with agents, pieces)", "Opening", "Received", "Taken off for deliveries", "Sent back or moved on", "Corrections", "Stock with agents", "On the way"],
+        ...snapRows.products.map((x) => [productName.get(x.productId) ?? "Product no longer listed", x.opening, x.received, x.delivered, x.sentOut, x.adjust, x.closing, x.onTheWay ?? ""]),
+        ...(snapRows.gifts ? [["Free gifts (total)", snapRows.gifts.total.opening, snapRows.gifts.total.received, snapRows.gifts.total.delivered, snapRows.gifts.total.sentOut, snapRows.gifts.total.adjust, snapRows.gifts.total.closing, snapRows.gifts.total.onTheWay ?? ""],
+          ...snapRows.gifts.items.map((x) => [`  Free gift: ${productName.get(x.productId) ?? "Product no longer listed"}`, x.opening, x.received, x.delivered, x.sentOut, x.adjust, x.closing, x.onTheWay ?? ""])] : [])] : [])
     ]);
   };
 
@@ -375,10 +387,69 @@ export default function DailyTab({ ctx, stock, stockError, stockLoading, reloadS
                 <div key={l} className={`flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 ${i === 5 ? "bg-violet-50 dark:bg-violet-500/10" : ""}`}>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/15"><I className="h-4 w-4" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-[13px] text-gray-800 dark:text-slate-200">{l}</span>{hint && <span className="block text-[10.5px] text-gray-500">{hint}</span>}</span>
-                  <b className="whitespace-nowrap text-[14px] text-gray-900 dark:text-slate-50">{i === 4 && v > 0 ? "+" : ""}{i === 3 && v > 0 ? "−" : ""}{n0(v)} pcs{i === 5 && snap.onTheWay ? <span className="font-bold text-sky-600"> + {n0(snap.onTheWay)} on the way</span> : null}</b>
+                  <b className="whitespace-nowrap text-[14px] text-gray-900 dark:text-slate-50">{i === 4 && v > 0 ? "+" : ""}{i === 3 && v > 0 ? "−" : ""}{v < 0 ? `−${n0(-v)}` : n0(v)} pcs{i === 5 && snap.onTheWay ? <span className="font-bold text-sky-600"> + {n0(snap.onTheWay)} on the way</span> : null}</b>
                 </div>
               ))}
               <p className="m-0 pt-1 text-[11px] text-gray-500">Delivered in these dates: <b>{n0(deliveredPieces)} pcs</b>. Pieces come off stock when the stock check closes a delivery, which can be a day or two later. Warehouse stock is not counted here.</p>
+              {snapRows && (snapRows.products.length > 0 || snapRows.gifts) && (() => {
+                const shown = stockRowsOpen ? snapRows.products : snapRows.products.slice(0, 6);
+                const name = (id: string) => productName.get(id) ?? "Product no longer listed";
+                const c = "!px-1.5 !py-1.5 text-right text-[12px] tabular-nums whitespace-nowrap";
+                const cells = (x: { opening: number; received: number; delivered: number; sentOut: number; adjust: number; closing: number; onTheWay: number | null }, strong = false) => (
+                  <>
+                    <td className={c}>{n0(x.opening)}</td>
+                    <td className={c}>{x.received ? `+${n0(x.received)}` : "0"}</td>
+                    <td className={c}>{x.delivered ? `−${n0(x.delivered)}` : "0"}</td>
+                    <td className={c}>{x.sentOut ? `−${n0(x.sentOut)}` : "0"}</td>
+                    <td className={c}>{x.adjust > 0 ? "+" : x.adjust < 0 ? "−" : ""}{n0(Math.abs(x.adjust))}</td>
+                    <td className={`${c} ${strong ? "font-black" : "font-bold"}`}>{n0(x.closing)}{x.onTheWay ? <span className="block text-[10.5px] font-semibold text-sky-600 dark:text-sky-300">+{n0(x.onTheWay)} on the way</span> : null}</td>
+                  </>
+                );
+                return (
+                  <div className="pt-3">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-bold text-gray-900 dark:text-slate-50">By product</span>
+                      {snapRows.products.length > 6 && (
+                        <button type="button" className={linkBtn} onClick={() => setStockRowsOpen((v) => !v)}>{stockRowsOpen ? "Show fewer" : `All ${snapRows.products.length}`}<ArrowRight className="h-3.5 w-3.5" /></button>
+                      )}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full !min-w-0 border-collapse">
+                        <thead><tr className="border-b border-gray-100 dark:border-slate-800">{[["Product", ""], ["Opening", ""], ["Received", ""], ["Delivered", "Taken off for deliveries"], ["Sent back", "Sent back or moved on"], ["Fixes", "Corrections & put-backs"], ["Now", "Stock with agents now"]].map(([h, tip], i) => <th key={h} title={tip || undefined} className={`${th} !px-1.5 !text-[10.5px] ${i ? "!text-right" : ""}`}>{h}</th>)}</tr></thead>
+                        <tbody>
+                          {shown.map((x) => (
+                            <tr key={x.productId} className="cursor-pointer border-b border-gray-50 hover:bg-violet-50/40 dark:border-slate-800" onClick={() => setFilter((f) => ({ ...f, productId: x.productId }))} title={`${name(x.productId)}: show only this product`}>
+                              <td className="max-w-[8.5rem] !px-1.5 !py-1.5 truncate text-[12px] font-bold text-gray-900 dark:text-slate-100">{name(x.productId)}</td>
+                              {cells(x)}
+                            </tr>
+                          ))}
+                          {snapRows.gifts && (
+                            <>
+                              <tr className="cursor-pointer border-b border-gray-50 bg-gray-50/70 dark:border-slate-800 dark:bg-slate-800/40" onClick={() => setGiftsOpen((v) => !v)} title={giftsOpen ? "Hide the gift items" : "Show the gift items"}>
+                                <td className="max-w-[8.5rem] !px-1.5 !py-1.5 truncate text-[12px] font-bold text-gray-600 dark:text-slate-300">
+                                  <ChevronRight className={`mr-0.5 inline h-3.5 w-3.5 transition-transform ${giftsOpen ? "rotate-90" : ""}`} />Free gifts <span className="font-semibold text-gray-500">({snapRows.gifts.items.length})</span>
+                                </td>
+                                {cells(snapRows.gifts.total)}
+                              </tr>
+                              {giftsOpen && snapRows.gifts.items.map((x) => (
+                                <tr key={x.productId} className="border-b border-gray-50 text-gray-500 dark:border-slate-800" title={name(x.productId)}>
+                                  <td className="max-w-[8.5rem] !py-1.5 !pl-6 !pr-1.5 truncate text-[11.5px] text-gray-500">{name(x.productId)}</td>
+                                  {cells(x)}
+                                </tr>
+                              ))}
+                            </>
+                          )}
+                          <tr className="bg-violet-50 dark:bg-violet-500/10">
+                            <td className="!px-1.5 !py-1.5 text-[12px] font-black">Total</td>
+                            {cells(snap, true)}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="m-0 mt-1.5 text-[11px] text-gray-500">Free gifts are products only ever given away with orders, never sold on their own. They are counted in every total above, in one line here. Tap a product to look at it alone.</p>
+                  </div>
+                );
+              })()}
             </div>
           ) : <StockState loading={stockLoading} error={stockError} retry={reloadStock} />}
         </Panel>

@@ -245,6 +245,32 @@ export function agentSnapshot(
   return { known, received, delivered, sentOut, adjust, closing, onTheWay, opening: closing - received + delivered + sentOut - adjust };
 }
 
+/**
+ * The same panel, one row per product (Bright, 22 Dec 2026). Products only
+ * ever given away free are NOT rows of their own: they come back as one
+ * "Free gifts" total with its items under it, so they never sit among the
+ * products that sell. Rows add up exactly to agentSnapshot for all products.
+ */
+export type ProductSnapshot = AgentSnapshot & { productId: string };
+export function agentSnapshotByProduct(
+  stock: Parameters<typeof agentStockAtEnd>[0] & { start: string },
+  p: Period, isGift: (productId: string) => boolean, agentId?: string
+): { products: ProductSnapshot[]; gifts: { total: AgentSnapshot; items: ProductSnapshot[] } | null } {
+  const ids = new Set<string>([...agentStockAtEnd(stock, p.to > stock.today ? stock.today : p.to, agentId).keys()]);
+  for (const m of stock.agentMoves) if (!agentId || m.agentId === agentId) ids.add(m.productId);
+  const rows = [...ids].map((productId) => ({ productId, ...agentSnapshot(stock, p, productId, agentId) }))
+    .filter((r) => r.opening || r.received || r.delivered || r.sentOut || r.adjust || r.closing || r.onTheWay)
+    .sort((a, b) => b.closing - a.closing || b.delivered - a.delivered);
+  const items = rows.filter((r) => isGift(r.productId));
+  if (items.length === 0) return { products: rows, gifts: null };
+  const add = (k: "opening" | "received" | "delivered" | "sentOut" | "adjust" | "closing") => sum(items, (r) => r[k]);
+  const onTheWay = items.some((r) => r.onTheWay !== null) ? sum(items, (r) => r.onTheWay ?? 0) : null;
+  return {
+    products: rows.filter((r) => !isGift(r.productId)),
+    gifts: { items, total: { known: items[0].known, opening: add("opening"), received: add("received"), delivered: add("delivered"), sentOut: add("sentOut"), adjust: add("adjust"), closing: add("closing"), onTheWay } }
+  };
+}
+
 // ── Money put into stock, and how much has come back ───────────────────────
 
 export type Recovery = {

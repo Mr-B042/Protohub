@@ -23445,6 +23445,15 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         fee, remitted: o.amountRemitted ?? 0, paid: o.remittanceStatus === "Paid"
       };
     });
+    // Given away free (a gift line, or a free item in a package) and never an
+    // order's main product: kept off the headline rows of the stock breakdown.
+    const givenFree = new Set<string>(), soldAsMain = new Set<string>();
+    for (const o of trackedOrders) {
+      if (o.productId) soldAsMain.add(o.productId);
+      for (const g of o.freeGiftLines ?? []) if (g.productId) givenFree.add(g.productId);
+      for (const c of o.packageComponentsSnapshot ?? []) if (c.isFreeGift && c.productId) givenFree.add(c.productId);
+    }
+    const giftOnlyProductIds = new Set([...givenFree].filter((id) => !soldAsMain.has(id)));
     return {
       role: currentRole,
       today: todayKey(),
@@ -23453,7 +23462,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       expenses: expenses.map((e) => ({ id: e.id, type: e.type, amount: e.amount, date: normalizeDateKey(e.date), productId: e.productId ?? null, productName: e.productName ?? "", description: e.description ?? "" })),
       products: products.map((pr) => ({
         id: pr.id, name: pr.name, image: packageCarouselImages(pr.packages?.[0] ?? { imageUrl: "", imageUrls: [] } as any)[0] ?? null,
-        onForm: pr.active !== false && (pr.catalogType ?? "standard") !== "combo_only" && (pr.packages ?? []).some((pkg) => pkg.active)
+        onForm: pr.active !== false && (pr.catalogType ?? "standard") !== "combo_only" && (pr.packages ?? []).some((pkg) => pkg.active),
+        giftOnly: giftOnlyProductIds.has(pr.id)
       })).sort((a, b) => a.name.localeCompare(b.name)),
       agents: agents.map((a) => ({ id: a.id, name: a.name, phone: a.phone ?? "", whatsapp: a.whatsappPhone ?? "", state: agentPrimaryBaseState(a) ?? "", monthly: Boolean(a.monthlyRemittance) })).sort((a, b) => a.name.localeCompare(b.name)),
       states: [...states].filter((x) => x && x !== "Unknown").sort(),

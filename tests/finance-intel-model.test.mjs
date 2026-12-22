@@ -119,3 +119,34 @@ test("forecast states its scenarios", () => {
   const low = M.forecast({ today: "2026-12-06", recentIn: [100], recentOut: [50], opening: 0, scenario: "conservative" });
   assert.equal(Math.round(low[0].inflow), 80);
 });
+
+test("stock breakdown by product adds up, with free gifts in one line", async () => {
+  const { agentSnapshot, agentSnapshotByProduct } = M;
+  const stock = {
+    start: "2026-09-01", today: "2026-12-22",
+    hubs: [
+      { agentId: "a1", productId: "rack", quantity: 40, inTransit: 5 },
+      { agentId: "a1", productId: "hook", quantity: 300, inTransit: 0 },
+      { agentId: "a2", productId: "glue", quantity: 20, inTransit: 0 },
+      { agentId: "a2", productId: "rack", quantity: 10, inTransit: 0 }
+    ],
+    agentMoves: [
+      { date: "2026-12-05", agentId: "a1", productId: "rack", received: 30, delivered: 12, returned: 2, sentOut: 1, adjust: 0 },
+      { date: "2026-12-06", agentId: "a1", productId: "hook", received: 100, delivered: 60, returned: 0, sentOut: 0, adjust: -3 },
+      { date: "2026-12-07", agentId: "a2", productId: "glue", received: 0, delivered: 8, returned: 0, sentOut: 0, adjust: 0 }
+    ]
+  };
+  const p = { kind: "month", from: "2026-12-01", to: "2026-12-22" };
+  const gift = (id) => id === "hook" || id === "glue";
+  const { products, gifts } = agentSnapshotByProduct(stock, p, gift);
+  assert.deepEqual(products.map((r) => r.productId), ["rack"]);
+  assert.deepEqual(gifts.items.map((r) => r.productId), ["hook", "glue"]);
+  const all = agentSnapshot(stock, p);
+  for (const k of ["opening", "received", "delivered", "sentOut", "adjust", "closing", "onTheWay"]) {
+    assert.equal(products[0][k] + gifts.total[k], all[k], k);
+  }
+  assert.equal(agentSnapshotByProduct(stock, p, () => false).gifts, null);
+  const one = agentSnapshotByProduct(stock, p, gift, "a2");
+  assert.equal(one.products[0].closing, 10);
+  assert.equal(one.gifts.total.closing, 20);
+});
