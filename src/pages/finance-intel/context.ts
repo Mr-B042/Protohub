@@ -8,7 +8,8 @@ export type FiCtx = {
   ordersComplete: boolean;
   orders: FiOrder[];
   expenses: FiExpense[];
-  products: Array<{ id: string; name: string; image: string | null; onForm: boolean }>;
+  /** giftOnly: only ever given away free, never sold as an order's main product. */
+  products: Array<{ id: string; name: string; image: string | null; onForm: boolean; giftOnly?: boolean }>;
   agents: FiAgent[];
   states: string[];
   unitCost: (productId: string, day: string) => number;
