@@ -4441,8 +4441,9 @@ export const weeklyReportsApi = {
     ),
   myHistory: () => get<{ rows: Array<WeeklyRepReport & { openReturns: number; payoutChange?: WeeklyPayoutChange | null }> }>("/api/weekly-reports/mine/history"),
   /** Orders paid in another week than the pay rule gives: { orderId: weekStart }. */
-  payWeeks: () => get<{ moved: Record<string, string> }>("/api/weekly-reports/pay-weeks"),
-  myPayWeeks: () => get<{ moved: Record<string, string> }>("/api/weekly-reports/mine/pay-weeks"),
+  /** paidAddOns: upsell + cross-sell each sent report pays, { weekStart: { repId: amount } }. */
+  payWeeks: () => get<{ moved: Record<string, string>; paidAddOns?: Record<string, Record<string, number>> }>("/api/weekly-reports/pay-weeks"),
+  myPayWeeks: () => get<{ moved: Record<string, string>; paidAddOns?: Record<string, Record<string, number>> }>("/api/weekly-reports/mine/pay-weeks"),
   submitMine: (body: { weekStart: string; snapshot: unknown; note?: string; responses?: WeeklyReportResponseInput[] }) =>
     post<{ ok: true }>("/api/weekly-reports/mine/submit", body),
   week: (weekStart: string) =>
