@@ -357,6 +357,17 @@ export function bonusWeekFor(placedKey: string | null | undefined, deliveredKey:
   return deliveredWeek;
 }
 
+// Is this row of a week's report one the report PAYS? (Bright, 22 Dec 2026.)
+// Delivered, and either carried in from an earlier week (those rows are only
+// in the report because it pays them) or put in this week by bonusWeekFor:
+// placed here and delivered by the report Tuesday counts, even after Saturday.
+// Every list of a report's paid orders must use this, never the bare
+// delivery date, or the list and the Bonus Summary disagree.
+export function paidInReportWeek(order: { status: string; date: string; deliveredDate: string | null; placedThisWeek?: boolean }, weekStart: string): boolean {
+  if (order.status !== "Delivered" || !order.deliveredDate) return false;
+  return order.placedThisWeek === false || bonusWeekFor(order.date, order.deliveredDate) === weekStart;
+}
+
 // The day a delivered order counts toward pay (Bright, 22 Dec 2026: "make the
 // Manager Dashboard bonus figures follow the weekly pay rule"). Normally its
 // delivery date; when bonusWeekFor pays it in the week it was PLACED, it is
@@ -1139,8 +1150,7 @@ export function runBonusCheck(input: {
 }): { verdict: "accurate" | "issues"; findings: BonusCheckFinding[] } {
   const { weekStart, weekEnd, live, frozen } = input;
   const findings: BonusCheckFinding[] = [];
-  const inWeek = (key: string | null) => !!key && key >= weekStart && key <= weekEnd;
-  const deliveredHere = live.orders.filter((order) => order.status === "Delivered" && inWeek(order.deliveredDate));
+  const deliveredHere = live.orders.filter((order) => paidInReportWeek(order, weekStart));
 
   // 1. Every delivered order earns something.
   const unpaid = deliveredHere.filter((order) => order.bonus <= 0);
@@ -1194,8 +1204,12 @@ export function runBonusCheck(input: {
       findings.push({ level: "info", orderId: ref, text: `Order #${ref} is "${named.status}", not delivered yet. Its bonus is paid in the week it is delivered.` });
       continue;
     }
-    if (!inWeek(named.deliveredKey)) {
-      findings.push({ level: "info", orderId: ref, text: `Order #${ref} was delivered on ${dayLabel(named.deliveredKey)}, so its bonus is paid in that week's report, not this one.` });
+    // Same pay rule as the report itself: placed this week and delivered by
+    // the Tuesday after still pays here (22 Dec 2026).
+    const payWeek = bonusWeekFor(named.createdKey, named.deliveredKey);
+    const carriedHere = live.orders.some((order) => order.id === ref && order.placedThisWeek === false);
+    if (payWeek !== weekStart && !carriedHere) {
+      findings.push({ level: "info", orderId: ref, text: `Order #${ref} was delivered on ${dayLabel(named.deliveredKey)}, so its bonus is paid in the report for the week of ${dayLabel(payWeek)}, not this one.` });
       continue;
     }
     const row = live.orders.find((order) => order.id === ref);
