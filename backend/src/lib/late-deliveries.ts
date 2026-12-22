@@ -129,3 +129,50 @@ export async function lateDeliveriesFor(orgId: string, branchId: string, weekSta
   }
   return late.map((item) => ({ ...item, placedAt: placedAt.get(item.orderId) ?? null, recordedAt: recordedAt.get(item.orderId) ?? null }));
 }
+
+/**
+ * Orders paid in a DIFFERENT week from the one bonusWeekFor gives them
+ * (Bright, 22 Dec 2026: "fix this loophole"). Two ways that happens:
+ *  - a sent report carried it (delivered or recorded after its own week's
+ *    report went out): the week of that sent report;
+ *  - no sent report has it yet, but its own week is sent: the next week the
+ *    rep has not sent (findLateDeliveries).
+ * Screens that add up rep bonus by week (Manager Dashboard, Bonus Coach) use
+ * this on top of the pay rule, so they land every order in the report that
+ * actually pays it. Pure.
+ */
+export function movedPayWeeks(reports: ReportRow[], orders: OrderRow[]): Record<string, string> {
+  const moved: Record<string, string> = {};
+  for (const report of reports) {
+    if (!SENT.has(report.status)) continue;
+    for (const order of Array.isArray(report.orders) ? report.orders : []) {
+      const delivered = String(order?.deliveredDate ?? "").slice(0, 10);
+      if (order?.status !== "Delivered" || !delivered) continue;
+      const ruleWeek = bonusWeekFor(order?.date ?? null, delivered);
+      const paidHere = order?.placedThisWeek === false || order?.lateRecorded || ruleWeek === report.week_start;
+      if (paidHere && ruleWeek !== report.week_start) moved[String(order.id)] = report.week_start;
+    }
+  }
+  for (const late of findLateDeliveries(reports, orders)) {
+    if (!moved[late.orderId]) moved[late.orderId] = late.payWeek;
+  }
+  return moved;
+}
+
+/** movedPayWeeks for a branch (all reps, or one). */
+export async function movedPayWeeksFor(orgId: string, branchId: string, repId: string | null = null): Promise<Record<string, string>> {
+  let reportsQuery = supabase.from("rep_weekly_reports").select("rep_id, week_start, status, orders:snapshot->orders")
+    .eq("org_id", orgId).eq("branch_id", branchId).gte("week_start", FIRST_REPORT_WEEK);
+  let ordersQuery = supabase.from("orders").select("id, assigned_rep_id, delivered_date, created_at").neq("launch_stage", "silent")
+    .eq("org_id", orgId).eq("branch_id", branchId).eq("status", "Delivered")
+    .gte("delivered_date", FIRST_REPORT_WEEK)
+    .not("assigned_rep_id", "is", null).or("review_hold.is.null,review_hold.eq.false");
+  if (repId) {
+    reportsQuery = reportsQuery.eq("rep_id", repId);
+    ordersQuery = ordersQuery.eq("assigned_rep_id", repId);
+  }
+  const [reports, orders] = await Promise.all([reportsQuery, ordersQuery.limit(20000)]);
+  if (reports.error) throw reports.error;
+  if (orders.error) throw orders.error;
+  return movedPayWeeks((reports.data ?? []) as any[], (orders.data ?? []) as any[]);
+}

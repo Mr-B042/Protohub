@@ -38,11 +38,11 @@ const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
 const block = (start) => { const i = app.indexOf(start); assert.ok(i >= 0, `missing: ${start}`); return app.slice(i, app.indexOf(";", app.indexOf("=>", i) + 400) + 1); };
 
 test("Manager Dashboard bonus orders use the pay day", () => {
-  assert.match(block("const managerDeliveredInPeriod = onDemand("), /bonusPayDayFor\(/);
+  assert.match(block("const managerDeliveredInPeriod = onDemand("), /bonusPayDayOf\(/);
 });
 
 test("the rep's own bonus week uses the pay day", () => {
-  assert.match(block("const bonusCoachDeliveredKey = "), /bonusPayDayFor\(/);
+  assert.match(block("const bonusCoachDeliveredKey = "), /bonusPayDayOf\(/);
 });
 
 test("the weekly report picks paid orders with bonusWeekFor", () => {
@@ -71,4 +71,11 @@ test("no report or bonus list picks paid orders by the bare delivery date", asyn
     const text = await readFile(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(text, /deliveredDate\s*>=\s*\w*\.?weekStart|inWeek\((order|named)\.delivered(Date|Key)\)/, `${file}: use paidInReportWeek()`);
   }
+});
+
+test("late-recorded orders: the server's moved week wins over the pay rule", () => {
+  assert.equal(M.bonusPayDayFor("2026-12-07", "2026-12-09", "2026-12-13"), "2026-12-19");
+  assert.equal(M.bonusPayDayFor("2026-12-07", "2026-12-09", null), "2026-12-09");
+  // App applies the server's list everywhere it picks bonus orders.
+  assert.match(app, /const bonusPayDayOf = [^\n]*\n\s*bonusPayDayFor\(orderCreatedKey\(o\), deliveredKey, bonusMovedWeeks\[String\(o\.id\)\]\)/);
 });
