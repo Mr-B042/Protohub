@@ -4440,6 +4440,9 @@ export const weeklyReportsApi = {
       `/api/weekly-reports/mine?${new URLSearchParams({ weekStart }).toString()}`
     ),
   myHistory: () => get<{ rows: Array<WeeklyRepReport & { openReturns: number; payoutChange?: WeeklyPayoutChange | null }> }>("/api/weekly-reports/mine/history"),
+  /** Orders paid in another week than the pay rule gives: { orderId: weekStart }. */
+  payWeeks: () => get<{ moved: Record<string, string> }>("/api/weekly-reports/pay-weeks"),
+  myPayWeeks: () => get<{ moved: Record<string, string> }>("/api/weekly-reports/mine/pay-weeks"),
   submitMine: (body: { weekStart: string; snapshot: unknown; note?: string; responses?: WeeklyReportResponseInput[] }) =>
     post<{ ok: true }>("/api/weekly-reports/mine/submit", body),
   week: (weekStart: string) =>

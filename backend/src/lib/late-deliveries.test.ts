@@ -55,3 +55,22 @@ test("an order the report day should have paid, missed because the report went f
   const paidReports = [sent("2026-10-25", [{ id: "7001", date: "2026-10-30", status: "Delivered", deliveredDate: "2026-11-03" }], "submitted")];
   assert.deepEqual(findLateDeliveries(paidReports, orders), []);
 });
+
+test("movedPayWeeks: carried by a sent report, or waiting for the next unsent one", async () => {
+  const { movedPayWeeks } = await import("./late-deliveries.js");
+  const row = (id: string, date: string, deliveredDate: string, extra: any = {}) => ({ id, status: "Delivered", date, deliveredDate, placedThisWeek: true, ...extra });
+  const reports = [
+    // Week of 29 Nov sent; #A (placed 4 Dec, delivered Mon 7 Dec) is its own by the pay rule: not moved.
+    sent("2026-11-29", [row("A", "2026-12-04", "2026-12-07")]),
+    // Week of 6 Dec sent and carried #B from the week before (recorded late).
+    sent("2026-12-06", [row("C", "2026-12-08", "2026-12-08"), row("B", "2026-11-30", "2026-12-02", { placedThisWeek: false, lateRecorded: true })])
+  ];
+  const orders = [
+    { id: "A", assigned_rep_id: "rep", delivered_date: "2026-12-07", created_at: "2026-12-04T10:00:00Z" },
+    { id: "B", assigned_rep_id: "rep", delivered_date: "2026-12-02", created_at: "2026-11-30T10:00:00Z" },
+    { id: "C", assigned_rep_id: "rep", delivered_date: "2026-12-08", created_at: "2026-12-08T10:00:00Z" },
+    // #D: week of 6 Dec, delivered 9 Dec, but missed by the sent 6 Dec report: next unsent week pays it.
+    { id: "D", assigned_rep_id: "rep", delivered_date: "2026-12-09", created_at: "2026-12-07T10:00:00Z" }
+  ];
+  assert.deepEqual(movedPayWeeks(reports as any, orders as any), { B: "2026-12-06", D: "2026-12-13" });
+});

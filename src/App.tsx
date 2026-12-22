@@ -26734,12 +26734,28 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     && isInPeriod(orderCreatedKey(o), managerPeriod, managerDateRange)
     && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(o)))
   ));
+  // Orders paid in another week than the pay rule gives (carried by a sent
+  // report, or waiting for the next unsent one), from the server's own
+  // late-delivery logic: { orderId: weekStart }. Without it, a delivery
+  // recorded after its report went out showed under the wrong week here.
+  const [bonusMovedWeeks, setBonusMovedWeeks] = useState<Record<string, string>>({});
+  const bonusMovedWeeksPage = activePage === "Manager Dashboard" || activePage === "Sales Rep Workspace";
+  useEffect(() => {
+    if (!bonusMovedWeeksPage) return;
+    let cancelled = false;
+    (currentRole === "Sales Rep" ? weeklyReportsApi.myPayWeeks() : weeklyReportsApi.payWeeks())
+      .then((result) => { if (!cancelled) setBonusMovedWeeks(result?.moved ?? {}); })
+      .catch((error) => { console.warn("Could not load which week pays each order; using the pay rule alone.", error); });
+    return () => { cancelled = true; };
+  }, [bonusMovedWeeksPage, currentRole, activeBranchId]);
+  const bonusPayDayOf = (o: TrackedOrder, deliveredKey: string | null | undefined = orderDeliveredKey(o)) =>
+    bonusPayDayFor(orderCreatedKey(o), deliveredKey, bonusMovedWeeks[String(o.id)]);
   // Bonus figures follow the weekly pay rule (Bright, 22 Dec 2026): an order
   // placed last week and delivered by its report Tuesday counts in LAST week,
   // as the weekly report pays it, not in the week it was delivered.
   const managerDeliveredInPeriod = onDemand(() => trackedOrders.filter((o) =>
     (o.status ?? "New") === "Delivered"
-    && isInPeriod(bonusPayDayFor(orderCreatedKey(o), orderDeliveredKey(o)) ?? undefined, managerPeriod, managerDateRange)
+    && isInPeriod(bonusPayDayOf(o) ?? undefined, managerPeriod, managerDateRange)
     && (managerProductFilterKeys.size === 0 || managerProductFilterKeys.has(productKeyForOrder(o)))
   ));
 
@@ -28630,7 +28646,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // delivered by the next Tuesday, it counts in the week it was placed.
   const bonusCoachDeliveredKey = (order: TrackedOrder) => {
     const delivered = order.deliveredDate ? normalizeDateKey(order.deliveredDate) : normalizeDateKey(order.updatedAt ?? order.createdAt ?? order.date);
-    return bonusPayDayFor(orderCreatedKey(order), delivered) ?? delivered;
+    return bonusPayDayOf(order, delivered) ?? delivered;
   };
   const bonusAdminUsers = onDemand(() => users.filter((user) => user.role === "Admin").filter((user) => {
     const deliveredThisWeek = trackedOrders.filter((order) =>

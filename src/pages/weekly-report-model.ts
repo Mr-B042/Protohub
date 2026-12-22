@@ -373,8 +373,11 @@ export function paidInReportWeek(order: { status: string; date: string; delivere
 // delivery date; when bonusWeekFor pays it in the week it was PLACED, it is
 // the Saturday of that week. So any date window that holds whole weeks
 // counts exactly the orders those weeks' reports pay.
-export function bonusPayDayFor(placedKey: string | null | undefined, deliveredKey: string | null | undefined): string | null {
+export function bonusPayDayFor(placedKey: string | null | undefined, deliveredKey: string | null | undefined, movedWeek?: string | null): string | null {
   if (!deliveredKey) return null;
+  // Carried by a sent report, or waiting for the next unsent one (server's
+  // movedPayWeeks): that report's Saturday.
+  if (movedWeek) return addDaysKey(movedWeek, 6);
   const delivered = deliveredKey.slice(0, 10);
   const week = bonusWeekFor(placedKey, delivered);
   return week && week !== sundayOfKey(delivered) ? addDaysKey(week, 6) : delivered;
