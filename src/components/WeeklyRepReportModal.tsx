@@ -236,8 +236,10 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
     ...((t?.manuallyAdjustedOrders ?? 0) > 0 ? [`${t!.manuallyAdjustedOrders} order${t!.manuallyAdjustedOrders === 1 ? " has" : "s have"} a bonus changed by hand.`] : [])
   ];
 
-  const tileDefs: Array<{ key: typeof tile; icon: ReactNode; tone: string; label: string; count: number; amount: number }> = [
-    { key: "paid", icon: <ShoppingCart />, tone: "text-blue-600", label: "All Paid Orders", count: tiles.paid.length, amount: sumOf(tiles.paid, (p) => p.total) },
+  // The tiles add up bonus BEFORE fines; Final Payable is after fines. Say so, or the two look different.
+  const finesOff = t ? (t.fines ?? 0) + carried : 0;
+  const tileDefs: Array<{ key: typeof tile; icon: ReactNode; tone: string; label: string; count: number; amount: number; note?: string }> = [
+    { key: "paid", icon: <ShoppingCart />, tone: "text-blue-600", label: "All Paid Orders", count: tiles.paid.length, amount: sumOf(tiles.paid, (p) => p.total), note: finesOff > 0 ? `before ${money(finesOff)} fines` : undefined },
     { key: "base", icon: <Database />, tone: "text-amber-500", label: "Base Bonus", count: tiles.base.length, amount: sumOf(tiles.base, (p) => p.base) },
     { key: "upsell", icon: <ArrowUpRight />, tone: "text-blue-600", label: "Upsell Bonus", count: tiles.upsell.length, amount: sumOf(tiles.upsell, (p) => p.upsell) },
     { key: "cross", icon: <Tag />, tone: "text-rose-500", label: "Cross-sell Bonus", count: tiles.cross.length, amount: sumOf(tiles.cross, (p) => p.cross) },
@@ -461,6 +463,7 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2"><span className={`whitespace-nowrap text-[13.5px] font-semibold ${tile === item.key ? "text-blue-700" : "text-gray-800 dark:text-slate-200"}`}>{item.label}</span><span className={`rounded-full px-2 text-[12px] font-bold ${tile === item.key ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-slate-300"}`}>{item.count}</span></span>
                       <strong className={`block text-[16px] font-black ${tile === item.key ? "text-blue-700" : "text-gray-900 dark:text-slate-100"}`}>{money(item.amount)}</strong>
+                      {item.note && <span className="block text-[11.5px] font-semibold text-rose-600">{item.note}</span>}
                     </span>
                   </button>
                 ))}
@@ -472,6 +475,7 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
                   <span>Showing <b className="text-blue-700">{nf(listed.length)}</b> {tileWord}</span>
                   <span className="text-gray-300">|</span>
                   <span>Total bonus: <b>{money(sumOf(tiles.paid, (p) => p.total))}</b> (Base {money(sumOf(delivered, (p) => p.base))} · Upsell {money(sumOf(delivered, (p) => p.upsell))} · Cross-sell {money(sumOf(delivered, (p) => p.cross))})</span>
+                  {t && finesOff > 0 && <span>− fines <b className="text-rose-600">{money(finesOff)}</b> = Final Payable <b className="text-emerald-700">{money(t.finalBonus)}</b></span>}
                 </div>
                 <label className="relative w-full sm:w-64">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
