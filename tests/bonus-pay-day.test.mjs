@@ -85,3 +85,15 @@ test("Rep Expansion Revenue shows the add-on bonus the weekly report pays", () =
   assert.match(line, /bonusPaidAddOns\?\.\[upsellBonusWeekStart\]/, "Add-on bonus must read the sent weekly report");
   assert.doesNotMatch(line, /row\.bonusEarned/, "no second sum of add-on bonus");
 });
+
+test("manager growth bonus: pay week + what the weekly report paid", () => {
+  // Every growth-bonus week picks orders by the week that pays them.
+  for (const call of ["paidInWeek(order, upsellBonusWeekStart, weekEnd)", "paidInWeek(order, weeklyReportWeekStart, weekEnd)", "paidInWeek(order, detailWeek, detailEnd)", "paidInWeek(order, weekStart, weekEndKey)"]) {
+    assert.ok(app.includes(call), `growth bonus must use ${call}`);
+  }
+  // The rep bonus taken off each order is the sent report's amount when there is one.
+  const fn = app.slice(app.indexOf("const expansionProfitBreakdownForOrder = ("), app.indexOf("const expansionProfitBreakdownForOrder = (") + 9000);
+  assert.match(fn, /const paidOnReport = bonusPaidByOrder\[String\(order\.id\)\]/);
+  assert.match(fn, /const commission = paidOnReport \? paidOnReport\.upsell :/);
+  assert.match(fn, /const commission = paidOnReport \? paidOnReport\.cross :/);
+});

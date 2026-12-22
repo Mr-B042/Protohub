@@ -84,3 +84,25 @@ test("paidAddOnsByWeek: upsell + cross-sell from sent reports only", async () =>
   ]);
   assert.deepEqual(paid, { "2026-12-06": { a: 13350 }, "2026-11-29": { a: 200 } });
 });
+
+test("paidAddOnsByOrder: what each sent report paid on each order it paid", async () => {
+  const { paidAddOnsByOrder } = await import("./late-deliveries.js");
+  const reports = [
+    { rep_id: "r", week_start: "2026-11-29", status: "locked", orders: [
+      // placed 4 Dec, delivered 7 Dec: paid by the 29 Nov report, at half
+      { id: "A", date: "2026-12-04", deliveredDate: "2026-12-07", status: "Delivered", placedThisWeek: true, upsellBonus: 4100, crossSellBonus: 4525 }
+    ] },
+    { rep_id: "r", week_start: "2026-12-06", status: "submitted", orders: [
+      { id: "B", date: "2026-12-08", deliveredDate: "2026-12-08", status: "Delivered", placedThisWeek: true, upsellBonus: 6600, crossSellBonus: 3950 },
+      // placed this week, delivered after the next Tuesday: not paid here
+      { id: "C", date: "2026-12-07", deliveredDate: "2026-12-20", status: "Delivered", placedThisWeek: true, upsellBonus: 500, crossSellBonus: 0 }
+    ] },
+    { rep_id: "r", week_start: "2026-12-13", status: "draft", orders: [
+      { id: "C", date: "2026-12-07", deliveredDate: "2026-12-20", status: "Delivered", placedThisWeek: false, upsellBonus: 500, crossSellBonus: 0 }
+    ] }
+  ];
+  assert.deepEqual(paidAddOnsByOrder(reports as any), {
+    A: { week: "2026-11-29", upsell: 4100, cross: 4525 },
+    B: { week: "2026-12-06", upsell: 6600, cross: 3950 }
+  });
+});

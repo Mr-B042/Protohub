@@ -174,8 +174,28 @@ export function paidAddOnsByWeek(reports: Array<{ rep_id: string; week_start: st
   return paid;
 }
 
-/** movedPayWeeks for a branch (all reps, or one), plus paidAddOnsByWeek. */
-export async function payWeeksFor(orgId: string, branchId: string, repId: string | null = null): Promise<{ moved: Record<string, string>; paidAddOns: Record<string, Record<string, number>> }> {
+/**
+ * Upsell and cross-sell bonus each SENT report paid on each order it paid:
+ * { orderId: { week, upsell, cross } } (Bright, 22 Dec 2026). The manager's
+ * growth bonus takes off this, not a second full-rate sum. Pure.
+ */
+export function paidAddOnsByOrder(reports: ReportRow[]): Record<string, { week: string; upsell: number; cross: number }> {
+  const paid: Record<string, { week: string; upsell: number; cross: number }> = {};
+  for (const report of reports) {
+    if (!SENT.has(report.status)) continue;
+    for (const order of Array.isArray(report.orders) ? report.orders : []) {
+      const delivered = String(order?.deliveredDate ?? "").slice(0, 10);
+      if (order?.status !== "Delivered" || !delivered) continue;
+      const paidHere = order?.placedThisWeek === false || order?.lateRecorded || bonusWeekFor(order?.date ?? null, delivered) === report.week_start;
+      if (!paidHere) continue;
+      paid[String(order.id)] = { week: report.week_start, upsell: Number(order?.upsellBonus) || 0, cross: Number(order?.crossSellBonus) || 0 };
+    }
+  }
+  return paid;
+}
+
+/** movedPayWeeks for a branch (all reps, or one), plus what the sent reports paid. */
+export async function payWeeksFor(orgId: string, branchId: string, repId: string | null = null): Promise<{ moved: Record<string, string>; paidAddOns: Record<string, Record<string, number>>; paidByOrder: Record<string, { week: string; upsell: number; cross: number }> }> {
   let reportsQuery = supabase.from("rep_weekly_reports").select("rep_id, week_start, status, orders:snapshot->orders, upsell:snapshot->totals->upsellBonus, cross:snapshot->totals->crossSellBonus")
     .eq("org_id", orgId).eq("branch_id", branchId).gte("week_start", FIRST_REPORT_WEEK);
   let ordersQuery = supabase.from("orders").select("id, assigned_rep_id, delivered_date, created_at").neq("launch_stage", "silent")
@@ -190,5 +210,5 @@ export async function payWeeksFor(orgId: string, branchId: string, repId: string
   if (reports.error) throw reports.error;
   if (orders.error) throw orders.error;
   const rows = (reports.data ?? []) as any[];
-  return { moved: movedPayWeeks(rows, (orders.data ?? []) as any[]), paidAddOns: paidAddOnsByWeek(rows) };
+  return { moved: movedPayWeeks(rows, (orders.data ?? []) as any[]), paidAddOns: paidAddOnsByWeek(rows), paidByOrder: paidAddOnsByOrder(rows) };
 }
