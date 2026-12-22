@@ -54,3 +54,21 @@ test("the bonus table is only ever fed pay-rule orders", () => {
   assert.ok(calls.length >= 4, "expected the bonus table calls");
   for (const arg of calls) assert.ok(["managerDeliveredInPeriod()", "delivered"].includes(arg), `bonus table fed "${arg}": pick orders with bonusPayDayFor / bonusWeekFor`);
 });
+
+// A report's paid-orders list must match its Bonus Summary (22 Dec 2026: the
+// list dropped orders delivered Sun–Tue after the week, ₦900 short).
+test("a report pays orders placed that week and delivered by the Tuesday after", () => {
+  const row = (date, deliveredDate, extra = {}) => ({ status: "Delivered", date, deliveredDate, placedThisWeek: true, ...extra });
+  assert.equal(M.paidInReportWeek(row("2026-12-06", "2026-12-15"), "2026-12-06"), true);  // Tuesday after: paid here
+  assert.equal(M.paidInReportWeek(row("2026-12-10", "2026-12-14"), "2026-12-06"), true);
+  assert.equal(M.paidInReportWeek(row("2026-12-06", "2026-12-16"), "2026-12-06"), false); // Wednesday: next week pays it
+  assert.equal(M.paidInReportWeek(row("2026-12-06", null, { status: "Failed" }), "2026-12-06"), false);
+  assert.equal(M.paidInReportWeek(row("2026-11-20", "2026-12-08", { placedThisWeek: false }), "2026-12-06"), true); // carried in
+});
+
+test("no report or bonus list picks paid orders by the bare delivery date", async () => {
+  for (const file of ["../src/components/WeeklyRepReportModal.tsx", "../src/pages/my-bonuses/SalesRepBonuses.tsx", "../src/pages/weekly-report-model.ts"]) {
+    const text = await readFile(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(text, /deliveredDate\s*>=\s*\w*\.?weekStart|inWeek\((order|named)\.delivered(Date|Key)\)/, `${file}: use paidInReportWeek()`);
+  }
+});

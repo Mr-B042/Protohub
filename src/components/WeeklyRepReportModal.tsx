@@ -7,7 +7,7 @@ import {
 import type { WeeklyRepReport, WeeklyReportCorrection } from "../lib/api";
 import type { LateSendWeek } from "./WeeklyReportParts";
 import type { SnapshotDifference, WeeklyReportSnapshot } from "../pages/weekly-report-model";
-import { CORRECTION_SECTION_LABEL } from "../pages/weekly-report-model";
+import { CORRECTION_SECTION_LABEL, paidInReportWeek } from "../pages/weekly-report-model";
 import { useProblemPopup } from "../lib/problem-popup";
 
 // Rep weekly report review window, built to Bright's image (8 Oct 2026):
@@ -137,12 +137,13 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
   const showAllIssues = () => { setOpenCheck(new Set(issues.map((row) => row.key))); checkRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   // ---------------------------------------------------------------- orders
-  const inWeek = (key: string | null) => Boolean(key && key >= weekStart && key <= weekEnd);
   const parts = (order: OrderRow) => {
     const upsell = order.upsellBonus ?? 0; const cross = order.crossSellBonus ?? 0;
     return { base: order.baseBonus ?? order.bonus - upsell - cross, upsell, cross, total: order.bonus };
   };
-  const delivered = (shown?.orders ?? []).filter((order) => order.status === "Delivered" && inWeek(order.deliveredDate));
+  // The orders this report pays, by the weekly pay rule (delivered by the
+  // report Tuesday counts), so the list adds up to the Bonus Summary.
+  const delivered = (shown?.orders ?? []).filter((order) => paidInReportWeek(order, weekStart));
   const tiles = {
     paid: delivered.filter((order) => order.bonus > 0), base: delivered.filter((order) => parts(order).base !== 0),
     upsell: delivered.filter((order) => parts(order).upsell !== 0), cross: delivered.filter((order) => parts(order).cross !== 0), zero: delivered.filter((order) => order.bonus === 0)

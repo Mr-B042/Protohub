@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck, CheckCircle2, CircleDollarSign, Layers, PackageCheck, ShoppingCart, Trophy, Truck, Users, Wallet, X } from "lucide-react";
 import type { WeeklyReportSnapshot } from "../weekly-report-model";
-import { DELIVERY_BONUS_MAIN, WEEKLY_RATE_RULE_MIN_ORDERS } from "../weekly-report-model";
+import { DELIVERY_BONUS_MAIN, WEEKLY_RATE_RULE_MIN_ORDERS, paidInReportWeek } from "../weekly-report-model";
 import {
   Bar, Empty, Kpi, LoadState, Met, PageHead, Panel, PeriodPills, StatusPill, card, pct, td, th, weekLabel,
   type PeriodKey, type Status
@@ -57,7 +57,7 @@ const sumBy = <T,>(rows: T[], pick: (r: T) => number) => rows.reduce((s, r) => s
 function weekFigures(snaps: WeeklyReportSnapshot[]) {
   const orders = sumBy(snaps, (s) => s.totals.orders);
   const delivered = sumBy(snaps, (s) => s.totals.delivered);
-  const deliveredRows = snaps.flatMap((s) => (s.orders ?? []).filter((o) => o.deliveredDate && o.deliveredDate >= s.weekStart && o.deliveredDate <= s.weekEnd));
+  const deliveredRows = snaps.flatMap((s) => (s.orders ?? []).filter((o) => paidInReportWeek(o, s.weekStart)));
   const revenue = sumBy(deliveredRows, (o) => o.amount);
   const upsells = sumBy(snaps, (s) => s.totals.upsellOrders);
   const crossSells = sumBy(snaps, (s) => s.totals.crossSellOrders);
@@ -105,7 +105,7 @@ export default function SalesRepBonuses(p: Props) {
   const rule = ruleFor(f.orders, f.rate);
   const toFull = f.orders >= WEEKLY_RATE_RULE_MIN_ORDERS && f.rate < 65 ? Math.max(0, Math.ceil(f.orders * 0.65) - f.delivered) : 0;
 
-  const deliveredRows = f.rows.filter((o) => o.deliveredDate && o.deliveredDate >= o.weekStart && o.deliveredDate <= o.weekEnd);
+  const deliveredRows = f.rows.filter((o) => paidInReportWeek(o, o.weekStart));
   const orderRows = [...f.rows].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const shownOrders = allOrders ? orderRows : orderRows.slice(0, 5);
   const upsellRows = deliveredRows.filter((o) => (o.upsellBonus ?? 0) > 0).length;
@@ -221,7 +221,7 @@ export default function SalesRepBonuses(p: Props) {
                 <thead className="bg-gray-50 dark:bg-slate-800/60"><tr>{["Order #", "Customer", "Product(s)", "Amount", "Delivered", "Bonus"].map((h, i) => <th key={h} className={`${th} ${i >= 3 ? "text-right" : ""} ${i === 4 ? "!text-center" : ""}`}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shownOrders.map((o) => {
-                    const inWeek = Boolean(o.deliveredDate && o.deliveredDate >= o.weekStart && o.deliveredDate <= o.weekEnd);
+                    const inWeek = paidInReportWeek(o, o.weekStart);
                     const failed = ["Failed", "Cancelled", "Rejected", "Returned"].includes(o.status);
                     return (
                       <tr key={`${o.weekStart}-${o.id}`} className="border-t border-gray-100 dark:border-slate-800">
