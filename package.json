@@ -17,7 +17,7 @@
     "lint:hooks": "eslint src/App.tsx src/pages/PublicOrderFormPage.tsx",
     "mock:products": "node mock-api/products-server.mjs",
     "test:products:curl": "bash scripts/test-product-api.sh",
-    "test:weekly-dialogs": "node --test tests/weekly-modal.test.mjs tests/manager-funds-edit.test.mjs",
+    "test:weekly-dialogs": "node --test tests/weekly-modal.test.mjs tests/manager-funds-edit.test.mjs tests/bonus-pay-day.test.mjs",
     "test:send-out-timer": "node --test tests/late-send-clock.test.mjs",
     "test:ad-calculator": "node --test tests/ad-calculator.test.mjs",
     "test:expense-intel": "node --test tests/expense-intel-model.test.mjs",

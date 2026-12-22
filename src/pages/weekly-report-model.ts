@@ -357,6 +357,18 @@ export function bonusWeekFor(placedKey: string | null | undefined, deliveredKey:
   return deliveredWeek;
 }
 
+// The day a delivered order counts toward pay (Bright, 22 Dec 2026: "make the
+// Manager Dashboard bonus figures follow the weekly pay rule"). Normally its
+// delivery date; when bonusWeekFor pays it in the week it was PLACED, it is
+// the Saturday of that week. So any date window that holds whole weeks
+// counts exactly the orders those weeks' reports pay.
+export function bonusPayDayFor(placedKey: string | null | undefined, deliveredKey: string | null | undefined): string | null {
+  if (!deliveredKey) return null;
+  const delivered = deliveredKey.slice(0, 10);
+  const week = bonusWeekFor(placedKey, delivered);
+  return week && week !== sundayOfKey(delivered) ? addDaysKey(week, 6) : delivered;
+}
+
 // ── Weekly delivery bonus (Bright, 30 Oct 2026) ─────────────────────────────
 // Extra, on top of the per-order bonus, from the week of 18 Oct:
 //   ₦400 per delivered order of a single product with 50+ orders at 70%+.
