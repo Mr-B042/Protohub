@@ -4098,6 +4098,9 @@ export type CartAssignmentPanel = {
   /** Only the Owner is told who is online; everyone else gets null. */
   showsPresence: boolean;
   reps: Array<{ id: string; name: string; openCarts: number; isNext: boolean; online: boolean | null }>;
+  /** "All carts to one person" (24 Dec 2026). Missing before the server has it. */
+  takeover?: { enabled: boolean; userId: string | null; userName: string | null; working: boolean };
+  takeoverCandidates?: Array<{ id: string; name: string; role: string }>;
   recentAssignments: Array<{ cartId: string; customer: string; repName: string; assignedAt: string }>;
 };
 
@@ -4119,6 +4122,8 @@ export const cartsApi = {
   assignmentRules: () => get<CartHandOutRules>("/api/carts/assignment-rules"),
   /** Who the rotation would pick next, and what each rep is carrying. */
   assignmentPanel: () => get<CartAssignmentPanel>("/api/carts/assignment-panel"),
+  /** Send every cart to one Admin / Manager (on), or back to the rotation (off). */
+  saveAssignmentTakeover: (body: { enabled: boolean; userId: string | null }) => put<{ saved: true }>("/api/carts/assignment-takeover", body),
   saveAssignmentRules: (body: {
     enabled: boolean;
     assignmentDelayMinutes: number;

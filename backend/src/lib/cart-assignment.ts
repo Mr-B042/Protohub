@@ -316,6 +316,32 @@ export const nextRepInLine = (reps: EligibleRep[]): EligibleRep | null => {
 
 export type AssignmentRun = { considered: number; assigned: number; noRepAvailable: number };
 
+/** Roles that may take every cart when the switch is on. */
+export const TAKEOVER_ROLES = ["Admin", "Manager"] as const;
+
+export type CartTakeover = { enabled: boolean; userId: string | null; user: EligibleRep | null };
+
+/**
+ * "All carts to one person" (Bright, 24 Dec 2026). On, with a chosen person who
+ * is still active, an Admin or a Manager and in the branch: every cart goes to
+ * them and the rotation is skipped. Off, or the person cannot take carts: the
+ * rotation as before.
+ */
+export async function cartTakeoverForBranch(orgId: string, branchId: string | null): Promise<CartTakeover> {
+  if (!branchId) return { enabled: false, userId: null, user: null };
+  const { data } = await supabase.from("cart_assignment_settings")
+    .select("takeover_enabled, takeover_user_id").eq("branch_id", branchId).maybeSingle();
+  const enabled = (data as any)?.takeover_enabled === true;
+  const userId = ((data as any)?.takeover_user_id as string | null) ?? null;
+  if (!enabled || !userId) return { enabled, userId, user: null };
+  const { data: person } = await supabase.from("users").select("id, name, role, active, is_demo")
+    .eq("org_id", orgId).eq("id", userId).maybeSingle();
+  const members = await userIdsInBranch(branchId);
+  const ok = person && (person as any).active !== false && (person as any).is_demo !== true
+    && (TAKEOVER_ROLES as readonly string[]).includes(String((person as any).role)) && (!members || members.has(userId));
+  return { enabled, userId, user: ok ? { id: userId, name: (person as any).name ?? "", roundRobinPosition: 0, openCarts: 0, lastAssignedAt: null } : null };
+}
+
 /**
  * Give each cart to the next rep in line (strict turn order), claim it so two
  * runs can never both win, and alert the rep. Shared by the regular hand-out
@@ -326,6 +352,7 @@ async function handOutCarts(waiting: any[], run: AssignmentRun) {
   // is kept in memory - otherwise a batch of ten carts would all see the same
   // "fewest carts" rep and pile onto that one person.
   const repCache = new Map<string, EligibleRep[]>();
+  const takeoverCache = new Map<string, CartTakeover>();
 
   for (const cart of waiting as any[]) {
     const cacheKey = `${cart.org_id}:${cart.branch_id ?? ""}`;
@@ -337,8 +364,19 @@ async function handOutCarts(waiting: any[], run: AssignmentRun) {
         repCache.set(cacheKey, []);
       }
     }
+    if (!takeoverCache.has(cacheKey)) {
+      try {
+        takeoverCache.set(cacheKey, await cartTakeoverForBranch(cart.org_id, cart.branch_id ?? null));
+      } catch (err) {
+        logger.error("cart auto-assign: could not read the all-carts switch", { error: (err as Error).message });
+        takeoverCache.set(cacheKey, { enabled: false, userId: null, user: null });
+      }
+    }
     const reps = repCache.get(cacheKey)!;
-    const rep = nextRepInLine(reps);
+    // Switch on: the chosen person takes every cart. On but they cannot take
+    // carts (left, deactivated, moved branch): fall back to the rotation.
+    const takeover = takeoverCache.get(cacheKey)!;
+    const rep = takeover.enabled && takeover.user ? takeover.user : nextRepInLine(reps);
     if (!rep) { run.noRepAvailable += 1; continue; }
 
     // ⚠️ THE `is null` GUARD IS THE WHOLE RACE PROTECTION. Two runs overlapping,

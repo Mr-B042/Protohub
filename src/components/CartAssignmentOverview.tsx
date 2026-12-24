@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, ChevronUp, ChevronRight, Clock3, RefreshCw, Settings, Timer, Users, ClipboardList, ArrowRight } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, ChevronRight, Clock3, RefreshCw, Settings, Timer, Users, ClipboardList, ArrowRight, UserCheck } from "lucide-react";
 import type { CartAssignmentPanel } from "../lib/api";
 
 type Props = {
@@ -7,6 +7,8 @@ type Props = {
   onEditRules: () => void;
   onManageOrder: () => void;
   onToggle: (enabled: boolean) => void;
+  /** "All carts to one person" switch (Bright, 24 Dec 2026). */
+  onTakeoverChange: (enabled: boolean, userId: string | null) => void;
   onCollapsedChange?: (collapsed: boolean) => void;
   saving: boolean;
   relativeTime: (value?: string | null) => string;
@@ -14,7 +16,10 @@ type Props = {
 
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
 
-export function CartAssignmentOverview({ panel, onEditRules, onManageOrder, onToggle, onCollapsedChange, saving, relativeTime }: Props) {
+export function CartAssignmentOverview({ panel, onEditRules, onManageOrder, onToggle, onTakeoverChange, onCollapsedChange, saving, relativeTime }: Props) {
+  const takeover = panel.takeover ?? { enabled: false, userId: null, userName: null, working: false };
+  const candidates = panel.takeoverCandidates ?? [];
+  const chosenId = takeover.userId ?? (candidates.find((p) => p.role === "Admin") ?? candidates[0])?.id ?? null;
   const [showAllAssignments, setShowAllAssignments] = useState(false);
   const [showAllWorkload, setShowAllWorkload] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -57,7 +62,7 @@ export function CartAssignmentOverview({ panel, onEditRules, onManageOrder, onTo
             {panel.canEditRules && (
               <button type="button" role="switch" aria-label="Automatic assignment" aria-checked={panel.active} disabled={saving}
                 onClick={() => onToggle(!panel.active)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:opacity-50 ${panel.active ? "bg-emerald-600" : "bg-slate-300"}`}>
+                className={`!min-h-0 relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:opacity-50 ${panel.active ? "bg-emerald-600" : "bg-slate-300"}`}>
                 <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${panel.active ? "left-6" : "left-1"}`} />
               </button>
             )}
@@ -74,6 +79,37 @@ export function CartAssignmentOverview({ panel, onEditRules, onManageOrder, onTo
               <strong className="text-right font-semibold">{value}</strong>
             </div>
           ))}
+        </div>
+        {/* All carts to one person: skips the rotation while on. */}
+        <div className={`mt-4 rounded-lg border px-3 py-3 text-[13px] ${takeover.enabled ? "border-amber-300 bg-amber-50" : "border-[#e7edf7] bg-[#f8fafd]"}`}>
+          <div className="flex items-center gap-3">
+            <UserCheck className="h-4 w-4 shrink-0 text-[#253e70]" aria-hidden="true" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="font-medium">All carts to one person</div>
+              <div className="mt-0.5 text-xs text-[#637393]">Skips the rotation while on</div>
+            </div>
+            {panel.canEditRules && (
+              <button type="button" role="switch" aria-label="All carts to one person" aria-checked={takeover.enabled} disabled={saving || (!takeover.enabled && !chosenId)}
+                onClick={() => onTakeoverChange(!takeover.enabled, chosenId)}
+                className={`!min-h-0 relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:opacity-50 ${takeover.enabled ? "bg-amber-500" : "bg-slate-300"}`}>
+                <span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${takeover.enabled ? "left-6" : "left-1"}`} />
+              </button>
+            )}
+          </div>
+          {panel.canEditRules ? (
+            candidates.length > 0 ? (
+              <label className="mt-2.5 block text-xs text-[#637393]">
+                Send carts to
+                <select value={chosenId ?? ""} disabled={saving} onChange={(event) => onTakeoverChange(takeover.enabled, event.target.value || null)}
+                  className="mt-1 block w-full rounded-md border border-[#cbd8ef] bg-white px-2 py-1.5 text-[13px] font-medium text-[#172543]">
+                  {candidates.map((person) => <option key={person.id} value={person.id}>{person.name} ({person.role})</option>)}
+                </select>
+              </label>
+            ) : <p className="mb-0 mt-2 text-xs text-[#637393]">No active Admin or Manager in this branch to send carts to.</p>
+          ) : null}
+          {takeover.enabled && (takeover.working
+            ? <p className="mb-0 mt-2 text-xs font-semibold text-amber-800">Every new cart goes to {takeover.userName ?? "the chosen person"}. Turn off to go back to the rotation.</p>
+            : <p className="mb-0 mt-2 text-xs font-semibold text-rose-700">{takeover.userName ?? "The chosen person"} can't take carts now (not active, or not in this branch), so the rotation is being used. Pick someone else.</p>)}
         </div>
         {panel.active && !panel.windowOpenNow && <p className="mb-0 mt-4 text-[11px] text-amber-700">Assignment resumes during working hours.</p>}
         {panel.canEditRules && (
