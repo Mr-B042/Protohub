@@ -32,8 +32,10 @@ import { silentFilterFor } from "../lib/product-launch.js";
 import {
   CLOSING_RUSH_WAIT_MINUTES, CLOSING_RUSH_WINDOW_MINUTES,
   DEFAULT_ASSIGNMENT_RULES, assignmentRulesForBranch, cartCanBecomeOrder,
-  eligibleReps, hasReachablePhone, isAssignmentWindowOpen, nextRepInLine
+  eligibleReps, hasReachablePhone, isAssignmentWindowOpen, nextRepInLine,
+  cartTakeoverForBranch, TAKEOVER_ROLES
 } from "../lib/cart-assignment.js";
+import { userIdsInBranch } from "../lib/branch-membership.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -3509,7 +3511,14 @@ router.get("/assignment-panel", requireRole("Owner", "Admin", "Manager"), async 
 
     const rules = branchId ? await assignmentRulesForBranch(branchId) : DEFAULT_ASSIGNMENT_RULES;
     const reps = await eligibleReps(orgId, branchId);
+    const takeover = await cartTakeoverForBranch(orgId, branchId);
     const next = nextRepInLine(reps);
+    // Who may take every cart: active Admins and Managers in this branch.
+    const { data: staff } = await supabase.from("users").select("id, name, role")
+      .eq("org_id", orgId).eq("active", true).eq("is_demo", false).in("role", [...TAKEOVER_ROLES]).order("name");
+    const branchMembers = branchId ? await userIdsInBranch(branchId) : null;
+    const takeoverCandidates = ((staff ?? []) as any[]).filter((u) => !branchMembers || branchMembers.has(u.id))
+      .map((u) => ({ id: u.id as string, name: (u.name ?? "") as string, role: u.role as string }));
     const { count: totalReps, error: totalRepsError } = await supabase
       .from("users")
       .select("id", { count: "exact", head: true })
@@ -3555,7 +3564,8 @@ router.get("/assignment-panel", requireRole("Owner", "Admin", "Manager"), async 
       .limit(8);
     if (branchId) recentQuery = recentQuery.eq("branch_id", branchId);
     const { data: recent } = await recentQuery;
-    const repNames = new Map(reps.map((rep) => [rep.id, rep.name]));
+    const repNames = new Map<string, string>(reps.map((rep) => [rep.id, rep.name]));
+    for (const person of takeoverCandidates) if (!repNames.has(person.id)) repNames.set(person.id, person.name);
 
     res.json({
       active: rules.enabled,
@@ -3569,6 +3579,15 @@ router.get("/assignment-panel", requireRole("Owner", "Admin", "Manager"), async 
       canEditRules: ["Owner", "Admin"].includes(req.user!.role),
       eligibleReps: reps.length,
       totalReps: totalReps ?? reps.length,
+      // "All carts to one person" switch (Bright, 24 Dec 2026).
+      takeover: {
+        enabled: takeover.enabled,
+        userId: takeover.userId,
+        userName: takeover.user?.name ?? takeoverCandidates.find((p) => p.id === takeover.userId)?.name ?? null,
+        // On, but the person cannot take carts any more: the rotation is used.
+        working: takeover.enabled && takeover.user !== null
+      },
+      takeoverCandidates,
       unassignedCarts: unassigned,
       showsPresence: isOwner,
       // ⚠️ LISTED IN TURN ORDER, THE SAME ORDER THEY WILL BE PICKED IN.
@@ -3644,6 +3663,36 @@ router.put("/assignment-rules", requireRole("Owner", "Admin"), async (req, res) 
     })
     .eq("branch_id", branchId)
     .eq("org_id", req.user!.orgId);
+  if (error) { res.status(500).json({ error: error.message }); return; }
+  res.json({ saved: true });
+});
+
+/**
+ * "All carts to one person" (Bright, 24 Dec 2026): on, every cart in the branch
+ * goes to the chosen Admin or Manager instead of the rotation; off, back to the
+ * rotation. Carts already handed out stay where they are.
+ * Owner and Admin, like the other hand-out rules.
+ */
+router.put("/assignment-takeover", requireRole("Owner", "Admin"), async (req, res) => {
+  const parsed = z.object({ enabled: z.boolean(), userId: z.string().uuid().nullable() }).strict().safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  const branchId = req.user!.branchId;
+  if (!branchId) { res.status(400).json({ error: "Open a branch before changing its rules." }); return; }
+  const orgId = req.user!.orgId;
+  const { enabled, userId } = parsed.data;
+  if (enabled && !userId) { res.status(400).json({ error: "Pick who should get the carts before turning this on." }); return; }
+  if (userId) {
+    const { data: person } = await supabase.from("users").select("id, role, active, is_demo").eq("org_id", orgId).eq("id", userId).maybeSingle();
+    const members = await userIdsInBranch(branchId);
+    if (!person || (person as any).active === false || (person as any).is_demo === true
+      || !(TAKEOVER_ROLES as readonly string[]).includes(String((person as any).role)) || (members && !members.has(userId))) {
+      res.status(400).json({ error: "That person can't take carts. Pick an active Admin or Manager in this branch." });
+      return;
+    }
+  }
+  const { error } = await supabase.from("cart_assignment_settings")
+    .update({ takeover_enabled: enabled, takeover_user_id: userId, updated_at: new Date().toISOString(), updated_by: req.user!.id })
+    .eq("branch_id", branchId).eq("org_id", orgId);
   if (error) { res.status(500).json({ error: error.message }); return; }
   res.json({ saved: true });
 });

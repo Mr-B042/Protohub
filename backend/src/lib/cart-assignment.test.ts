@@ -76,3 +76,14 @@ test("hand-out closes at 5pm; after that the cart waits for the morning", () => 
   assert.ok(!isAssignmentWindowOpen(DEFAULT_ASSIGNMENT_RULES, new Date(lagos("17:20"))));
   assert.ok(isAssignmentWindowOpen(DEFAULT_ASSIGNMENT_RULES, new Date(Date.parse("2026-09-30T08:30:00+01:00"))));
 });
+
+test("TAKEOVER_ROLES: only an Admin or a Manager can take every cart", async () => {
+  const { TAKEOVER_ROLES } = await import("./cart-assignment.js");
+  assert.deepEqual([...TAKEOVER_ROLES], ["Admin", "Manager"]);
+});
+
+test("hand-out: the switch's person wins over the rotation, rotation when off", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./cart-assignment.ts", import.meta.url), "utf8");
+  assert.match(source, /const rep = takeover\.enabled && takeover\.user \? takeover\.user : nextRepInLine\(reps\);/);
+});

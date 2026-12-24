@@ -9376,6 +9376,20 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       .finally(() => setSavingCartRules(false));
   };
 
+  // "All carts to one person" (Bright, 24 Dec 2026).
+  const saveCartTakeover = (enabled: boolean, userId: string | null) => {
+    if (!cartAssignmentPanel?.canEditRules) return;
+    setSavingCartRules(true);
+    cartsApi.saveAssignmentTakeover({ enabled, userId })
+      .then(() => {
+        const name = cartAssignmentPanel.takeoverCandidates?.find((p) => p.id === userId)?.name;
+        showToast(enabled ? `Every new cart now goes to ${name ?? "the chosen person"}.` : "Carts are back on the rotation.");
+        return cartsApi.assignmentPanel().then(setCartAssignmentPanel);
+      })
+      .catch((err: any) => showToast(`Could not change who gets the carts: ${err?.message ?? "please retry"}.`))
+      .finally(() => setSavingCartRules(false));
+  };
+
   const openAddBranch = () => {
     setNewBranchCountry("");
     setNewBranchName("");
@@ -84016,6 +84030,7 @@ ${waybillLineItems(w).length > 1
                     onEditRules={openCartAssignmentRules}
                     onManageOrder={() => handleNavClick("Round-Robin")}
                     onToggle={toggleCartAssignment}
+                    onTakeoverChange={saveCartTakeover}
                     onCollapsedChange={setCartAssignmentSidebarCollapsed}
                     saving={savingCartRules}
                     relativeTime={relativeMinutesLabel}
