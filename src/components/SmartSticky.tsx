@@ -45,7 +45,7 @@ const isOff = (el: Element) => Boolean(el.closest('[data-smart-sticky="off"]'));
 const visible = (el: HTMLElement) => el.offsetParent !== null || getComputedStyle(el).position === "fixed";
 
 /** Nearest ancestor that scrolls vertically (null = the page / window). */
-function verticalScroller(el: HTMLElement): HTMLElement | null {
+export function verticalScroller(el: HTMLElement): HTMLElement | null {
   let node = el.parentElement;
   while (node && node !== document.body) {
     const s = getComputedStyle(node);
@@ -68,7 +68,7 @@ function horizontalScroller(el: HTMLElement): HTMLElement | null {
 }
 
 /** The top line of a scrolling area: below its own fixed/sticky header (the app top bar on the page). */
-function topLine(scroller: HTMLElement | null): number {
+export function topLine(scroller: HTMLElement | null): number {
   const top = scroller ? scroller.getBoundingClientRect().top : 0;
   const rect = scroller ? scroller.getBoundingClientRect() : { left: 0, width: window.innerWidth };
   const probeX = rect.left + rect.width / 2;

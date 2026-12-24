@@ -301,6 +301,7 @@ import {
 , currencySymbol, nairaSuffix, setActiveNairaRate } from "./lib/money-privacy";
 import { lazyPage } from "./lib/lazy-page";
 import TelegramConnectCard from "./components/TelegramConnectCard";
+import NotificationsCenter from "./components/NotificationsCenter";
 import type { ProductsStockPage as ProductsStockPageType } from "./components/products-stock/ProductsStockPage";
 
 // ── Pages loaded on demand (30 Oct 2026, see lib/lazy-page.tsx) ──
@@ -98059,219 +98060,65 @@ ${waybillLineItems(w).length > 1
 
             </div>
           ) : activePage === "Notifications" ? (
-            <div className="space-y-6">
-              <header className="flex flex-col gap-1">
-                <h1 className="text-2xl font-bold text-[#1F8FE0]">Notifications</h1>
-                <p className="text-sm font-medium text-gray-500">Stay updated on orders, status changes, and important activities</p>
+            <div className="space-y-5">
+              <header className="flex flex-wrap items-center gap-4">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1F8FE0] to-violet-500 text-white shadow-lg shadow-blue-500/20"><Bell className="h-6 w-6" /></span>
+                <div className="min-w-0">
+                  <h1 className="text-2xl font-black text-gray-900 dark:text-white">Notifications</h1>
+                  <p className="text-sm font-medium text-gray-500">Stay updated on orders, status changes, and important activities</p>
+                </div>
               </header>
               {/* Telegram (Bright, 6 Nov 2026): every staff member can link their own. */}
               <TelegramConnectCard onToast={showToast} />
 
               <DataErrorBanner />
               {dataLoading && <TableSkeleton cols={3} rows={4} />}
-              <div className={dataLoading ? "hidden" : "space-y-6 lg:space-y-8"}>
-              {/* Period + product filter row */}
-              <div className="flex flex-col gap-2 mb-4">
-                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
-                  {/* Period pills - 4-column grid on mobile, inline strip on desktop */}
-                  <div className="grid grid-cols-4 sm:inline-flex items-center bg-gray-100 p-1 rounded-lg">
-                    {periods.map((item) => (
-                      <button
-                        key={item}
-                        className={`!min-h-0 px-2 py-2 sm:px-3 sm:py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors text-center leading-tight ${notificationsPeriod === item ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
-                        onClick={() => handleNotificationsPeriodChange(item)}
-                      >{item}</button>
-                    ))}
-                  </div>
-                  {/* Date range - full width on mobile */}
-                  <div className="relative w-full sm:w-auto">
-                    <button
-                      className="!min-h-0 w-full sm:w-auto inline-flex items-center gap-2 px-3 py-2.5 sm:py-1.5 text-sm font-medium border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
-                      onClick={() => setShowNotificationsDateRange((v) => !v)}
-                    >
-                      <CalendarDays className="w-4 h-4" /> {notificationsPeriod === "Custom" ? "Edit date range" : "Pick a date range"}
-                    </button>
-                    {showNotificationsDateRange && renderDateRangeCalendar("notifications-date-range-panel", notificationsDateRange, setNotificationsDateRange, applyNotificationsDateRange, () => setShowNotificationsDateRange(false))}
-                  </div>
-                  {renderProductFilter(notificationProductIds, setNotificationProductIds, showNotificationProductFilter, setShowNotificationProductFilter)}
-                </div>
-                {renderWeekNav(notificationsNavStart, setNotificationsNavStart, notificationsNavSpan, setNotificationsNavSpan, setNotificationsPeriod, setNotificationsDateRange, notificationsPeriod, notificationsDateRange)}
-              </div>
-
-              {(() => {
-                // Apply period + product filter to system notifications
-                const scopedNotifications = systemNotifications
-                  .filter((n) => isInPeriod(n.createdAt, notificationsPeriod, notificationsDateRange))
-                  .filter((n) => notificationProductIds.size === 0 || (n.productId ? notificationProductIds.has(n.productId) : false));
-                const scopedUnread = scopedNotifications.filter((n) => !n.read).length;
-                const scopedReadCount = scopedNotifications.filter((n) => n.read).length;
-                const visibleList = notificationFilter === "Unread" ? scopedNotifications.filter((n) => !n.read) : scopedNotifications;
-                const perPage = 25;
-                const totalPages = Math.max(1, Math.ceil(visibleList.length / perPage));
-                const safePage = Math.min(notifPage, totalPages);
-                const pageSlice = visibleList.slice((safePage - 1) * perPage, safePage * perPage);
-                const startIdx = (safePage - 1) * perPage + 1;
-                const endIdx = Math.min(safePage * perPage, visibleList.length);
-                return (<>
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <nav className="grid grid-cols-2 sm:inline-flex items-center gap-1 bg-gray-100 p-1 rounded-lg w-full sm:w-auto">
-                  {(["All", "Unread"] as NotificationFilter[]).map((filter) => (
-                    <button
-                      key={filter}
-                      data-testid={`notification-filter-${slugify(filter)}`}
-                      className={`px-4 py-1.5 rounded-md text-sm font-bold transition-all duration-200 ${notificationFilter === filter ? "bg-white text-[#1F8FE0] shadow-sm" : "text-gray-500 hover:text-gray-700 hover:bg-gray-200"}`}
-                      onClick={() => { setNotificationFilter(filter); setNotifPage(1); }}
-                    >
-                      {filter}
-                    </button>
-                  ))}
-                </nav>
-                <button className="flex w-full sm:w-auto items-center justify-center gap-2 px-3 py-2 sm:py-1.5 rounded-lg border border-gray-200 text-sm font-semibold text-gray-500 hover:bg-gray-50 transition-colors disabled:opacity-40" disabled={scopedReadCount === 0} onClick={() => { const prev = systemNotifications; setSystemNotifications((p) => p.filter((n) => !n.read)); setNotifPage(1); void clearDeliveredPushNotifications(); showToast("Read notifications deleted."); notificationsApi.deleteRead().catch((err: any) => { setSystemNotifications(prev); showToast(`Failed to delete: ${err.message}`); }); }}><Trash2 className="w-4 h-4" /> Delete read</button>
-              </div>
-
-              {scopedNotifications.length === 0 ? (
-                    <section className="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col items-center justify-center py-20 gap-3">
-                      <span className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center text-gray-400"><Bell className="w-6 h-6" /></span>
-                      <h2 className="text-base font-bold text-gray-700">No notifications in this period</h2>
-                      <p className="text-sm text-gray-400">Try a wider period, or wait for new system events.</p>
-                    </section>
-              ) : (
-                <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-5 py-4 border-b border-gray-100">
-                    <div>
-                      <h2 className="text-sm font-bold text-gray-800">System Notifications</h2>
-                      <p className="text-xs text-gray-400">{scopedUnread} unread · {scopedNotifications.length} in period</p>
-                    </div>
-                    {scopedUnread > 0 && <button className="text-xs font-semibold text-[#1F8FE0] hover:underline text-left sm:text-right" onClick={markAllNotificationsRead}>Mark all read</button>}
-                  </div>
-                  <ul className="divide-y divide-gray-100">
-                    {pageSlice.map((n) => {
-                      const isOrder = n.type.startsWith("order_");
-                      const iconCls = n.type === "low_stock" ? "bg-amber-100 text-amber-600"
-                        : n.type === "remittance_overdue" ? "bg-red-100 text-red-600"
-                        : n.type === "order_new" ? "bg-blue-100 text-blue-600"
-                        : n.type === "order_confirmed" ? "bg-emerald-100 text-emerald-600"
-                        : n.type === "order_delivered" ? "bg-green-100 text-green-600"
-                        : n.type === "order_cancelled" ? "bg-red-100 text-red-600"
-                        : "bg-gray-100 text-gray-500";
-                      const IconEl = n.type === "low_stock" ? AlertTriangle : isOrder ? ShoppingBag : Bell;
-                      const isExpanded = expandedNotificationId === n.id;
-                      const product = n.productId ? products.find((p) => p.id === n.productId) : undefined;
-                      const handleRowClick = () => {
-                        if (!n.read) markOneNotificationRead(n.id);
-                        navigateToNotificationTarget(n);
-                      };
-                      return (
-                        <li key={n.id} className={`${!n.read ? "bg-blue-50/40" : ""}`}>
-                          <div
-                            className="flex items-start gap-3 px-4 sm:px-5 py-4 cursor-pointer hover:bg-gray-50 transition-colors"
-                            onClick={handleRowClick}
+              <div className={dataLoading ? "hidden" : ""}>
+                {/* Search, kinds, tiles, day groups (Bright, 24 Dec 2026). */}
+                <NotificationsCenter
+                  notifications={systemNotifications
+                    .filter((n) => isInPeriod(n.createdAt, notificationsPeriod, notificationsDateRange))
+                    .filter((n) => notificationProductIds.size === 0 || (n.productId ? notificationProductIds.has(n.productId) : false))}
+                  filter={notificationFilter}
+                  onFilterChange={(filter) => { setNotificationFilter(filter); setNotifPage(1); }}
+                  page={notifPage}
+                  onPageChange={setNotifPage}
+                  expandedId={expandedNotificationId}
+                  onExpandedChange={setExpandedNotificationId}
+                  productName={(productId) => products.find((p) => p.id === productId)?.name}
+                  formatMoment={(value) => formatMoment(value)}
+                  onOpen={(n) => navigateToNotificationTarget(n as SystemNotification)}
+                  openLabel="Open destination"
+                  onMarkRead={markOneNotificationRead}
+                  onMarkAllRead={markAllNotificationsRead}
+                  onDeleteRead={() => { const prev = systemNotifications; setSystemNotifications((p) => p.filter((n) => !n.read)); setNotifPage(1); void clearDeliveredPushNotifications(); showToast("Read notifications deleted."); notificationsApi.deleteRead().catch((err: any) => { setSystemNotifications(prev); showToast(`Failed to delete: ${err.message}`); }); }}
+                  periodControls={
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                        <div className="grid grid-cols-4 items-center rounded-lg bg-gray-100 p-1 sm:inline-flex">
+                          {periods.map((item) => (
+                            <button
+                              key={item}
+                              className={`!min-h-0 px-2 py-2 sm:px-3 sm:py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors text-center leading-tight ${notificationsPeriod === item ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
+                              onClick={() => handleNotificationsPeriodChange(item)}
+                            >{item}</button>
+                          ))}
+                        </div>
+                        <div className="relative w-full sm:w-auto">
+                          <button
+                            className="!min-h-0 w-full sm:w-auto inline-flex items-center gap-2 px-3 py-2.5 sm:py-1.5 text-sm font-medium border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                            onClick={() => setShowNotificationsDateRange((v) => !v)}
                           >
-                            <span className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${iconCls}`}>
-                              <IconEl className="w-4 h-4" />
-                            </span>
-                            <div className="flex-1 min-w-0">
-                              {n.title && <p className={`text-xs font-bold uppercase tracking-wider ${!n.read ? "text-gray-700" : "text-gray-500"}`}>{n.title}</p>}
-                              <p className={`text-sm break-words ${!n.read ? "font-semibold text-gray-900" : "text-gray-700"}`}>{n.message}</p>
-                              <p className="text-xs text-gray-400 mt-0.5">{formatMoment(n.createdAt)}</p>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0 mt-1">
-                              {!n.read && <span className="w-2 h-2 rounded-full bg-[#1F8FE0]" aria-label="Unread" />}
-                              <button
-                                type="button"
-                                className="!min-h-0 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                                aria-label={isExpanded ? "Collapse notification details" : "Expand notification details"}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setExpandedNotificationId(isExpanded ? null : n.id);
-                                  if (!n.read) markOneNotificationRead(n.id);
-                                }}
-                              >
-                                <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
-                              </button>
-                            </div>
-                          </div>
-
-                          {isExpanded && (
-                            <div className="px-4 sm:px-5 py-4 bg-gray-50 border-t border-gray-100 space-y-3">
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                                <div>
-                                  <span className="block text-gray-400 font-bold uppercase tracking-wider">Type</span>
-                                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold mt-1 ${iconCls}`}>{n.type}</span>
-                                </div>
-                                <div>
-                                  <span className="block text-gray-400 font-bold uppercase tracking-wider">Created</span>
-                                  <span className="block text-gray-700 font-medium mt-1">{formatMoment(n.createdAt)}</span>
-                                </div>
-                                {n.orderId && (
-                                  <div>
-                                    <span className="block text-gray-400 font-bold uppercase tracking-wider">Order</span>
-                                    <span className="block text-gray-700 font-mono mt-1">{n.orderId}</span>
-                                  </div>
-                                )}
-                                {product && (
-                                  <div>
-                                    <span className="block text-gray-400 font-bold uppercase tracking-wider">Product</span>
-                                    <span className="block text-gray-700 font-medium mt-1">{product.name}</span>
-                                  </div>
-                                )}
-                                <div className="sm:col-span-2">
-                                  <span className="block text-gray-400 font-bold uppercase tracking-wider">Full message</span>
-                                  <p className="text-gray-800 mt-1 leading-snug whitespace-pre-wrap">{n.message}</p>
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <span className="block text-gray-400 font-bold uppercase tracking-wider">ID</span>
-                                  <span className="block text-gray-500 font-mono text-[11px] mt-1 truncate">{n.id}</span>
-                                </div>
-                              </div>
-                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-gray-200">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <button
-                                    className="!min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#1F8FE0] text-white rounded-md hover:bg-blue-700 transition-colors"
-                                    onClick={(e) => { e.stopPropagation(); navigateToNotificationTarget(n); }}
-                                  >
-                                    Open destination <ArrowRight className="w-3.5 h-3.5" />
-                                  </button>
-                                  {n.read ? (
-                                    <span className="text-[11px] text-gray-400 italic">Read</span>
-                                  ) : (
-                                    <button
-                                      className="!min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-200 bg-white text-gray-700 rounded-md hover:bg-gray-100 transition-colors"
-                                      onClick={(e) => { e.stopPropagation(); markOneNotificationRead(n.id); }}
-                                    >
-                                      Mark as read
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="flex items-center justify-end">
-                                  <button
-                                    className="!min-h-0 text-[11px] font-semibold text-gray-500 hover:text-gray-700"
-                                    onClick={(e) => { e.stopPropagation(); setExpandedNotificationId(null); }}
-                                  >
-                                    Collapse
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {totalPages > 1 && (
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-5 py-3 border-t border-gray-100 text-xs text-gray-500">
-                      <span>Showing {startIdx}–{endIdx} of {visibleList.length}</span>
-                      <div className="flex items-center gap-1 flex-wrap sm:justify-end">
-                        <button className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40" disabled={safePage <= 1} onClick={() => setNotifPage(safePage - 1)}>Prev</button>
-                        {Array.from({ length: totalPages }, (_, i) => i + 1).filter((p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1).reduce<(number | "…")[]>((acc, p) => { if (acc.length > 0) { const last = acc[acc.length - 1]; if (typeof last === "number" && p - last > 1) acc.push("…"); } acc.push(p); return acc; }, []).map((p, i) => typeof p === "string" ? <span key={`e${i}`} className="px-1">…</span> : <button key={p} className={`px-2 py-1 rounded border ${p === safePage ? "bg-[#1F8FE0] text-white border-[#1F8FE0]" : "border-gray-200 hover:bg-gray-50"}`} onClick={() => setNotifPage(p)}>{p}</button>)}
-                        <button className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40" disabled={safePage >= totalPages} onClick={() => setNotifPage(safePage + 1)}>Next</button>
+                            <CalendarDays className="w-4 h-4" /> {notificationsPeriod === "Custom" ? "Edit date range" : "Pick a date range"}
+                          </button>
+                          {showNotificationsDateRange && renderDateRangeCalendar("notifications-date-range-panel", notificationsDateRange, setNotificationsDateRange, applyNotificationsDateRange, () => setShowNotificationsDateRange(false))}
+                        </div>
+                        {renderProductFilter(notificationProductIds, setNotificationProductIds, showNotificationProductFilter, setShowNotificationProductFilter)}
                       </div>
+                      {renderWeekNav(notificationsNavStart, setNotificationsNavStart, notificationsNavSpan, setNotificationsNavSpan, setNotificationsPeriod, setNotificationsDateRange, notificationsPeriod, notificationsDateRange)}
                     </div>
-                  )}
-                </section>
-              )}
-              </>);
-              })()}
+                  }
+                />
               </div>
             </div>
           ) : activePage === "WhatsApp" ? (
