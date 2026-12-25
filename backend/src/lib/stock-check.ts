@@ -10,6 +10,7 @@ import { addDays, isWorkingDay, lagosDay, weekStartOf, type BonusSettings } from
 import { hubDay, type HubDay, type StockCheckSettings } from "./stock-check-rules.js";
 import { differences, phraseKey, readPaste, type CountLine, type Difference, type ReadLine } from "./stock-paste-match.js";
 import { copiedCounts } from "./stock-check-copied.js";
+import { finePauseMessage, finePauseOn, finesPausedOn } from "./fine-pause.js";
 
 const PAGE = 1000;
 
@@ -255,6 +256,8 @@ export async function decideCopied(orgId: string, user: { name: string | null },
   const bonusSettings = await bonusSettingsFor(orgId);
   const s = checkSettings(bonusSettings);
   if (input.fine && input.date < s.from) throw new BonusError(400, "That day was before the stock check started counting, so it cannot be fined.");
+  const pause = input.fine ? finePauseOn(input.date) : null;
+  if (pause) throw new BonusError(400, finePauseMessage(pause));
   const list = (await pastesOn(orgId, input.date, input.hubId));
   if (!copiedOf(list)) throw new BonusError(404, "There is nothing to decide for that agent on that day any more.");
   const [hub] = (await hubsWithStock(orgId, [input.hubId])).filter((row) => row.id === input.hubId);
@@ -473,7 +476,7 @@ async function chargeDayFor(orgId: string, dateKey: string, nowMs: number) {
     if (day.owesMissed) rows.push({ ...base, kind: "missed" });
     if (day.owesMismatch) rows.push({ ...base, kind: "mismatch" });
   }
-  if (!rows.length) return 0;
+  if (!rows.length || finesPausedOn(dateKey)) return 0;
   // Insert-only: a charge already written (or cancelled) is left alone.
   const { data, error } = await supabase.from("stock_check_charges").upsert(rows, { onConflict: "agent_location_id,check_date,kind", ignoreDuplicates: true }).select("id");
   if (error) throw error;

@@ -13,6 +13,7 @@ import { lagosDay, type PhoneCheck } from "./call-recorder-health-model.js";
 import {
   RECORDER_FINE_AMOUNT, RECORDER_FINE_FROM, RECORDER_FINE_TYPE, judgeDay, slotState, workSlot, type SlotState
 } from "./call-recorder-fine-model.js";
+import { finesPausedOn } from "./fine-pause.js";
 
 const CALLER_ROLES = ["Sales Rep", "Recovery Rep", "Sales Closer"];
 const SYSTEM_NAME = "Automatic (Call Recording)";
@@ -98,11 +99,12 @@ export async function closeRecorderDays(now = Date.now()): Promise<number> {
     if (judged.has(key)) continue;
     const freeDay = firstDay.get(d.user) === d.day;
     const verdict = judgeDay(d.states, worked.has(`${d.user}|${d.day}`));
-    const fine = verdict.fine && !freeDay;
+    const paused = finesPausedOn(d.day);
+    const fine = verdict.fine && !freeDay && !paused;
     // Claim the day first: a second run (or server) never charges it twice.
     const claim = await supabase.from("call_recorder_fines").upsert({
       org_id: d.org, user_id: d.user, day: d.day, off_minutes: verdict.offMinutes, no_phone: verdict.noPhone,
-      amount: fine ? RECORDER_FINE_AMOUNT : 0, reason: fine ? verdict.reason : freeDay && verdict.fine ? `${verdict.reason} (first day: not charged)` : null
+      amount: fine ? RECORDER_FINE_AMOUNT : 0, reason: fine ? verdict.reason : freeDay && verdict.fine ? `${verdict.reason} (first day: not charged)` : paused && verdict.fine ? `${verdict.reason} (fines paused: not charged)` : null
     }, { onConflict: "org_id,user_id,day", ignoreDuplicates: true }).select("user_id");
     if (claim.error) { logger.warn("call recorder fines: claim failed", { error: claim.error.message }); continue; }
     if (!claim.data?.length || !fine) continue;

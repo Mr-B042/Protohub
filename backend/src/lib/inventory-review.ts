@@ -11,6 +11,7 @@
 import { supabase } from "./supabase.js";
 import { addDays, atHourMs, lagosDay, weekStartOf, type BonusSettings } from "./logistics-bonus-rules.js";
 import { daysEnteredLate, receivedTooFast, reviewDeduction, reviewProblem, type ReviewInput } from "./waybill-check-rules.js";
+import { finesPausedBetween, finesPausedOn } from "./fine-pause.js";
 
 const PAGE = 1000;
 
@@ -104,6 +105,9 @@ export async function runWaybillChecks(orgId: string, nowMs: number, settings: B
       detail: { lines: list.length, pieces: list.reduce((sum, send) => sum + Number(send.qty ?? 0), 0), products: [...products].slice(0, 20).map(([name, qty]) => ({ name, qty })) } });
   }
 
+  const due = rows.filter((row) => !finesPausedOn(String(row.flag_date)));
+  rows.length = 0;
+  rows.push(...due);
   let written = 0;
   for (let i = 0; i < rows.length; i += 500) {
     const { data, error } = await supabase.from("waybill_check_flags").upsert(rows.slice(i, i + 500), { onConflict: "org_id,kind,ref_key", ignoreDuplicates: true }).select("id");
@@ -186,7 +190,8 @@ export async function saveReview(orgId: string, settings: BonusSettings, person:
   if (existing?.status === "locked") throw new ReviewError(409, "The Owner has locked this week. Only the Owner can reopen it.");
   const accuracyNote = input.accuracy < 100 ? String(input.accuracyNote ?? "").trim().slice(0, 1000) : (String(input.accuracyNote ?? "").trim().slice(0, 1000) || null);
   const speedNote = input.speed < 100 ? String(input.speedNote ?? "").trim().slice(0, 1000) : (String(input.speedNote ?? "").trim().slice(0, 1000) || null);
-  const deduction = reviewDeduction(input.accuracy, input.speed, settings.reviewDeduction);
+  // A week that touches the fines pause is scored but costs nothing.
+  const deduction = finesPausedBetween(weekStart, addDays(weekStart, 6)) ? 0 : reviewDeduction(input.accuracy, input.speed, settings.reviewDeduction);
   const history = [...(Array.isArray(existing?.history) ? existing!.history : []), step(actor, existing ? "changed" : "scored", { accuracy: input.accuracy, speed: input.speed, deduction })];
   const now = new Date().toISOString();
   const { data, error } = await supabase.from("inventory_weekly_reviews").upsert({

@@ -3,6 +3,7 @@ import { logger } from "./logger.js";
 import { classifyFollowUpOutcome } from "./follow-up-outcomes.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { AUTO_APPROVED_BY, approvePendingCartLogMisses, reflectApprovedMisses } from "./missed-log-approval.js";
+import { finePauseMessage, finePauseOn, finesPausedOn } from "./fine-pause.js";
 
 // Orders in these raw statuses are the daily follow-up obligation set (mirrors the
 // Follow-up Queue page). Delivered / Cancelled / Failed are terminal — no obligation.
@@ -364,6 +365,7 @@ async function recordFollowUpMisses(orgId: string, dateKey?: string): Promise<{ 
   const key = dateKey ?? lagosDateKey(new Date());
   if (!isWorkingDay(key)) return { recorded: 0 };
   if (key < FOLLOW_UP_KPI_START_DATE) return { recorded: 0 }; // before go-live → never charged
+  if (finesPausedOn(key)) return { recorded: 0 }; // fines paused (lib/fine-pause.ts)
   const board = await computeBoard(orgId, key);
   // One miss row per owed slot. Chase orders can owe up to 2 (morning + later);
   // a normal order owes one "day". Slot is part of the unique key.
@@ -415,6 +417,11 @@ export async function approveFollowUpMiss(orgId: string, miss: FollowUpMissRow, 
     .maybeSingle();
   if (error) throw error;
   if (!claimed) return false;
+  const pause = finePauseOn(String(miss.miss_date));
+  if (pause) {
+    await supabase.from("follow_up_misses").update({ state: "pending", reviewed_by: null, reviewed_at: null }).eq("id", miss.id);
+    throw Object.assign(new Error(finePauseMessage(pause)), { status: 400 });
+  }
   // The ₦50 charge itself (the existing payroll/bonus deduction path), in the payroll month of the miss.
   const { data: penalty, error: penaltyError } = await supabase
     .from("rep_penalties")
@@ -463,6 +470,12 @@ export async function approvePendingFollowUpMisses(orgId: string): Promise<{ app
   const responsible = await activeRepIdsFor(orgId, Array.from(new Set(rows.map((row) => row.rep_id).filter(Boolean))) as string[]);
   const approved: FollowUpMissRow[] = [];
   for (const miss of rows) {
+    if (finesPausedOn(String(miss.miss_date))) {
+      // Recorded before the pause was set: cleared, never charged.
+      await supabase.from("follow_up_misses").update({ state: "waived", reviewed_by: "Fines paused", reviewed_at: new Date().toISOString() })
+        .eq("id", miss.id).eq("org_id", orgId).eq("state", "pending");
+      continue;
+    }
     if (!miss.rep_id || !responsible.has(miss.rep_id)) continue;
     if (await approveFollowUpMiss(orgId, miss, AUTO_APPROVED_BY)) approved.push(miss);
   }
