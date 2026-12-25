@@ -273,6 +273,9 @@ export type Product = {
   freeGiftProductIds?: string[];
   freeGiftStateRestrictions?: { [productId: string]: string[] };
   formCustomText?: string;
+  /** Per-product order form fields (migration 400); missing key = inherit. */
+  formFieldOverrides?: Record<string, boolean>;
+  formLanguage?: "en" | "fr";
   // Products & Stock category chip (migration 304); null = no category.
   categoryId?: string | null;
 };

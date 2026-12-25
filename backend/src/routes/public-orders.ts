@@ -98,6 +98,24 @@ const PublicOrderSchema = z.object({
 
 type PublicOrderInput = z.infer<typeof PublicOrderSchema>;
 
+const FIELD_WORDS: Record<string, string> = { whatsapp: "WhatsApp number", email: "email", address: "delivery address", city: "city / area" };
+
+/** Required fields this product's form asks for that the order left empty. Fails open on a read error. */
+async function missingFieldsFor(orgId: string, productId: string, order: { whatsapp?: string | null; emailRaw?: string | null; address?: string | null; city?: string | null }) {
+  try {
+    const [org, own] = await Promise.all([
+      readEmbedSettings(orgId),
+      supabase.from("products").select("form_field_overrides").eq("id", productId).maybeSingle()
+    ]);
+    // Column missing (migration 400 not applied) = no overrides.
+    const overrides = own.error ? {} : (own.data as any)?.form_field_overrides;
+    return missingRequiredFields(resolveFormFields(org as any, overrides), order);
+  } catch (error) {
+    logger.warn("public-orders: form field check skipped", { orgId, productId, error: (error as Error).message });
+    return [];
+  }
+}
+
 const contextString = (context: Record<string, unknown> | undefined, ...keys: string[]) => {
   for (const key of keys) {
     const value = context?.[key];
@@ -242,6 +260,8 @@ import { refreshPendingDeliveredLines } from "../lib/delivered-stock-refresh.js"
 import { tidyOrderState } from "../lib/order-state.js";
 import { applyEmailOffer, offerColumns, recordRedemption } from "../lib/email-offers.js";
 import { applyLoyalty, loyaltyColumns, recordLoyaltyRedemption } from "../lib/loyalty.js";
+import { missingRequiredFields, resolveFormFields } from "../lib/order-form-fields.js";
+import { readSettings as readEmbedSettings } from "./embed-settings.js";
 const PUBLIC_UPSELL_TTL_MS = 4 * 60 * 60 * 1000;
 
 const normalizeStateName = (value: string | undefined) => {
@@ -884,6 +904,22 @@ router.post("/", submitRateLimit, async (req, res) => {
     });
     res.status(400).json({ error: message });
     return;
+  }
+  // Per-product form fields (Bright, 25 Dec 2026; lib/order-form-fields.ts): the
+  // server applies the same rules as the form and never trusts the browser.
+  // Only an EMPTY required field refuses the order (a mistyped email is still
+  // dropped, 8 Nov rule). Orders the form auto-submits for an idle customer
+  // and outage resubmits are confirmed customers, so they are never refused.
+  const autoSubmitted = d.formContext?.autoSubmitted === true || d.formContext?.autoSubmitted === "true";
+  if (!d.outageRecovered && !autoSubmitted) {
+    const missing = await missingFieldsFor(product.org_id, product.id, {
+      whatsapp: d.whatsapp, emailRaw: typeof req.body?.email === "string" ? req.body.email : "", address: d.address, city: d.city
+    });
+    if (missing.length) {
+      const message = `Please fill in your ${missing.map((key) => FIELD_WORDS[key] ?? key).join(", ")}.`;
+      res.status(400).json({ error: message, missingFields: missing });
+      return;
+    }
   }
   try {
     const stockReady = await packageHasAgentStateStock(product.org_id, product.id, pkg, d.state);

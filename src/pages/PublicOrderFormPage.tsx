@@ -11,6 +11,8 @@ import { addressExampleFor, areaSuggestions, KNOWN_AREA_NAMES, STATE_AREAS } fro
 import { announceLandingPreviewLocked, insideLandingPreview } from "../lib/landing-preview";
 import type { ProductCurrencyCode } from "../types";
 import { suggestEmail } from "../lib/email-typo";
+import { resolveFormFields } from "../lib/order-form-fields";
+import { cleanFormLang, setFormLang, t, tCount, tRegion } from "../lib/order-form-i18n";
 
 type PublicPricing = {
   currency: ProductCurrencyCode;
@@ -139,6 +141,8 @@ type PublicProduct = {
   freeGiftStateRestrictions?: Record<string, string[]>;
   crossSellPriceOverrides?: Record<string, number>;
   formCustomText?: string;
+  formFieldOverrides?: Record<string, boolean>;
+  formLanguage?: "en" | "fr";
   pricings: PublicPricing[];
   packages: PublicPackage[];
 };
@@ -269,11 +273,14 @@ const sanitizePhoneDigitsInput = (value: string) => {
 
 // Address that only repeats the state/city, only names an area, or is an
 // email (Bright, 5 Nov 2026).
-const vagueAddressMessage = (reason: "place" | "short" | "email", state?: string, country: FormCountry = "NG") => reason === "email"
-  ? "This looks like an email. Please type where we should deliver: your street, area or a nearby landmark."
-  : reason === "short"
-    ? `Please add a little more so we can find you: your house number and street, or a nearby landmark, e.g. ${country !== "NG" ? addressExampleIn(country, state ?? "") : addressExampleFor(state)}.`
-    : `You already gave us your ${regionWordFor(country)} and city. Please add your house number, street and a nearby landmark so we can find you, e.g. ${country !== "NG" ? addressExampleIn(country, state ?? "") : addressExampleFor(state)}.`;
+const vagueAddressMessage = (reason: "place" | "short" | "email", state?: string, country: FormCountry = "NG") => {
+  const example = country !== "NG" ? addressExampleIn(country, state ?? "") : addressExampleFor(state);
+  return reason === "email"
+    ? t("This looks like an email. Please type where we should deliver: your street, area or a nearby landmark.")
+    : reason === "short"
+      ? t("Please add a little more so we can find you: your house number and street, or a nearby landmark, e.g. {example}.", { example })
+      : t("You already gave us your {region} and city. Please add your house number, street and a nearby landmark so we can find you, e.g. {example}.", { region: tRegion(regionWordFor(country)), example });
+};
 
 type PendingUpsellOffer = {
   orderId: string;
@@ -517,7 +524,7 @@ function componentListSummary(
       const product = products.find((candidate) => candidate.id === productId);
       const productName = product?.name ?? "Item";
       const qty = Math.max(1, Number(component.quantity) || 1);
-      return `${isFreeGift ? "FREE " : ""}${itemCountLabel(qty, productName, product, { singular: unitSource?.unitSingular as string | undefined, plural: unitSource?.unitPlural as string | undefined })}`;
+      return tCount(`${isFreeGift ? "FREE " : ""}${itemCountLabel(qty, productName, product, { singular: unitSource?.unitSingular as string | undefined, plural: unitSource?.unitPlural as string | undefined })}`);
     })
     .join(" + ");
 }
@@ -542,7 +549,7 @@ function componentFreeGiftItems(
         id: component.componentId || component.component_id || productId,
         name: productName,
         quantity: qty,
-        label: itemCountLabel(qty, productName, giftProduct, { singular: unitSource?.unitSingular as string | undefined, plural: unitSource?.unitPlural as string | undefined })
+        label: tCount(itemCountLabel(qty, productName, giftProduct, { singular: unitSource?.unitSingular as string | undefined, plural: unitSource?.unitPlural as string | undefined }))
       };
     });
 }
@@ -799,8 +806,8 @@ function companionOfferPriceLabel(
 ) {
   const units = companionOfferUnits(companion, targetPackage);
   return companion.pricingMode === "free"
-    ? `${units} FREE`
-    : `${units} for ${formatProductMoney(total, currency)}`;
+    ? t("{units} FREE", { units: tCount(units) })
+    : t("{units} for {price}", { units: tCount(units), price: formatProductMoney(total, currency) });
 }
 
 function companionDiscountPercent(standardTotal: number, offerTotal: number) {
@@ -900,7 +907,7 @@ function fallbackCompanionImageSrc(productName: string) {
       <rect width="900" height="600" rx="36" fill="url(#bg)" />
       <rect x="48" y="48" width="804" height="504" rx="28" fill="#ffffff" opacity="0.92" />
       <text x="450" y="278" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="#0f172a">${safeName}</text>
-      <text x="450" y="332" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="600" fill="#475569">Quick add-on preview</text>
+      <text x="450" y="332" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="600" fill="#475569">{t("Quick add-on preview")}</text>
     </svg>`
   )}`;
 }
@@ -1392,9 +1399,9 @@ export default function PublicOrderFormPage() {
   const formCountry: FormCountry = formCountryOf((products.find((product) => product.id === publicProductId) as { country?: string } | undefined)?.country);
   const knownAreas = formCountry !== "NG" ? knownAreasFor(formCountry) : KNOWN_AREA_NAMES;
   const areasOf = (state: string) => (formCountry !== "NG" ? townsFor(formCountry)[state] : STATE_AREAS[state]);
-  const [settings, setSettings] = useState<PublicEmbedSettings>(() => ({ ...DEFAULT_SETTINGS, ...(bootSettings ?? {}) }));
+  const [orgSettings, setSettings] = useState<PublicEmbedSettings>(() => ({ ...DEFAULT_SETTINGS, ...(bootSettings ?? {}) }));
   // The default commitment note is Nigerian (Lagos/Abuja, ₦1500); other countries only see a custom one (20 Dec 2026).
-  const showCommitmentNote = settings.showCommitment && (formCountry === "NG" || settings.commitmentText.trim() !== DEFAULT_COMMITMENT_TEXT);
+  const showCommitmentNote = orgSettings.showCommitment && (formCountry === "NG" || orgSettings.commitmentText.trim() !== DEFAULT_COMMITMENT_TEXT);
   const [loading, setLoading] = useState(Boolean(publicProductId) && !(bootProductBundle?.products?.length));
   const [productCacheStatus, setProductCacheStatus] = useState<"empty" | "fresh_cache" | "stale_cache" | "live">(
     () => cachedProductBundle ? "fresh_cache" : staleProductBundle ? "stale_cache" : "empty"
@@ -1616,6 +1623,15 @@ export default function PublicOrderFormPage() {
     () => products.find((product) => product.id === publicProductId),
     [products, publicProductId]
   );
+  // Per-product form fields (Bright, 25 Dec 2026): this product's overrides on
+  // top of the org-wide settings. The server applies the same rules.
+  // Form language (Bright, 25 Dec 2026): lang=fr on the link wins, then the product's setting.
+  const formLanguage = cleanFormLang(params?.get("lang")) ?? (publicProduct?.formLanguage === "fr" ? "fr" : "en");
+  setFormLang(formLanguage);
+  const settings = useMemo<PublicEmbedSettings & { emailRequired: boolean }>(
+    () => ({ ...orgSettings, ...resolveFormFields(orgSettings, publicProduct?.formFieldOverrides) }),
+    [orgSettings, publicProduct]
+  );
   const publicPackages = useMemo(
     () => (publicProduct ? activeProductPackages(publicProduct).filter((pkg) => !isAddOnOnlyPackage(pkg)).filter((pkg) => packageMatchesSet(pkg, publicPackageSet)) : []),
     [publicPackageSet, publicProduct]
@@ -1668,7 +1684,7 @@ export default function PublicOrderFormPage() {
   // of just "Edge Brusher Max · ⭐ MOST POPULAR". For combos (qty represents
   // number of sets), it reads "4 sets of Home Cleaning Tools · Best Value 💎".
   const chosenPackageQtyLabel = chosenPackage && chosenPackage.quantity > 0
-    ? `${chosenPackage.quantity} ${packageUnitFor(chosenPackage, chosenPackage.quantity)} of ${chosenProductName}`
+    ? tCount(`${chosenPackage.quantity} ${packageUnitFor(chosenPackage, chosenPackage.quantity)} of ${chosenProductName}`)
     : chosenProductName;
   const chosenPackageHeadline = chosenPackage
     ? `${chosenPackageQtyLabel} · ${chosenPackage.name}`
@@ -1788,15 +1804,15 @@ export default function PublicOrderFormPage() {
   const buildSubmitValidationErrors = (): Partial<Record<PublicOrderFieldKey, string>> => {
     const whatsappDigits = sanitizePhoneDigitsInput(orderFormWhatsapp);
     const nextErrors: Partial<Record<PublicOrderFieldKey, string>> = {};
-    if (!orderFormName.trim()) nextErrors.name = "Customer name is required.";
+    if (!orderFormName.trim()) nextErrors.name = t("Customer name is required.");
     else if (customerNameProblem(orderFormName, orderFormAddress)) nextErrors.name = customerNameProblem(orderFormName, orderFormAddress)!;
     if (!orderFormPhone.trim()) {
-      nextErrors.phone = "Phone number is required.";
+      nextErrors.phone = t("Phone number is required.");
     } else if (phoneProblemFor(formCountry, orderFormPhone)) {
       nextErrors.phone = phoneProblemFor(formCountry, orderFormPhone)!;
     }
     if (settings.showWhatsapp && settings.requireWhatsapp && !whatsappDigits) {
-      nextErrors.whatsapp = "WhatsApp number is required.";
+      nextErrors.whatsapp = t("WhatsApp number is required.");
     } else if (orderFormWhatsapp.trim() && phoneProblemFor(formCountry, orderFormWhatsapp)) {
       nextErrors.whatsapp = phoneProblemFor(formCountry, orderFormWhatsapp)!;
     }
@@ -1804,18 +1820,18 @@ export default function PublicOrderFormPage() {
     // customers get their e-receipts and how we stay in touch after the order.
     if (settings.showEmail) {
       const email = orderFormEmail.trim();
-      if (!email) nextErrors.email = "Email is required: we send your order receipt there.";
-      else if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) nextErrors.email = "Please check your email, e.g. name@gmail.com.";
+      if (!email && settings.emailRequired) nextErrors.email = t("Email is required: we send your order receipt there.");
+      else if (email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) nextErrors.email = t("Please check your email, e.g. name@gmail.com.");
     }
     const addressVague = vagueAddressReason(orderFormAddress, orderFormCity, orderFormState, knownAreas);
-    if (settings.addressRequired && !orderFormAddress.trim()) nextErrors.address = "Delivery address is required.";
+    if (settings.addressRequired && !orderFormAddress.trim()) nextErrors.address = t("Delivery address is required.");
     else if (addressVague) nextErrors.address = vagueAddressMessage(addressVague, orderFormState, formCountry);
-    if (settings.cityRequired && !orderFormCity.trim()) nextErrors.city = "City is required.";
-    if (!orderFormState.trim()) nextErrors.state = `Please select your ${regionWordFor(formCountry)}.`;
-    if (settings.askDelivery && !orderFormDeliveryWindow.trim()) nextErrors.delivery = "Please select a delivery time.";
-    if (settings.requireConfirmation && !orderFormConfirmed) nextErrors.confirmation = "Please confirm before submitting.";
+    if (settings.cityRequired && !orderFormCity.trim()) nextErrors.city = t("City is required.");
+    if (!orderFormState.trim()) nextErrors.state = t("Please select your {region}.", { region: tRegion(regionWordFor(formCountry)) });
+    if (settings.askDelivery && !orderFormDeliveryWindow.trim()) nextErrors.delivery = t("Please select a delivery time.");
+    if (settings.requireConfirmation && !orderFormConfirmed) nextErrors.confirmation = t("Please confirm before submitting.");
     if (showCommitmentNote && !settings.allowDisagree && !orderFormCommitmentAccepted) {
-      nextErrors.commitment = "Please acknowledge the commitment fee notice.";
+      nextErrors.commitment = t("Please acknowledge the commitment fee notice.");
     }
     return nextErrors;
   };
@@ -1905,7 +1921,7 @@ export default function PublicOrderFormPage() {
       }
       setSubmitRetryArmed(false);
       if (reason === "idle") {
-        showToast("All required fields complete - submitting your order now...");
+        showToast(t("All required fields complete - submitting your order now..."));
       }
       void submitPublicOrder();
       return true;
@@ -3438,7 +3454,7 @@ export default function PublicOrderFormPage() {
           break;
       }
       setSubmitRetryArmed(true);
-      showToast(`${nextErrors[firstInvalidField] || "Please complete the highlighted fields."} Once completed, we’ll submit automatically after a few seconds.`);
+      showToast(`${nextErrors[firstInvalidField] || t("Please complete the highlighted fields.")} ${t("Once completed, we’ll submit automatically after a few seconds.")}`);
       triggerValidationAttention(firstInvalidField);
       focusField(firstInvalidField);
       return;
@@ -3728,7 +3744,7 @@ export default function PublicOrderFormPage() {
       }
       setPublicOrderSubmitting(false);
       publicOrderSubmittingRef.current = false;
-      showToast(error?.message ?? "Could not submit your order. Please try again.");
+      showToast(error?.message ?? t("Could not submit your order. Please try again."));
       return;
     }
   }
@@ -3958,8 +3974,8 @@ export default function PublicOrderFormPage() {
         <section className="public-order-shell">
           <article className="panel public-order-empty" aria-busy="true" aria-live="polite">
             <div style={{ fontSize: 40 }}>...</div>
-            <h1>Loading order form...</h1>
-            <p>Fetching the latest product and package details for this embed link.</p>
+            <h1>{t("Loading order form...")}</h1>
+            <p>{t("Fetching the latest product and package details for this embed link.")}</p>
           </article>
         </section>
       </main>
@@ -3972,10 +3988,10 @@ export default function PublicOrderFormPage() {
         <section className="public-order-shell">
           <article className="panel public-order-empty">
             <div style={{ fontSize: 40 }}>?</div>
-            <h1>Order form unavailable</h1>
+            <h1>{t("Order form unavailable")}</h1>
             <p>{loadError || "This order form is still being prepared. Please retry in a moment."}</p>
             <button className="primary-button" onClick={() => window.location.reload()}>
-              Retry
+              {t("Retry")}
             </button>
           </article>
         </section>
@@ -3992,7 +4008,7 @@ export default function PublicOrderFormPage() {
             <h1>{publicProduct.name}</h1>
             <p>Create at least one active package for this product before sharing the embed link.</p>
             <button className="primary-button" onClick={() => { window.location.hash = "#"; }}>
-              Back
+              {t("Back")}
             </button>
           </article>
         </section>
@@ -4014,8 +4030,8 @@ export default function PublicOrderFormPage() {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div style={{ display: "grid", gap: 2 }}>
-          <strong style={{ fontSize: 15, color: "#0f172a" }}>Order breakdown so far</strong>
-          <span style={{ fontSize: 12, color: "#64748b" }}>Each additional item appears here as soon as you add it.</span>
+          <strong style={{ fontSize: 15, color: "#0f172a" }}>{t("Order breakdown so far")}</strong>
+          <span style={{ fontSize: 12, color: "#64748b" }}>{t("Each additional item appears here as soon as you add it.")}</span>
         </div>
         <strong style={{ fontSize: 16, color: "#1F8FE0" }}>{formatProductMoney(payTotal, chosenPackageCurrency)}</strong>
       </div>
@@ -4032,7 +4048,7 @@ export default function PublicOrderFormPage() {
       >
         <div style={{ display: "grid", gap: 2 }}>
           <strong style={{ fontSize: 13, color: "#0f172a" }}>{chosenPackageHeadline}</strong>
-          <span style={{ fontSize: 12, color: "#64748b" }}>Main offer</span>
+          <span style={{ fontSize: 12, color: "#64748b" }}>{t("Main offer")}</span>
         </div>
         <strong style={{ fontSize: 13, color: "#0f172a" }}>{formatProductMoney(chosenPackagePrice, chosenPackageCurrency)}</strong>
       </div>
@@ -4055,7 +4071,7 @@ export default function PublicOrderFormPage() {
             <button
               type="button"
               onClick={() => removeOrderFormCrossSellByKey(line.selectionKey)}
-              aria-label={`Remove ${line.name} from order`}
+              aria-label={t("Remove {name} from order", { name: line.name })}
               style={{
                 justifySelf: "start",
                 marginTop: 6,
@@ -4069,7 +4085,7 @@ export default function PublicOrderFormPage() {
                 cursor: "pointer"
               }}
             >
-              Remove add-on
+              {t("Remove add-on")}
             </button>
           </div>
           <strong style={{ fontSize: 13, color: "#92400e" }}>{formatProductMoney(line.total, chosenPackageCurrency)}</strong>
@@ -4086,7 +4102,7 @@ export default function PublicOrderFormPage() {
           borderTop: "2px solid #bfdbfe"
         }}
       >
-        <span style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>Total so far</span>
+        <span style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>{t("Total so far")}</span>
         <strong style={{ fontSize: 18, color: "#1F8FE0" }}>{formatProductMoney(payTotal, chosenPackageCurrency)}</strong>
       </div>
     </div>
@@ -4110,7 +4126,7 @@ export default function PublicOrderFormPage() {
     : "";
   const orderSummaryBlock = settings.formOrderSummaryEnabled && chosenPackage ? (
     <div className="panel public-order-summary-rail" style={{ padding: 16, display: "grid", gap: 6 }}>
-      <strong style={{ fontSize: 14 }}>{settings.formOrderSummaryTitle}</strong>
+      <strong style={{ fontSize: 14 }}>{settings.formOrderSummaryTitle === "Your Order Summary" ? t("Your Order Summary") : settings.formOrderSummaryTitle}</strong>
       <div style={{ display: "grid", gap: 4, padding: "4px 0", borderBottom: "1px solid #f0f0f0" }}>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
           <span>{chosenPackageHeadline}</span>
@@ -4131,7 +4147,7 @@ export default function PublicOrderFormPage() {
             <button
               type="button"
               onClick={() => removeOrderFormCrossSellByKey(line.selectionKey)}
-              aria-label={`Remove ${line.name} from order`}
+              aria-label={t("Remove {name} from order", { name: line.name })}
               style={{
                 justifySelf: "start",
                 marginTop: 4,
@@ -4163,7 +4179,7 @@ export default function PublicOrderFormPage() {
       {summaryGiftLines.map((gift) => (
         <div key={gift.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "2px 0", color: "#047857" }}>
           <span>🎁 {gift.name}</span>
-          <span>FREE</span>
+          <span>{t("FREE")}</span>
         </div>
       ))}
       {offerDiscount > 0 && emailOffer ? (
@@ -4173,7 +4189,7 @@ export default function PublicOrderFormPage() {
         </div>
       ) : null}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, padding: "10px 0 0", marginTop: 4, borderTop: "2px solid #1F8FE0", fontWeight: 800 }}>
-        <span>Total</span>
+        <span>{t("Total")}</span>
         <span style={{ color: "#1F8FE0" }}>{formatProductMoney(payTotal, chosenPackageCurrency)}</span>
       </div>
     </div>
@@ -4202,9 +4218,9 @@ export default function PublicOrderFormPage() {
     }
   ] : [];
   const guidedReviewPrompt = reviewStepReady
-    ? "Your order is ready. Tap Place My Order to confirm it now."
+    ? t("Your order is ready. Tap Place My Order to confirm it now.")
     : contactStepComplete && deliveryStepComplete
-      ? "Review the details below, then tap Place My Order to finish."
+      ? t("Review the details below, then tap Place My Order to finish.")
       : "Complete the steps above and we’ll guide you to the final order button.";
   const guidedReviewBlock = guidedCheckout && chosenPackage ? (
     <div
@@ -4221,7 +4237,7 @@ export default function PublicOrderFormPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 14, flexWrap: "wrap" }}>
         <div style={{ display: "grid", gap: 4 }}>
           <strong style={{ fontSize: 13, letterSpacing: "0.08em", textTransform: "uppercase", color: reviewStepReady ? "#047857" : "#1d4ed8" }}>
-            Step 3 of 3 · Review and place your order
+            {t("Step 3 of 3 · Review and place your order")}
           </strong>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: reviewStepReady ? "#166534" : "#334155" }}>
             {guidedReviewPrompt}
@@ -4248,7 +4264,7 @@ export default function PublicOrderFormPage() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingBottom: 10, borderBottom: "1px solid #dbeafe" }}>
           <div style={{ display: "grid", gap: 2 }}>
             <strong style={{ fontSize: 14, color: "#0f172a" }}>{chosenPackageHeadline}</strong>
-            <span style={{ fontSize: 12, color: "#64748b" }}>Main package</span>
+            <span style={{ fontSize: 12, color: "#64748b" }}>{t("Main package")}</span>
           </div>
           <strong style={{ fontSize: 14, color: "#0f172a" }}>{formatProductMoney(chosenPackagePrice, chosenPackageCurrency)}</strong>
         </div>
@@ -4260,7 +4276,7 @@ export default function PublicOrderFormPage() {
               <button
                 type="button"
                 onClick={() => removeOrderFormCrossSellByKey(line.selectionKey)}
-                aria-label={`Remove ${line.name} from order`}
+                aria-label={t("Remove {name} from order", { name: line.name })}
                 style={{
                   justifySelf: "start",
                   marginTop: 6,
@@ -4281,11 +4297,11 @@ export default function PublicOrderFormPage() {
           </div>
         ))}
         <div style={{ display: "grid", gap: 4, paddingTop: 10, borderTop: "1px solid #dbeafe", fontSize: 13, color: "#334155" }}>
-          <div><strong>Contact:</strong> {orderFormName.trim() || "Your name"} · {DIAL_CODE[formCountry]} {orderFormPhone.trim() || "phone number"}</div>
-          <div><strong>Delivery:</strong> {orderFormCity.trim() || "City"}, {orderFormState.trim() || "State"}{orderFormDeliveryWindow.trim() ? ` · ${orderFormDeliveryWindow.trim()}` : ""}</div>
+          <div><strong>{t("Contact:")}</strong> {orderFormName.trim() || t("Your name")} · {DIAL_CODE[formCountry]} {orderFormPhone.trim() || t("phone number")}</div>
+          <div><strong>{t("Delivery:")}</strong> {orderFormCity.trim() || "City"}, {orderFormState.trim() || "State"}{orderFormDeliveryWindow.trim() ? ` · ${orderFormDeliveryWindow.trim()}` : ""}</div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, paddingTop: 10, borderTop: "2px solid #bfdbfe" }}>
-          <span style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>Total to place now</span>
+          <span style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>{t("Total to place now")}</span>
           <strong style={{ fontSize: 20, color: "#1F8FE0" }}>{formatProductMoney(payTotal, chosenPackageCurrency)}</strong>
         </div>
       </div>
@@ -4299,12 +4315,12 @@ export default function PublicOrderFormPage() {
     const full = slotStatus.full === true || remaining <= 0;
     const isDailyOrLonger = Number(slotStatus.resetIntervalMinutes ?? settings.freeDeliveryResetIntervalMinutes ?? 1440) >= 1440;
     const claimedPercent = Math.min(100, Math.max(0, Math.round((Math.min(claimed, limit) / limit) * 100)));
-    const remainingLabel = remaining === 1 ? "1 slot left" : `${remaining} slots left`;
+    const remainingLabel = remaining === 1 ? t("1 slot left") : t("{count} slots left", { count: remaining });
     const urgencyHeadline = remaining <= 1
-      ? "Last free-delivery slot left"
+      ? t("Last free-delivery slot left")
       : remaining <= 3
-        ? `Only ${remaining} free-delivery slots left`
-        : "Free-delivery slots are moving fast";
+        ? t("Only {count} free-delivery slots left", { count: remaining })
+        : t("Free-delivery slots are moving fast");
 
     return (
       <div
@@ -4359,7 +4375,7 @@ export default function PublicOrderFormPage() {
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <p style={{ margin: 0, fontSize: isCompactUpsellViewport ? 18 : 17, fontWeight: 950, lineHeight: 1.18, color: full ? "#9a3412" : "#7c2d12" }}>
                 {full
-                  ? (isDailyOrLonger ? "Today’s free-delivery slots are full." : "This free-delivery round is full.")
+                  ? (isDailyOrLonger ? t("Today’s free-delivery slots are full.") : t("This free-delivery round is full."))
                   : urgencyHeadline}
               </p>
               {!full && (
@@ -4383,8 +4399,8 @@ export default function PublicOrderFormPage() {
             </div>
             <p style={{ margin: 0, fontSize: isCompactUpsellViewport ? 14 : 13, lineHeight: 1.45, color: full ? "#9a3412" : "#065f46", fontWeight: 800 }}>
               {full
-                ? "You can still place your order for normal delivery."
-                : `${claimed} of ${limit} claimed already. Finish the form now to hold your free-delivery spot before it disappears.`}
+                ? t("You can still place your order for normal delivery.")
+                : t("{claimed} of {limit} claimed already. Finish the form now to hold your free-delivery spot before it disappears.", { claimed, limit })}
             </p>
             {!full && (
               <div style={{ marginTop: 10 }}>
@@ -4443,10 +4459,10 @@ export default function PublicOrderFormPage() {
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "grid", gap: 5, minWidth: 0 }}>
           <span style={{ width: "fit-content", padding: "5px 9px", borderRadius: 999, background: "#dcfce7", border: "1px solid #86efac", color: "#15803d", fontSize: 11, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase" }}>
-            Extra item added
+            {t("Extra item added")}
           </span>
           <strong style={{ fontSize: isCompactUpsellViewport ? 20 : 17, color: "#0f172a", lineHeight: 1.2 }}>
-            Next step: finish the order
+            {t("Next step: finish the order")}
           </strong>
           <span style={{ fontSize: 13, color: "#475569", lineHeight: 1.5 }}>
             {additionalItemNames || "The extra item"} is saved. Tap the button below. If anything is missing, we will take you straight there.
@@ -4475,15 +4491,15 @@ export default function PublicOrderFormPage() {
         }}
       >
         {publicOrderSubmitting
-          ? "Submitting..."
+          ? t("Submitting...")
           : reviewStepReady
-            ? `Place order now - ${formatProductMoney(payTotal, chosenPackageCurrency)}`
+            ? t("Place order now - {total}", { total: formatProductMoney(payTotal, chosenPackageCurrency) })
             : additionalItemMissingCount > 0
-              ? `Finish ${additionalItemMissingCount} missing detail${additionalItemMissingCount === 1 ? "" : "s"}`
-              : "Continue to finish order"}
+              ? t(additionalItemMissingCount === 1 ? "Finish {count} missing detail" : "Finish {count} missing details", { count: additionalItemMissingCount })
+              : t("Continue to finish order")}
       </button>
       <span style={{ fontSize: 12, color: "#64748b", lineHeight: 1.45 }}>
-        Not sure about the extra item? You can remove it above and still complete the main order.
+        {t("Not sure about the extra item? You can remove it above and still complete the main order.")}
       </span>
     </div>
   ) : null;
@@ -4565,12 +4581,12 @@ export default function PublicOrderFormPage() {
           <div className="public-form-layout">
             <article className="panel public-order-card public-form-main public-form-clean" style={{ padding: 0, overflow: "hidden" }}>
               <div style={{ padding: "16px 18px", background: "#ecfdf5", borderBottom: "1px solid #bbf7d0", fontSize: 12, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#047857" }}>
-                Order received · optional add-on
+                {t("Order received · optional add-on")}
               </div>
               <div style={{ padding: 20, display: "grid", gap: 14 }}>
                 <div style={{ display: "grid", gap: 8 }}>
                   <span style={{ display: "inline-flex", width: "fit-content", padding: "6px 10px", borderRadius: 999, background: "#dcfce7", border: "1px solid #86efac", color: "#15803d", fontSize: 12, fontWeight: 800 }}>
-                    Your main order is already saved
+                    {t("Your main order is already saved")}
                   </span>
                   <h2 style={{ margin: 0, fontSize: 26, lineHeight: 1.15, color: "#111827" }}>
                     {publicUpsellOffer.companion.headline?.trim() || `Add ${publicUpsellOffer.product.name} before we call you?`}
@@ -4602,7 +4618,7 @@ export default function PublicOrderFormPage() {
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6b7280" }}>
-                        Optional add-on
+                        {t("Optional add-on")}
                       </div>
                       <div style={{ fontSize: 28, fontWeight: 800, color: "#1F8FE0" }}>
                         {formatProductMoney(publicUpsellOffer.amount, publicUpsellOffer.currency)}
@@ -4640,7 +4656,7 @@ export default function PublicOrderFormPage() {
               <div style={{ padding: "40px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
                 <div style={{ width: 72, height: 72, borderRadius: "50%", background: "#dcfce7", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 40, lineHeight: 1 }}>✓</div>
                 <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: "#111827", lineHeight: 1.2 }}>
-                  Thank you{publicOrderSubmitted.customer ? `, ${publicOrderSubmitted.customer.split(" ")[0]}` : ""}!
+                  {t("Thank you")}{publicOrderSubmitted.customer ? `, ${publicOrderSubmitted.customer.split(" ")[0]}` : ""}!
                 </h1>
                 <p style={{ margin: 0, fontSize: 15, color: "#374151", maxWidth: 440, lineHeight: 1.5 }}>
                   {publicOrderSubmitted.mode === "local_test"
@@ -4651,20 +4667,20 @@ export default function PublicOrderFormPage() {
                     ? "We saved your request in this browser and will keep retrying automatically while the order system is offline. Please keep this tab open if possible."
                     : publicOrderSubmitted.mode === "outage_capture"
                     ? "We saved your request while the order system was temporarily offline. Our team will contact you shortly to confirm the details and arrange delivery."
-                  : "Your order has been received and is being processed. Our team will contact you shortly to confirm the details and arrange delivery."}
+                  : t("Your order has been received and is being processed. Our team will contact you shortly to confirm the details and arrange delivery.")}
                 </p>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 14px", background: "#f3f4f6", borderRadius: 999, fontSize: 13, fontWeight: 700, color: "#374151" }}>
-                  {publicOrderSubmitted.mode === "local_test" ? "Test Order ID" : publicOrderSubmitted.mode === "preview_only" ? "Mode" : publicOrderSubmitted.mode === "browser_queue" ? "Saved Ref" : publicOrderSubmitted.mode === "outage_capture" ? "Backup Ref" : "Order ID"}: <span style={{ color: "#1F8FE0" }}>{publicOrderSubmitted.orderId}</span>
+                  {publicOrderSubmitted.mode === "local_test" ? "Test Order ID" : publicOrderSubmitted.mode === "preview_only" ? "Mode" : publicOrderSubmitted.mode === "browser_queue" ? t("Saved Ref") : publicOrderSubmitted.mode === "outage_capture" ? t("Backup Ref") : t("Order ID")}: <span style={{ color: "#1F8FE0" }}>{publicOrderSubmitted.orderId}</span>
                 </div>
                 {publicRedirectUrl && publicOrderSubmitted.mode !== "local_test" && publicOrderSubmitted.mode !== "held_review" ? (
-                  <p style={{ margin: 0, fontSize: 13, color: "#6b7280" }}>Redirecting…</p>
+                  <p style={{ margin: 0, fontSize: 13, color: "#6b7280" }}>{t("Redirecting…")}</p>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setPublicOrderSubmitted(null)}
                     style={{ marginTop: 8, padding: "10px 20px", background: "#1F8FE0", color: "white", border: "none", borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: "pointer" }}
                   >
-                    Place another order
+                    {t("Place another order")}
                   </button>
                 )}
               </div>
@@ -4699,9 +4715,9 @@ export default function PublicOrderFormPage() {
                         : { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }
                     }
                   >
-                    <strong style={{ fontSize: isCompactUpsellViewport ? 18 : 14, color: "#0f172a", lineHeight: 1.2 }}>Guided checkout</strong>
+                    <strong style={{ fontSize: isCompactUpsellViewport ? 18 : 14, color: "#0f172a", lineHeight: 1.2 }}>{t("Guided checkout")}</strong>
                     <span style={{ fontSize: isCompactUpsellViewport ? 14 : 12, fontWeight: 700, color: "#64748b", lineHeight: 1.45 }}>
-                      Finish the 3 steps, then place your order
+                      {t("Finish the 3 steps, then place your order")}
                     </span>
                   </div>
                   <div
@@ -4789,7 +4805,7 @@ export default function PublicOrderFormPage() {
                       const problem = customerNameProblem(orderFormName, orderFormAddress);
                       if (problem) setFieldErrors((current) => ({ ...current, name: problem }));
                     }}
-                    placeholder="Your Name *"
+                    placeholder={t("Your Name *")}
                     aria-invalid={Boolean(fieldErrors.name)}
                     aria-describedby={fieldErrors.name ? "public-order-error-name" : undefined}
                     style={inputErrorStyle("name")}
@@ -4819,7 +4835,7 @@ export default function PublicOrderFormPage() {
                         const problem = phoneProblemFor(formCountry, orderFormPhone);
                         if (problem) setFieldErrors((current) => ({ ...current, phone: problem }));
                       }}
-                      placeholder={phonePlaceholderFor(formCountry) ? `Phone Number * (e.g. ${phonePlaceholderFor(formCountry)})` : "Phone Number *"}
+                      placeholder={phonePlaceholderFor(formCountry) ? t("Phone Number * (e.g. {example})", { example: phonePlaceholderFor(formCountry) ?? "" }) : t("Phone Number *")}
                       inputMode="tel"
                       enterKeyHint="next"
                       pattern="[0-9\\s\\-]{7,15}"
@@ -4856,7 +4872,7 @@ export default function PublicOrderFormPage() {
                           const problem = orderFormWhatsapp.trim() ? phoneProblemFor(formCountry, orderFormWhatsapp) : null;
                           if (problem) setFieldErrors((current) => ({ ...current, whatsapp: problem }));
                         }}
-                        placeholder={`WhatsApp No.${settings.requireWhatsapp ? " *" : ""}`}
+                        placeholder={t(settings.requireWhatsapp ? "WhatsApp No. *" : "WhatsApp No.")}
                         inputMode="tel"
                         enterKeyHint="next"
                         pattern="[0-9]{7,15}"
@@ -4885,7 +4901,7 @@ export default function PublicOrderFormPage() {
                           padding: "7px 10px"
                         }}
                       >
-                        Use phone number for WhatsApp
+                        {t("Use phone number for WhatsApp")}
                       </button>
                     )}
                     {fieldErrors.whatsapp && (
@@ -4902,13 +4918,13 @@ export default function PublicOrderFormPage() {
                       ref={setFieldRef("email") as any}
                       value={orderFormEmail}
                       onChange={(event) => { setOrderFormEmail(event.target.value); clearFieldError("email"); }}
-                      placeholder="Your Email * (for your order receipt)"
+                      placeholder={t(settings.emailRequired ? "Your Email * (for your order receipt)" : "Your Email (for your order receipt)")}
                       type="email"
                       name="email"
                       inputMode="email"
                       autoComplete="shipping email"
                       enterKeyHint="next"
-                      required
+                      required={settings.emailRequired}
                       aria-invalid={Boolean(fieldErrors.email)}
                       aria-describedby={fieldErrors.email ? "public-order-error-email" : undefined}
                       style={inputErrorStyle("email")}
@@ -4950,7 +4966,7 @@ export default function PublicOrderFormPage() {
                     aria-describedby={fieldErrors.state ? "public-order-error-state" : undefined}
                     style={inputErrorStyle("state")}
                   >
-                    <option value="" disabled>{`Select your ${regionWordFor(formCountry)} *`}</option>
+                    <option value="" disabled>{t("Select your {region} *", { region: tRegion(regionWordFor(formCountry)) })}</option>
                     {allowedStates.map((state) => (
                       <option key={state} value={state}>{state}</option>
                     ))}
@@ -4974,7 +4990,7 @@ export default function PublicOrderFormPage() {
                       setOrderFormCity(event.target.value);
                       clearFieldError("city");
                     }}
-                    placeholder={`Your City / Area${settings.cityRequired ? " *" : ""}`}
+                    placeholder={t(settings.cityRequired ? "Your City / Area *" : "Your City / Area")}
                     aria-invalid={Boolean(fieldErrors.city)}
                     aria-describedby={fieldErrors.city ? "public-order-error-city" : undefined}
                     style={inputErrorStyle("city")}
@@ -5006,7 +5022,7 @@ export default function PublicOrderFormPage() {
                           {more && (
                             <button type="button" onClick={() => setShowAllAreas(true)}
                               style={{ minHeight: 0, padding: "6px 11px", borderRadius: 999, border: "1px dashed #cbd5e1", background: "#fff", color: "#475569", fontSize: 12.5, fontWeight: 700, lineHeight: 1.2, cursor: "pointer" }}>
-                              More areas
+                              {t("More areas")}
                             </button>
                           )}
                         </div>
@@ -5037,14 +5053,14 @@ export default function PublicOrderFormPage() {
                       const reason = vagueAddressReason(orderFormAddress, orderFormCity, orderFormState, knownAreas);
                       if (reason) setFieldErrors((current) => ({ ...current, address: vagueAddressMessage(reason, orderFormState, formCountry) }));
                     }}
-                    placeholder={`House No. & Street${settings.addressRequired ? " *" : ""}`}
+                    placeholder={t(settings.addressRequired ? "House No. & Street *" : "House No. & Street")}
                     aria-invalid={Boolean(fieldErrors.address)}
                     aria-describedby={fieldErrors.address ? "public-order-error-address" : undefined}
                     style={inputErrorStyle("address")}
                   />
                   {!fieldErrors.address && (
                     <span style={{ marginTop: 6, display: "block", fontSize: 12, fontWeight: 600, color: "#6b7280", lineHeight: 1.35 }}>
-                      Your full delivery address, with a nearby landmark. E.g. {formCountry !== "NG" ? addressExampleIn(formCountry, orderFormState) : addressExampleFor(orderFormState)}.
+                      {t("Your full delivery address, with a nearby landmark. E.g. {example}.", { example: formCountry !== "NG" ? addressExampleIn(formCountry, orderFormState) : addressExampleFor(orderFormState) })}
                     </span>
                   )}
                   {fieldErrors.address && (
@@ -5057,7 +5073,7 @@ export default function PublicOrderFormPage() {
               </div>
 
               <div style={{ marginTop: 16, marginBottom: 8, fontSize: 12, fontWeight: 800, letterSpacing: "0.08em", color: "#111827" }}>
-                SELECT YOUR PACKAGE *
+                {t("SELECT YOUR PACKAGE *")}
               </div>
               {publicProduct.packageDescription?.trim() && (
                 <p
@@ -5125,7 +5141,7 @@ export default function PublicOrderFormPage() {
                   const showCustomerComponentBreakdown = packageShowsCustomerComponentBreakdown(item);
                   const componentSummary = showCustomerComponentBreakdown ? packageComponentSummary(item, products) : "";
                   const packageDescriptionText = item.description.trim();
-                  const packageDetailText = packageDescriptionText || componentSummary || `${item.quantity} ${item.quantity === 1 ? "unit" : "units"}`;
+                  const packageDetailText = packageDescriptionText || componentSummary || t(item.quantity === 1 ? "{count} unit" : "{count} units", { count: item.quantity });
                   const freeGiftItems = showCustomerComponentBreakdown ? packageFreeGiftItems(item, products) : [];
                   const freeGiftQuantity = freeGiftItems.reduce((sum, gift) => sum + gift.quantity, 0);
                   const freeGiftBadge = `${freeGiftQuantity} FREE GIFT${freeGiftQuantity === 1 ? "" : "S"}`;
@@ -5202,7 +5218,7 @@ export default function PublicOrderFormPage() {
                             />
                             {isSelected && isComboPackage && (
                               <span className="public-package-option__selected-ribbon">
-                                Selected combo
+                                {t("Selected combo")}
                               </span>
                             )}
                             {hasCarousel && (
@@ -5254,15 +5270,15 @@ export default function PublicOrderFormPage() {
                                   aria-label={`Show previous ${title} photo`}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                 >
-                                  Previous
+                                  {t("Previous")}
                                 </button>
-                                <span>Tap thumbnails or use Next</span>
+                                <span>{t("Tap thumbnails or use Next")}</span>
                                 <button
                                   type="button"
                                   aria-label={`Show next ${title} photo`}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                 >
-                                  Next
+                                  {t("Next")}
                                 </button>
                               </div>
                             </>
@@ -5281,7 +5297,7 @@ export default function PublicOrderFormPage() {
                           <div className="public-package-option__badges" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                             {isSelected && isComboPackage && (
                               <span className="public-package-option__selected-chip">
-                                Selected combo
+                                {t("Selected combo")}
                               </span>
                             )}
                             {freeGiftQuantity > 0 && (
@@ -5291,12 +5307,12 @@ export default function PublicOrderFormPage() {
                             )}
                             {item.featuredComboCard && (
                               <span style={{ display: "inline-flex", width: "fit-content", borderRadius: 999, padding: "3px 8px", background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em" }}>
-                                FEATURED COMBO
+                                {t("FEATURED COMBO")}
                               </span>
                             )}
                             {item.requiresStateStock && (
                               <span style={{ display: "inline-flex", width: "fit-content", borderRadius: 999, padding: "3px 8px", background: "#dcfce7", color: "#166534", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em" }}>
-                                STATE STOCK CHECKED
+                                {t("STATE STOCK CHECKED")}
                               </span>
                             )}
                           </div>
@@ -5309,7 +5325,7 @@ export default function PublicOrderFormPage() {
                           )}
                           {freeGiftItems.length > 0 && (
                             <div className="public-package-option__free-gifts">
-                              <strong>Free gift included:</strong>
+                              <strong>{t("Free gift included:")}</strong>
                               <span>{freeGiftItems.map((gift) => gift.label).join(" + ")}</span>
                             </div>
                           )}
@@ -5331,10 +5347,10 @@ export default function PublicOrderFormPage() {
               {(showcaseCompanionOptions.length > 0 || compactCompanionOptions.length > 0 || cardCompanionGroups.length > 0) && (
                 <div style={{ display: "grid", gap: 4, textAlign: "center", marginTop: 16 }}>
                   <strong style={{ fontSize: 22, color: "#111827", lineHeight: 1.25 }}>
-                    Before you submit, add these discounted extras to your order
+                    {t("Before you submit, add these discounted extras to your order")}
                   </strong>
                   <span style={{ fontSize: 13, color: "#475569", lineHeight: 1.55 }}>
-                    Tap any item below to preview the demo, see the bundle choices, and add it to your order.
+                    {t("Tap any item below to preview the demo, see the bundle choices, and add it to your order.")}
                   </span>
                   <span
                     style={{
@@ -5515,15 +5531,15 @@ export default function PublicOrderFormPage() {
                                     aria-label={`Show previous ${title} photo`}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                   >
-                                    Previous
+                                    {t("Previous")}
                                   </button>
-                                  <span>Tap thumbnails or use Next</span>
+                                  <span>{t("Tap thumbnails or use Next")}</span>
                                   <button
                                     type="button"
                                     aria-label={`Show next ${title} photo`}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                   >
-                                    Next
+                                    {t("Next")}
                                   </button>
                                 </div>
                               </>
@@ -5546,7 +5562,7 @@ export default function PublicOrderFormPage() {
                             <div className="public-package-option__badges" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                               {selected && (
                                 <span className="public-package-option__selected-chip">
-                                  Added
+                                  {t("Added")}
                                 </span>
                               )}
                               {badgeText ? (
@@ -5555,12 +5571,12 @@ export default function PublicOrderFormPage() {
                                 </span>
                               ) : targetPackage?.featuredComboCard ? (
                                 <span style={{ display: "inline-flex", width: "fit-content", borderRadius: 999, padding: "3px 8px", background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em" }}>
-                                  FEATURED COMBO
+                                  {t("FEATURED COMBO")}
                                 </span>
                               ) : null}
                               {(companion.requiresStateStock || targetPackage?.requiresStateStock) && (
                                 <span style={{ display: "inline-flex", width: "fit-content", borderRadius: 999, padding: "3px 8px", background: "#dcfce7", color: "#166534", fontSize: 11, fontWeight: 900, letterSpacing: "0.04em" }}>
-                                  STATE STOCK CHECKED
+                                  {t("STATE STOCK CHECKED")}
                                 </span>
                               )}
                               {freeGiftQuantity > 0 && (
@@ -5578,7 +5594,7 @@ export default function PublicOrderFormPage() {
                             )}
                             {freeGiftItems.length > 0 && (
                               <div className="public-package-option__free-gifts">
-                                <strong>Free gift included:</strong>
+                                <strong>{t("Free gift included:")}</strong>
                                 <span>{freeGiftItems.map((gift) => gift.label).join(" + ")}</span>
                               </div>
                             )}
@@ -5612,7 +5628,7 @@ export default function PublicOrderFormPage() {
 
               {compactCompanionOptions.length > 0 && (
                 <div className="cross-sell-picker" style={{ padding: 12, border: "1px solid #1F8FE040", background: "#eff6ff", borderRadius: 12, marginTop: 16 }}>
-                  <strong style={{ fontSize: 14, display: "block", marginBottom: 8 }}>Add Extra Item to your order</strong>
+                  <strong style={{ fontSize: 14, display: "block", marginBottom: 8 }}>{t("Add Extra Item to your order")}</strong>
                   {compactCompanionOptions.map((companion, index) => {
                     const product = products.find((item) => item.id === companion.productId);
                     if (!product) return null;
@@ -5656,7 +5672,7 @@ export default function PublicOrderFormPage() {
                                 event.stopPropagation();
                                 setOrderFormCrossSellSelection(companion, false);
                               }}
-                              aria-label={`Remove ${companionDisplayName(companion, product, targetPackage)} from order`}
+                              aria-label={t("Remove {name} from order", { name: companionDisplayName(companion, product, targetPackage) })}
                               style={{
                                 justifySelf: "start",
                                 marginTop: 2,
@@ -5670,7 +5686,7 @@ export default function PublicOrderFormPage() {
                                 cursor: "pointer"
                               }}
                             >
-                              Remove add-on
+                              {t("Remove add-on")}
                             </button>
                           )}
                         </span>
@@ -6038,7 +6054,7 @@ export default function PublicOrderFormPage() {
                                       {hasVariantChoices
                                         ? (
                                           <>
-                                            <span>Choose the bundle you want below</span>
+                                            <span>{t("Choose the bundle you want below")}</span>
                                             <span
                                               aria-hidden="true"
                                               style={{
@@ -6113,7 +6129,7 @@ export default function PublicOrderFormPage() {
                                   {hasVariantChoices && (
                                     <div style={{ display: "grid", gap: 8 }}>
                                       <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase", color: "#475569" }}>
-                                        Choose bundle
+                                        {t("Choose bundle")}
                                       </div>
                                       <div style={{ borderTop: "1px solid #dbe4ef", borderBottom: "1px solid #dbe4ef" }}>
                                         {group.companions.map((variant) => {
@@ -6263,7 +6279,7 @@ export default function PublicOrderFormPage() {
                                           animation: "publicRemovePulse 1.6s ease-in-out infinite"
                                         }}
                                       >
-                                        Remove add-on from order
+                                        {t("Remove add-on from order")}
                                       </button>
                                     </div>
                                   ) : !hasVariantChoices ? (
@@ -6331,7 +6347,7 @@ export default function PublicOrderFormPage() {
               {settings.askDelivery && (
                 settings.deliveryInputStyle === "quick" ? (
                   <label style={{ marginTop: 16 }}>
-                    <span>When would you like it delivered? *</span>
+                    <span>{t("When would you like it delivered? *")}</span>
                     <select
                       ref={setFieldRef("delivery") as any}
                       value={orderFormDeliveryWindow}
@@ -6343,12 +6359,12 @@ export default function PublicOrderFormPage() {
                       aria-describedby={fieldErrors.delivery ? "public-order-error-delivery" : undefined}
                       style={inputErrorStyle("delivery")}
                     >
-                      <option value="">Select a delivery time *</option>
-                      {settings.deliveryQuickToday && <option value="Today">Today</option>}
-                      {settings.deliveryQuickTomorrow && <option value="Tomorrow">Tomorrow</option>}
-                      {settings.deliveryQuickNextTomorrow && <option value="Day After">Day After</option>}
+                      <option value="">{t("Select a delivery time *")}</option>
+                      {settings.deliveryQuickToday && <option value="Today">{t("Today")}</option>}
+                      {settings.deliveryQuickTomorrow && <option value="Tomorrow">{t("Tomorrow")}</option>}
+                      {settings.deliveryQuickNextTomorrow && <option value="Day After">{t("Day After")}</option>}
                       {!settings.deliveryQuickToday && !settings.deliveryQuickTomorrow && !settings.deliveryQuickNextTomorrow && (
-                        <option value="Tomorrow">Tomorrow</option>
+                        <option value="Tomorrow">{t("Tomorrow")}</option>
                       )}
                     </select>
                     {fieldErrors.delivery && (
@@ -6359,7 +6375,7 @@ export default function PublicOrderFormPage() {
                   </label>
                 ) : (
                   <label style={{ marginTop: 16 }}>
-                    <span>When would you like it delivered? *</span>
+                    <span>{t("When would you like it delivered? *")}</span>
                     <input
                       ref={setFieldRef("delivery") as any}
                       type="date"
@@ -6440,7 +6456,7 @@ export default function PublicOrderFormPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", marginTop: 8 }}>
                 <input type="radio" name="public-payment" checked readOnly style={{ width: 18, height: 18, accentColor: "#1F8FE0", margin: 0, flexShrink: 0 }} />
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 14px", background: "#1F8FE0", color: "white", borderRadius: 999, fontWeight: 700, fontSize: 13 }}>
-                  💳 Pay On Delivery
+                  {t("💳 Pay On Delivery")}
                 </span>
               </div>
 
@@ -6484,10 +6500,10 @@ export default function PublicOrderFormPage() {
                     gap: 6
                   }}
                 >
-                  <strong style={{ fontSize: 13 }}>Please complete the highlighted fields:</strong>
+                  <strong style={{ fontSize: 13 }}>{t("Please complete the highlighted fields:")}</strong>
                   {submitRetryArmed && (
                     <div style={{ fontSize: 12, fontWeight: 600, color: "#b45309" }}>
-                      Once the missing fields are completed, we’ll submit the order automatically after about 12 seconds if nothing else happens.
+                      {t("Once the missing fields are completed, we’ll submit the order automatically after about 12 seconds if nothing else happens.")}
                     </div>
                   )}
                   <div style={{ display: "grid", gap: 4, fontSize: 12, lineHeight: 1.45 }}>
@@ -6526,8 +6542,8 @@ export default function PublicOrderFormPage() {
                     }}
                   >
                     <div style={{ display: "grid", gap: 2 }}>
-                      <strong style={{ fontSize: 13, color: "#0f172a" }}>Final action</strong>
-                      <span style={{ fontSize: 12, color: "#64748b" }}>Tap Place My Order once you’re happy with the review above.</span>
+                      <strong style={{ fontSize: 13, color: "#0f172a" }}>{t("Final action")}</strong>
+                      <span style={{ fontSize: 12, color: "#64748b" }}>{t("Tap Place My Order once you’re happy with the review above.")}</span>
                     </div>
                     <strong style={{ fontSize: 18, color: "#1F8FE0", whiteSpace: "nowrap" }}>{formatProductMoney(payTotal, chosenPackageCurrency)}</strong>
                   </div>
@@ -6543,7 +6559,7 @@ export default function PublicOrderFormPage() {
                   }}
                 >
                   <span className="public-order-submit-button__label">
-                    {publicOrderSubmitting ? "Submitting..." : guidedCheckout ? "Place My Order" : "Order Now"}
+                    {publicOrderSubmitting ? t("Submitting...") : guidedCheckout ? t("Place My Order") : t("Order Now")}
                   </span>
                   {!publicOrderSubmitting && (
                     <span className="public-order-submit-button__icon" aria-hidden="true">
@@ -6553,7 +6569,7 @@ export default function PublicOrderFormPage() {
                 </button>
                 {guidedCheckout && (
                   <div style={{ fontSize: 12, lineHeight: 1.45, textAlign: "center", color: reviewStepReady ? "#166534" : "#64748b", fontWeight: reviewStepReady ? 700 : 500 }}>
-                    {reviewStepReady ? "Your order is ready. Place it now to lock in this offer." : "Still completing details? We’ll keep guiding you until the final submit step."}
+                    {reviewStepReady ? t("Your order is ready. Place it now to lock in this offer.") : t("Still completing details? We’ll keep guiding you until the final submit step.")}
                   </div>
                 )}
               </div>
@@ -6566,7 +6582,7 @@ export default function PublicOrderFormPage() {
       {toast && (
         <div className="toast" role="status" aria-live="polite">
           <span>{toast}</span>
-          <button aria-label="Dismiss message" onClick={() => setToast("")}>×</button>
+          <button aria-label={t("Dismiss message")} onClick={() => setToast("")}>×</button>
         </div>
       )}
     </main>
@@ -6681,7 +6697,7 @@ export function PublicPriceBlockPage() {
             {cards.map((card) => (
               <button key={card.id} type="button" className={`ppb-card${card.id === bestId ? " ppb-best" : ""}`} onClick={() => pick(card.id)} aria-label={`${card.name}, ${card.qty} ${card.unit}, ${formatProductMoney(card.price, card.currency)}. Choose and go to the order form.`}>
                 {card.id === bestId && (
-                  <span style={{ position: "absolute", top: -10, right: 10, borderRadius: 999, background: green, color: "#fff", fontSize: 10.5, fontWeight: 800, letterSpacing: ".04em", padding: "3px 8px", textTransform: "uppercase" }}>Best value</span>
+                  <span style={{ position: "absolute", top: -10, right: 10, borderRadius: 999, background: green, color: "#fff", fontSize: 10.5, fontWeight: 800, letterSpacing: ".04em", padding: "3px 8px", textTransform: "uppercase" }}>{t("Best value")}</span>
                 )}
                 {card.image && (
                   <span className="ppb-pic"><img src={smallPicture(card.image)} alt={card.name} decoding="async"
@@ -6704,7 +6720,7 @@ export function PublicPriceBlockPage() {
               </button>
             ))}
           </div>
-          <p style={{ margin: "10px 0 0", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: muted }}>Free delivery · Pay on delivery · Inspect before you pay</p>
+          <p style={{ margin: "10px 0 0", textAlign: "center", fontSize: 12.5, fontWeight: 700, color: muted }}>{t("Free delivery · Pay on delivery · Inspect before you pay")}</p>
         </>
       )}
     </div>

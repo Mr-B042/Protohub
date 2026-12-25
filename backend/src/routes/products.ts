@@ -12,6 +12,7 @@ import { orderInventoryLinesFromRow } from "../lib/order-inventory.js";
 import { costChangeImpact, needsFreezing } from "../lib/order-cogs.js";
 import { frameBlockReason, landingPagesFromLinks } from "../lib/landing-pages.js";
 import { silentFilterFor } from "../lib/product-launch.js";
+import { cleanFieldOverrides } from "../lib/order-form-fields.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -55,6 +56,8 @@ const productForMarketer = (product: any) => ({
   available_states: product.available_states ?? [],
   catalog_type: product.catalog_type ?? "standard",
   form_custom_text: product.form_custom_text ?? "",
+  form_field_overrides: cleanFieldOverrides(product.form_field_overrides),
+  form_language: product.form_language === "fr" ? "fr" : "en",
   created_at: product.created_at,
   pricings: [],
   has_pricing: hasPricing(product),
@@ -305,11 +308,18 @@ router.patch("/:id",
                      "free_gift_product_ids", "free_gift_state_restrictions",
                      "alternative_product_ids",
                      "form_custom_text", "package_description",
+                     // Per-product order form fields + language (migration 400, lib/order-form-fields.ts)
+                     "form_field_overrides", "form_language",
                      // How one of this product is counted ("set"/"sets"); see lib/item-count-label.ts
                      "unit_singular", "unit_plural"];
     const updates: Record<string, unknown> = {};
     for (const key of allowed) {
       if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+    if (updates.form_field_overrides !== undefined) updates.form_field_overrides = cleanFieldOverrides(updates.form_field_overrides);
+    if (updates.form_language !== undefined && !["en", "fr"].includes(String(updates.form_language))) {
+      res.status(400).json({ error: "The form language must be English or French." });
+      return;
     }
     if (
       updates.public_order_assignment_mode !== undefined

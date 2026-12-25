@@ -150,6 +150,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { SendOutTimer } from "./components/SendOutTimer";
+import ProductFormFieldsCard from "./components/ProductFormFieldsCard";
+import { resolveFormFields } from "./lib/order-form-fields";
 import { LATE_SEND_MINUTES, responseResult, responseTimeText, sentOutTimeText } from "./lib/late-send-clock";
 import { OrderSourceLogo } from "./components/OrderSourceLogo";
 import { LandingPagePreview, useProductLandingPages } from "./components/LandingPagePreview";
@@ -1259,6 +1261,9 @@ type Product = {
   freeGiftProductIds?: string[];
   freeGiftStateRestrictions?: { [productId: string]: string[] };
   formCustomText?: string;
+  /** Per-product order form fields (migration 400); missing key = inherit. */
+  formFieldOverrides?: Record<string, boolean>;
+  formLanguage?: "en" | "fr";
   /** How one of this product is counted ("set"/"sets"). Empty = worked out from the name. */
   unitSingular?: string | null;
   unitPlural?: string | null;
@@ -6402,9 +6407,12 @@ const cartHasAdAttribution = (cart: AbandonedCartRecord, journeyEvents: CartJour
 // in the form settings, it isn't counted (or shown as "missing"). Name, Phone,
 // City, State are always collected. (Address isn't captured on carts.) Shared by
 // the cart detail view + the carts list badge so both always agree.
-type CartInfoFormConfig = { showEmail?: boolean; showWhatsapp?: boolean };
+type CartInfoFormConfig = { showEmail?: boolean; showWhatsapp?: boolean; overrides?: Record<string, Record<string, boolean>> };
 type CartInfoField = { label: string; value?: string; done: boolean };
-const cartCustomerInfoFields = (cart: AbandonedCartRecord, cfg: CartInfoFormConfig = {}): CartInfoField[] => {
+const cartCustomerInfoFields = (cart: AbandonedCartRecord, orgCfg: CartInfoFormConfig = {}): CartInfoField[] => {
+  // The cart's own product may hide email / WhatsApp on its form (migration 400).
+  const own = cart.productId ? orgCfg.overrides?.[cart.productId] : undefined;
+  const cfg = own ? resolveFormFields({ showEmail: orgCfg.showEmail, showWhatsapp: orgCfg.showWhatsapp }, own) : orgCfg;
   const list: CartInfoField[] = [
     { label: "Name",  value: cart.customer, done: Boolean((cart.customer ?? "").trim()) && cart.customer !== "Partial lead" },
     { label: "Phone", value: cart.phone,    done: Boolean((cart.phone ?? "").trim()) },
@@ -12188,6 +12196,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // ── Embed Form parity (Ordello) ─────────────────────────
   const [addressRequired, setAddressRequired] = useState(true);
   const [cityRequired, setCityRequired] = useState(true);
+  // Per-product form fields (migration 400): the "Info X/Y" badge counts only
+  // the fields that product's form really shows.
+  const productFormOverrides = useMemo(() => {
+    const map: Record<string, Record<string, boolean>> = {};
+    for (const product of products) if (product.formFieldOverrides && Object.keys(product.formFieldOverrides).length) map[product.id] = product.formFieldOverrides;
+    return map;
+  }, [products]);
   const [deliveryInputStyle, setDeliveryInputStyle] = useState<"quick" | "range">("quick");
   const [deliveryQuickToday, setDeliveryQuickToday] = useState(true);
   const [deliveryQuickTomorrow, setDeliveryQuickTomorrow] = useState(true);
@@ -21690,7 +21705,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const abandonedCartRecoveryById = useMemo(
     () => {
       const cartById = new Map(abandonedCarts.map((c) => [c.id, c]));
-      const cfg = { showEmail: showEmailField, showWhatsapp: showWhatsappField };
+      const cfg = { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides };
       return Object.fromEntries(
         Object.entries(abandonedCartJourneyMap).map(([cartId, events]) => {
           const cart = cartById.get(cartId);
@@ -21700,7 +21715,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         })
       );
     },
-    [abandonedCartJourneyMap, abandonedCarts, showEmailField, showWhatsappField]
+    [abandonedCartJourneyMap, abandonedCarts, showEmailField, showWhatsappField, productFormOverrides]
   );
   const lostCartCount = onDemand(() => pfCarts().filter((cart) => ["No response", "Not interested"].includes(cart.status)).length);
   const cartConversionRate = onDemand(() => pfCarts().length === 0 ? 0 : Math.round((convertedCartCount() / pfCarts().length) * 100));
@@ -25410,6 +25425,28 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     });
   };
 
+  // Per-product order form fields + language (Bright, 25 Dec 2026; migration 400).
+  const updateProductFormFields = (productId: string, next: { overrides?: Record<string, boolean>; language?: "en" | "fr" }) => {
+    if (isTemporaryProductId(productId)) {
+      showToast("This product is still syncing. Try again in a moment.");
+      return;
+    }
+    const prevProducts = products;
+    setProducts((prev) => prev.map((p) => p.id === productId ? {
+      ...p,
+      ...(next.overrides !== undefined ? { formFieldOverrides: next.overrides } : {}),
+      ...(next.language !== undefined ? { formLanguage: next.language } : {})
+    } : p));
+    productsApi.update(productId, {
+      ...(next.overrides !== undefined ? { form_field_overrides: next.overrides } : {}),
+      ...(next.language !== undefined ? { form_language: next.language } : {})
+    }).then(() => showToast("Saved for this product's order form."))
+      .catch((err: any) => {
+        setProducts(prevProducts);
+        showToast(`Could not save this product's form fields: ${err.message}. Nothing changed - try again.`);
+      });
+  };
+
   const updateProductRole = (productId: string, role: ProductRole) => {
     saveProductSalesSettings(productId, (product) => ({ ...product, role }), "Failed to save product role");
   };
@@ -28901,7 +28938,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const repCartRecoveryById = useMemo(
     () => {
       const cartById = new Map(abandonedCarts.map((c) => [c.id, c]));
-      const cfg = { showEmail: showEmailField, showWhatsapp: showWhatsappField };
+      const cfg = { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides };
       return Object.fromEntries(
         Object.entries(repCartJourneyMap).map(([cartId, events]) => {
           const cart = cartById.get(cartId);
@@ -28911,7 +28948,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         })
       );
     },
-    [repCartJourneyMap, abandonedCarts, showEmailField, showWhatsappField]
+    [repCartJourneyMap, abandonedCarts, showEmailField, showWhatsappField, productFormOverrides]
   );
   useEffect(() => {
     if (activePage !== "Sales Rep Workspace") {
@@ -83747,7 +83784,7 @@ ${waybillLineItems(w).length > 1
                             <div className="font-semibold text-sm text-gray-900 truncate">{cart.customer}</div>
                             <div className="text-xs text-gray-500">{cart.phone}</div>
                             {(() => {
-                              const ci = cartCustomerInfoCompletion(cart, { showEmail: showEmailField, showWhatsapp: showWhatsappField });
+                              const ci = cartCustomerInfoCompletion(cart, { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides });
                               return (
                                 <span className={`mt-1 inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2 py-1 text-[10px] font-bold ${ci.complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`} title={`Customer info: ${ci.done} of ${ci.total} fields captured (${ci.fields.map((f) => f.label).join(", ")})`}>
                                   {ci.complete ? "✓ Info complete" : `Info ${ci.done}/${ci.total}`}
@@ -83903,7 +83940,7 @@ ${waybillLineItems(w).length > 1
                               <div className="font-medium text-gray-900">{cart.customer}</div>
                               <div className="text-xs text-gray-400">{cart.phone}</div>
                               {(() => {
-                                const ci = cartCustomerInfoCompletion(cart, { showEmail: showEmailField, showWhatsapp: showWhatsappField });
+                                const ci = cartCustomerInfoCompletion(cart, { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides });
                                 return (
                                   <span className={`mt-1 inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2 py-1 text-[10px] font-bold ${ci.complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`} title={`Customer info: ${ci.done} of ${ci.total} fields captured (${ci.fields.map((f) => f.label).join(", ")})`}>
                                     {ci.complete ? "✓ Info complete" : `Info ${ci.done}/${ci.total}`}
@@ -97267,6 +97304,14 @@ ${waybillLineItems(w).length > 1
                       <DraftTextarea className="admin-tone-textarea w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white" rows={3} placeholder={`e.g. ✨ ${previewProduct.name} - sold out 3 times this month. Limited stock left.`} value={previewProduct.formCustomText ?? ""} onCommit={(value) => setProducts((prev) => prev.map((p) => p.id === previewProduct.id ? { ...p, formCustomText: value } : p))} onBlur={(e) => { const val = (e.target as HTMLTextAreaElement).value; const pid = previewProduct.id; if (isTemporaryProductId(pid)) { showToast("This product is still syncing. Try again in a moment."); return; } productsApi.update(pid, { form_custom_text: val }).catch((err: any) => showToast(`Failed to save marketing message: ${err.message}`)); }} />
                     </div>
                   )}
+                  {previewProduct && (
+                    <ProductFormFieldsCard
+                      overrides={previewProduct.formFieldOverrides}
+                      language={previewProduct.formLanguage}
+                      org={{ showEmail: showEmailField, showWhatsapp: showWhatsappField, requireWhatsapp, addressRequired, cityRequired }}
+                      onSave={(next) => updateProductFormFields(previewProduct.id, next)}
+                    />
+                  )}
 
                   <div className="border border-emerald-200 rounded-xl overflow-hidden bg-emerald-50/30">
                     <div className="flex items-start gap-4 px-4 py-3.5">
@@ -108114,7 +108159,7 @@ ${waybillLineItems(w).length > 1
 			              const selectedCartHiddenFieldSections = cartHiddenFieldSectionsFor(selectedCart, selectedCartJourney, selectedCartEmbedLabel);
 			              const selectedCartTrackingMonitor = cartTrackingMonitorFor(selectedCart, linkedOrder, selectedCartJourney);
 		              const cartCaptureDataExpanded = expandedCartCaptureDataId === selectedCart.id;
-			              const recoveryInfo = cartCustomerInfoCompletion(selectedCart, { showEmail: showEmailField, showWhatsapp: showWhatsappField });
+			              const recoveryInfo = cartCustomerInfoCompletion(selectedCart, { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides });
 			              const recovery = cartJourneyRecoveryScore(selectedCartJourney, recoveryInfo.total ? recoveryInfo.done / recoveryInfo.total : undefined);
 		              const followUpHints = cartJourneyFollowUpHints(selectedCartJourney);
 		              const linkedOrderAddOnLines = selectedCartAddOnLinesFromOrder(linkedOrder);
@@ -108146,7 +108191,7 @@ ${waybillLineItems(w).length > 1
 	              // How much of the lead's contact info the cart captured - only across the
 	              // fields the order form actually collects (Email/WhatsApp drop out if toggled off).
 	              const { fields: customerInfoFields, done: customerInfoDone, total: customerInfoTotal, complete: customerInfoComplete } =
-	                cartCustomerInfoCompletion(selectedCart, { showEmail: showEmailField, showWhatsapp: showWhatsappField });
+	                cartCustomerInfoCompletion(selectedCart, { showEmail: showEmailField, showWhatsapp: showWhatsappField, overrides: productFormOverrides });
 	              const cartWasAutoSubmitted = (() => {
 	                const fc = (selectedCart.capturePayload as any)?.formContext;
 	                return fc?.autoSubmitted === 'true' || fc?.autoSubmitted === true;

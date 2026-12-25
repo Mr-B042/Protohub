@@ -9,6 +9,7 @@ import {
   type PackageAvailabilityPackage
 } from "../lib/package-availability.js";
 import { readSettings } from "./embed-settings.js";
+import { cleanFieldOverrides } from "../lib/order-form-fields.js";
 
 const router = Router();
 
@@ -102,6 +103,8 @@ type DbProduct = {
   free_gift_state_restrictions: Record<string, string[]> | null;
   alternative_product_ids: string[] | null;
   form_custom_text: string | null;
+  form_field_overrides?: unknown;
+  form_language?: string | null;
   pricings: DbPricing[];
   packages: DbPackage[];
 };
@@ -220,6 +223,8 @@ const sanitiseProduct = (p: DbProduct, companionSocialProofByProductId?: Record<
   freeGiftStateRestrictions:   p.free_gift_state_restrictions ?? {},
   alternativeProductIds:       p.alternative_product_ids ?? [],
   formCustomText:              p.form_custom_text ?? "",
+  formFieldOverrides:          cleanFieldOverrides(p.form_field_overrides),
+  formLanguage:                p.form_language === "fr" ? "fr" : "en",
   pricings:                    (p.pricings ?? []).map(sanitisePricing),
   packages:                    (p.packages ?? []).filter((pkg) => pkg.active).map((pkg) => sanitisePackage(pkg, companionSocialProofByProductId))
 });
@@ -386,7 +391,7 @@ const PUBLIC_PRODUCT_SELECT = `
   cross_sell_product_ids, cross_sell_state_restrictions, cross_sell_price_overrides,
   free_gift_product_ids, free_gift_state_restrictions,
   alternative_product_ids,
-  form_custom_text, unit_singular, unit_plural,
+  form_custom_text, unit_singular, unit_plural, form_field_overrides, form_language,
   pricings: product_pricings!product_pricings_product_id_fkey(currency, selling_price, is_primary),
   packages: product_packages!product_packages_product_id_fkey(id, name, package_set, description, quantity, price, currency, display_order, active, state_filter_mode, state_restrictions, requires_state_stock, featured_combo_card, image_url, image_urls, unit_singular, unit_plural, attribution_product_id, companion_products, package_components)
 `;
