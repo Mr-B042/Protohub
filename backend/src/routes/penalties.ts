@@ -39,7 +39,7 @@ router.post("/", async (req, res) => {
     return;
   }
   const d = parsed.data;
-  const pause = d.amount > 0 || d.removeAllBonuses ? finePauseOn(lagosToday()) : null;
+  const pause = d.amount > 0 || d.removeAllBonuses ? await finePauseOn(req.user!.orgId, "manual", lagosToday()) : null;
   if (pause) { res.status(400).json({ error: finePauseMessage(pause) }); return; }
 
   // Validate rep belongs to this org

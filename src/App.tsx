@@ -352,6 +352,7 @@ import { WaybillCostsModal } from "./components/WaybillCostsModal";
 import { usesWaybillCosts as waybillUsesCosts } from "./lib/api";
 import { askConfirm } from "./lib/ask-confirm";
 import { popProblem, useProblemListener, useProblemPopup } from "./lib/problem-popup";
+import { lateSendOff } from "./lib/fine-switches";
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -6483,6 +6484,8 @@ const responseTimeColor = (order: TrackedOrder, status: string): { label: string
     const word = CONFIRMING_STATUSES.has(order.sentOutStatus ?? "") ? "Confirmed" : "Responded";
     const label = `${word} ${sentOutTimeText(response.sentMs, Date.now())} · in ${taken}`;
     const moved = order.sentOutStatus ? `moved from New to ${order.sentOutStatus}` : "moved out of New";
+    // Late send-out switched off: the time is shown, never as red "late".
+    if (response.state === "late" && lateSendOff()) return { label, cls: "text-gray-600 bg-gray-100", title: `${moved[0].toUpperCase()}${moved.slice(1)} ${taken} after it reached the rep. Late send-out is switched off, so this is not late.` };
     return response.state === "quick"
       ? { label, cls: "text-emerald-700 bg-emerald-50", title: `On time: ${moved} ${taken} after it reached the rep, inside the ${LATE_SEND_MINUTES} minutes. Only working hours count.` }
       : { label, cls: "text-rose-700 bg-rose-50", title: `Late: ${moved} ${taken} after it reached the rep, past the ${LATE_SEND_MINUTES} minutes. Only working hours count.` };
@@ -33962,6 +33965,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     ].sort((a, b) => a.name.localeCompare(b.name));
     return (
       <StaffBonuses
+        onToast={showToast}
         people={people} onOpenPerson={openPersonBonuses}
         onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }}
         money={(value) => formatMoney(value)}

@@ -16,7 +16,7 @@ import {
   type BonusSettings, type WeekStatement
 } from "./logistics-bonus-rules.js";
 import { noWaybillReturns, reviewWeekProblem, reviewsFor, runWaybillChecks, shapeReview, waybillChecksFor, type ReviewRow, type WaybillCheckRow } from "./inventory-review.js";
-import { finesPausedOn } from "./fine-pause.js";
+import { finePauses, pauseIn } from "./fine-pause.js";
 
 const LOGISTICS_ROLE = "Inventory Manager & Logistics Operations";
 export const WAYBILL_PENALTY_TYPE = "waybill_follow_up_miss";
@@ -107,6 +107,7 @@ async function chargeOrg(orgId: string, nowMs: number) {
   if (lagosDay(nowMs) < settings.chargesFrom) return 0;
   const lines = await mainLinesSince(orgId, settings.chargesFrom);
   const person = await bonusPersonFor(orgId, settings);
+  const pauses = await finePauses(orgId);
   const rows = lines.flatMap((line) => {
     const until = Math.min(handledAt(line) ?? nowMs, nowMs);
     return chargeDays(Date.parse(line.delivered_at), until, settings).map((day) => ({
@@ -115,7 +116,7 @@ async function chargeOrg(orgId: string, nowMs: number) {
       charge_date: day, week_start: weekStartOf(day), amount: Math.max(1, Number(line.quantity) || 1) * settings.perPiece,
       user_id: person?.id ?? null, user_name: person?.name ?? "", state: person ? "charged" : "not_charged"
     }));
-  }).filter((row) => !finesPausedOn(row.charge_date));
+  }).filter((row) => !pauseIn(pauses, "late_delivery_log", row.charge_date));
   let written = 0;
   for (let i = 0; i < rows.length; i += 500) {
     // Insert-only: a charge already there (or cancelled) is left alone.

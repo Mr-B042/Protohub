@@ -1,47 +1,97 @@
-// Fines paused (Bright, 25 Dec 2026): "since we are in festive period lets give
-// them flexible work, no fines ... pause for now, till I tell you".
+// Fine switches (Bright, 25 Dec 2026, after the festive pause of PR #1219):
+// "add a button for all these so I can decide to on/off it, just put them off".
 //
-// ONE list every automatic and manual fine checks before it is written. A day
-// inside a pause is never charged: follow-up misses, cart logs, call recorder,
-// waybill follow-ups and notices, stock checks, late delivery logs, waybill
-// checks, the weekly inventory score, late send / no fee charges and fines
-// typed in by hand. The day is judged by when the slip HAPPENED, not when the
-// job ran, so a job catching up after the pause still skips these days.
+// Every fine asks here before it is written. Each kind has its own Owner
+// switch (table fine_pauses, migration 399): OFF opens a paused stretch from
+// that day, ON closes it the day before. A slip is judged by the day it
+// HAPPENED, not when the job ran, so a job catching up later still skips the
+// paused days.
 //
-// To end the pause, set `to` to the last paused day (e.g. "2027-01-04").
-// `to: null` means it is still on.
+// If the table is missing (migration not applied yet) the festive pause below
+// is used, so fines stay off rather than coming back by surprise.
 
-export type FinePause = { from: string; to: string | null; why: string };
+import { supabase } from "./supabase.js";
+import { logger } from "./logger.js";
+import { FALLBACK, FINE_KINDS, pauseIn, pausedBetween, setLatestPauses, type FineKind, type FinePause } from "./fine-pause-rules.js";
 
-export const FINE_PAUSES: FinePause[] = [
-  { from: "2026-12-24", to: null, why: "Festive break" }
-];
+export { FINE_KINDS, isFineKind, pauseIn, pausedBetween, pausedNow, type FineKind, type FinePause } from "./fine-pause-rules.js";
+import { isFineKind } from "./fine-pause-rules.js";
 
-const dayKey = (value: string) => String(value ?? "").slice(0, 10);
+// ── Loading (cached 30 s per org) ────────────────────────────────────────────
 
-/** The pause covering this day (YYYY-MM-DD), if any. */
-export function finePauseOn(dateKey: string, pauses: FinePause[] = FINE_PAUSES): FinePause | null {
-  const day = dayKey(dateKey);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  return pauses.find((pause) => day >= pause.from && (pause.to == null || day <= pause.to)) ?? null;
+const tableMissing = (error: any) => error?.code === "42P01" || error?.code === "PGRST205" || /fine_pauses/.test(String(error?.message ?? ""));
+const cache = new Map<string, { at: number; pauses: FinePause[] }>();
+
+export async function finePauses(orgId: string, fresh = false): Promise<FinePause[]> {
+  const hit = cache.get(orgId);
+  if (!fresh && hit && Date.now() - hit.at < 30_000) { setLatestPauses(hit.pauses); return hit.pauses; }
+  const { data, error } = await supabase.from("fine_pauses").select("kind, from_day, to_day, why").eq("org_id", orgId).limit(2000);
+  let pauses: FinePause[];
+  if (error) {
+    if (!tableMissing(error)) logger.warn("fine pauses: load failed, keeping fines paused", { orgId, error: error.message });
+    pauses = hit?.pauses ?? FALLBACK;
+  } else {
+    pauses = (data ?? []).filter((row: any) => isFineKind(row.kind)).map((row: any) => ({
+      kind: row.kind, from: String(row.from_day), to: row.to_day ? String(row.to_day) : null, why: String(row.why ?? "")
+    }));
+  }
+  cache.set(orgId, { at: Date.now(), pauses });
+  setLatestPauses(pauses);
+  return pauses;
 }
 
-export const finesPausedOn = (dateKey: string, pauses: FinePause[] = FINE_PAUSES) => finePauseOn(dateKey, pauses) !== null;
-
-/** True when any day from `from` to `to` (inclusive) is paused. */
-export function finesPausedBetween(from: string, to: string, pauses: FinePause[] = FINE_PAUSES): boolean {
-  const a = dayKey(from);
-  const b = dayKey(to);
-  return pauses.some((pause) => pause.from <= b && (pause.to == null || pause.to >= a));
+export async function finePauseOn(orgId: string, kind: FineKind, dateKey: string) {
+  return pauseIn(await finePauses(orgId), kind, dateKey);
+}
+export async function finesPausedOn(orgId: string, kind: FineKind, dateKey: string) {
+  return (await finePauseOn(orgId, kind, dateKey)) !== null;
+}
+export async function finesPausedBetween(orgId: string, kind: FineKind, from: string, to: string) {
+  return pausedBetween(await finePauses(orgId), kind, from, to);
 }
 
 /** Today in Lagos (fines are judged by Lagos days). */
 export function lagosToday(nowMs = Date.now()): string {
   return new Date(nowMs + 60 * 60 * 1000).toISOString().slice(0, 10);
 }
+const addDay = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Plain words for a refused manual fine. */
 export function finePauseMessage(pause: FinePause): string {
-  const until = pause.to ? ` until ${pause.to}` : " until the Owner switches them back on";
-  return `Fines are paused (${pause.why}) from ${pause.from}${until}. Nothing can be charged for that day.`;
+  const label = FINE_KINDS.find((row) => row.kind === pause.kind)?.label ?? "This fine";
+  return `${label} is switched off${pause.why ? ` (${pause.why})` : ""} from ${pause.from}. Nothing can be charged for that day. The Owner can switch it back on in Staff Bonuses › Fine switches.`;
+}
+
+// ── The Owner's switches ─────────────────────────────────────────────────────
+
+export type FineSwitch = { kind: FineKind; label: string; detail: string; who: string; on: boolean; offSince: string | null; why: string | null };
+
+export async function fineSwitches(orgId: string, today = lagosToday()): Promise<{ ready: boolean; switches: FineSwitch[] }> {
+  const { error } = await supabase.from("fine_pauses").select("id").eq("org_id", orgId).limit(1);
+  const ready = !error;
+  const pauses = await finePauses(orgId, true);
+  return {
+    ready,
+    switches: FINE_KINDS.map((row) => {
+      const pause = pauses.find((p) => p.kind === row.kind && p.to == null) ?? pauseIn(pauses, row.kind, today);
+      return { ...row, on: !pause, offSince: pause?.from ?? null, why: pause?.why || null };
+    })
+  };
+}
+
+export async function setFineSwitch(orgId: string, kind: FineKind, on: boolean, byName: string, why: string, today = lagosToday()) {
+  if (on) {
+    // Today counts again: the stretch ends yesterday (a stretch started today is simply removed).
+    const { error } = await supabase.from("fine_pauses").update({ to_day: addDay(today, -1), ended_by_name: byName, ended_at: new Date().toISOString() })
+      .eq("org_id", orgId).eq("kind", kind).is("to_day", null).lt("from_day", today);
+    if (error) throw error;
+    const { error: dropError } = await supabase.from("fine_pauses").delete().eq("org_id", orgId).eq("kind", kind).is("to_day", null).gte("from_day", today);
+    if (dropError) throw dropError;
+  } else {
+    const { error } = await supabase.from("fine_pauses").insert({ org_id: orgId, kind, from_day: today, why: why.trim().slice(0, 200) || null, started_by_name: byName });
+    // Already off (one open stretch per kind): nothing to do.
+    if (error && error.code !== "23505") throw error;
+  }
+  cache.delete(orgId);
+  return fineSwitches(orgId, today);
 }

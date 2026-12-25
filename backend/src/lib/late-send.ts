@@ -6,6 +6,7 @@ import { sendPushToUser } from "./push.js";
 import { weekEndFromStart, addDaysToDateKey } from "./sales-bonus-engine.js";
 import { LATE_SEND_FROM, LATE_SEND_MINUTES, lagosDateOf, lateSendWindow, minutesLate, workingMinutesBetween } from "./late-send-rules.js";
 import { alertSeesCustomer } from "./alert-privacy.js";
+import { finePauses, pauseIn } from "./fine-pause.js";
 
 // ── Order not sent out within 15 working minutes (Bright, 23 Oct 2026) ─────
 // Rules (hours, Monday 11am, what "sent" means): late-send-rules.ts.
@@ -76,10 +77,13 @@ export async function runLateSendAlerts(nowMs = Date.now()) {
       .or(placedOrRevealedBetween(since)).limit(1000);
     if (orderError) { logger.warn("late-send order query failed", { orgId, error: orderError.message }); continue; }
     const salesReps = await salesRepIds(orgId);
+    // Late send-out switched off (lib/fine-pause.ts): no alert, no push.
+    const pauses = await finePauses(orgId);
     const late = (orders ?? []).filter((order: any) => {
       if (!salesReps.has(String(order.assigned_rep_id))) return false;
       const arrived = arrivedAtMs(order);
-      return arrived >= Date.parse(fromIso()) && lateSendWindow(arrived).deadlineMs < nowMs;
+      const deadlineMs = lateSendWindow(arrived).deadlineMs;
+      return arrived >= Date.parse(fromIso()) && deadlineMs < nowMs && !pauseIn(pauses, "late_send", lagosDateOf(deadlineMs));
     });
     if (late.length === 0) continue;
 
@@ -142,10 +146,12 @@ export async function lateSendsFor(orgId: string, weekStart: string, nowMs = Dat
     .limit(5000);
   if (error) throw error;
   const reps = await salesRepIds(orgId);
+  const pauses = await finePauses(orgId);
   const inWeek = (orders ?? []).filter((order: any) => reps.has(String(order.assigned_rep_id))).map((order: any) => ({ order, window: lateSendWindow(arrivedAtMs(order)), arrived: arrivedAtMs(order) }))
     .filter(({ window, arrived }) => {
       const day = lagosDateOf(window.deadlineMs);
-      return arrived >= Date.parse(fromIso()) && day >= weekStart && day <= weekEnd && window.deadlineMs < nowMs;
+      // A day with late send-out switched off is never listed (lib/fine-pause.ts).
+      return arrived >= Date.parse(fromIso()) && day >= weekStart && day <= weekEnd && window.deadlineMs < nowMs && !pauseIn(pauses, "late_send", day);
     });
 
   // First status change of each order.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlarmClock, Moon, Timer } from "lucide-react";
 import { LATE_SEND_MINUTES, lagosTimeText, sendOutTimer, type SendOutTimerInput } from "../lib/late-send-clock";
+import { lateSendOff, useFineSwitches } from "../lib/fine-switches";
 
 /**
  * Live send-out countdown on a New order (Bright, 5 Nov 2026). Same clock as
@@ -123,7 +124,13 @@ function Ring({ fraction, size, stroke, mood, children }: { fraction: number; si
   );
 }
 
-export function SendOutTimer({ input, variant = "card" }: { input: SendOutTimerInput; variant?: "card" | "inline" }) {
+export function SendOutTimer(props: { input: SendOutTimerInput; variant?: "card" | "inline" }) {
+  // Late send-out switched off by the Owner (Staff Bonuses › Fine switches): no countdown, no "Late".
+  useFineSwitches();
+  return lateSendOff() ? null : <LiveSendOutTimer {...props} />;
+}
+
+function LiveSendOutTimer({ input, variant = "card" }: { input: SendOutTimerInput; variant?: "card" | "inline" }) {
   const [ticking, setTicking] = useState(true);
   const now = useNow(ticking);
   const view = describe(input, now);

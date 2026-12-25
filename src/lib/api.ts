@@ -4615,6 +4615,12 @@ export type FineAppeal = {
   chargedByName: string | null; chargedAt: string | null; repReason: string;
   status: "open" | "awaiting_owner" | "kept" | "cancelled"; decidedByName: string | null; decidedAt: string | null; decisionNote: string | null; createdAt: string;
 };
+export type FineSwitch = { kind: string; label: string; detail: string; who: string; on: boolean; offSince: string | null; why: string | null };
+export const fineSwitchesApi = {
+  list: () => get<{ ready: boolean; switches: FineSwitch[] }>("/api/fine-switches"),
+  set: (kind: string, on: boolean, why = "") => put<{ ready: boolean; switches: FineSwitch[] }>("/api/fine-switches", { kind, on, why })
+};
+
 export const fineAppealsApi = {
   appeal: (penaltyId: string, reason: string) => post<{ id: string }>("/api/fine-appeals", { penaltyId, reason }),
   decide: (id: string, outcome: "cancel" | "keep", note: string) => post<{ ok: true; status: string }>(`/api/fine-appeals/${encodeURIComponent(id)}/decide`, { outcome, note })

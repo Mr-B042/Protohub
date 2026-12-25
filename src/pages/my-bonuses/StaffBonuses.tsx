@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Bar as RBar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CheckCircle2, ChevronDown, ChevronRight, Layers, Trophy, Users, Wallet } from "lucide-react";
 import { Empty, LoadState, PageHead, Panel, PeriodPills, StatusPill, card, monthLabel, td, th, weekLabel, type PeriodKey, type Status } from "./kit";
+import FineSwitches from "./FineSwitches";
 
 /**
  * Staff Bonuses (Owner, Bright's design, 7 Dec 2026): what every person earned
@@ -35,6 +36,7 @@ export type StaffChartWeek = { weekStart: string; salesReps: number; headOfSales
 
 type Props = {
   money: (value: number) => string;
+  onToast?: (message: string) => void;
   period: PeriodKey; onPeriod: (key: PeriodKey) => void; customPicker: ReactNode;
   /** The app's standard date bar (presets, range picker, arrows); replaces the pills when given. */
   dateBar?: ReactNode;
@@ -176,6 +178,7 @@ export default function StaffBonuses(p: Props) {
   return (
     <div className="space-y-4">
       <PageHead title="Staff Bonuses" sub="What every person earned, week by week" />
+      <FineSwitches onToast={p.onToast} />
       {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <div className="flex flex-wrap items-center gap-4 text-[13px] text-gray-600">
         <label className="inline-flex items-center gap-2">Role:

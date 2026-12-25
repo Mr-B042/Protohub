@@ -256,7 +256,7 @@ export async function decideCopied(orgId: string, user: { name: string | null },
   const bonusSettings = await bonusSettingsFor(orgId);
   const s = checkSettings(bonusSettings);
   if (input.fine && input.date < s.from) throw new BonusError(400, "That day was before the stock check started counting, so it cannot be fined.");
-  const pause = input.fine ? finePauseOn(input.date) : null;
+  const pause = input.fine ? await finePauseOn(orgId, "stock_check", input.date) : null;
   if (pause) throw new BonusError(400, finePauseMessage(pause));
   const list = (await pastesOn(orgId, input.date, input.hubId));
   if (!copiedOf(list)) throw new BonusError(404, "There is nothing to decide for that agent on that day any more.");
@@ -476,7 +476,7 @@ async function chargeDayFor(orgId: string, dateKey: string, nowMs: number) {
     if (day.owesMissed) rows.push({ ...base, kind: "missed" });
     if (day.owesMismatch) rows.push({ ...base, kind: "mismatch" });
   }
-  if (!rows.length || finesPausedOn(dateKey)) return 0;
+  if (!rows.length || await finesPausedOn(orgId, "stock_check", dateKey)) return 0;
   // Insert-only: a charge already written (or cancelled) is left alone.
   const { data, error } = await supabase.from("stock_check_charges").upsert(rows, { onConflict: "agent_location_id,check_date,kind", ignoreDuplicates: true }).select("id");
   if (error) throw error;

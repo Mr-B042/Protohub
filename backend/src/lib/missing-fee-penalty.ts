@@ -1,5 +1,6 @@
 import { supabase } from "./supabase.js";
 import { addDaysToDateKey, weekEndFromStart } from "./sales-bonus-engine.js";
+import { finePauses, pauseIn } from "./fine-pause.js";
 
 // ── Delivered orders with no delivery fee: a reminder, not a fine ───────────
 // Bright, 23 Oct 2026: the system no longer fines reps ₦500 for these. The
@@ -39,7 +40,9 @@ export async function missingFeesFor(orgId: string, weekStart: string) {
     .order("delivered_date", { ascending: true })
     .limit(5000);
   if (error) throw error;
-  const missing = (data ?? []).filter((order: any) => !(Number(order.logistics_cost ?? 0) > 0));
+  // A day with the no-fee charge switched off is never listed (lib/fine-pause.ts).
+  const pauses = await finePauses(orgId);
+  const missing = (data ?? []).filter((order: any) => !(Number(order.logistics_cost ?? 0) > 0) && !pauseIn(pauses, "no_fee", String(order.delivered_date ?? "")));
   const out: Record<string, MissingFeeWeek> = {};
   if (missing.length === 0) return out;
 
