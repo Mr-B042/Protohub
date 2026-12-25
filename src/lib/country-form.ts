@@ -4,6 +4,7 @@
  * was, Zambia gets +260 phones, its 10 provinces and main towns.
  */
 import { nigerianPhoneProblem } from "./ng-phone";
+import { formLang, t, tPeople } from "./order-form-i18n";
 
 export type FormCountry = "NG" | "ZM" | "KE" | "GH" | "TZ" | "CI" | "CD" | "CM";
 const FORM_COUNTRIES: readonly FormCountry[] = ["NG", "ZM", "KE", "GH", "TZ", "CI", "CD", "CM"];
@@ -232,7 +233,14 @@ export const townsFor = (country: FormCountry): Record<string, string[]> => (cou
 export const knownAreasFor = (country: FormCountry): readonly string[] => (country === "NG" ? [] : Object.values(OTHER[country].towns).flat());
 /** "state" in Nigeria, "province" in Zambia, "county" in Kenya... */
 export const regionWordFor = (country: FormCountry) => (country === "NG" ? "state" : OTHER[country].regionWord);
-export const addressExampleIn = (country: Exclude<FormCountry, "NG">, region: string) => OTHER[country].address(region);
+// French forms (lib/order-form-i18n.ts) get a French example for the French-speaking countries.
+const ADDRESS_FR: Partial<Record<FormCountry, string>> = {
+  CI: "Cocody Riviera 2, près de la pharmacie Riviera 2",
+  CD: "12 Avenue de la Justice, Gombe, près du rond-point Gombe",
+  CM: "Rue 1.234, Bonapriso, près du Carrefour Bonapriso"
+};
+export const addressExampleIn = (country: Exclude<FormCountry, "NG">, region: string) =>
+  (formLang() === "fr" && ADDRESS_FR[country]) || OTHER[country].address(region);
 export function areaSuggestionsIn(country: Exclude<FormCountry, "NG">, region: string, typed: string, limit = 8): string[] {
   const towns = OTHER[country].towns[region] ?? [];
   const query = fold(typed);
@@ -255,9 +263,11 @@ function otherPhoneProblem(country: Exclude<FormCountry, "NG">, value: string): 
   const core = nationalCore(country, value);
   if (!core) return null;
   const written = c.trunkZero ? c.digits + 1 : c.digits;
-  if (core.length < c.digits) return `This number is too short. ${c.people} numbers have ${written} digits, like ${c.phoneExample}.`;
-  if (core.length > c.digits) return `This number is too long. ${c.people} numbers have ${written} digits, like ${c.phoneExample}.`;
-  if (!c.mobile.test(core)) return `Please check this number. It should look like ${c.phoneExample}.`;
+  // In the form's language (lib/order-form-i18n.ts; English unless the form is French).
+  const vars = { people: tPeople(c.people), digits: written, example: c.phoneExample };
+  if (core.length < c.digits) return t("This number is too short. {people} numbers have {digits} digits, like {example}.", vars);
+  if (core.length > c.digits) return t("This number is too long. {people} numbers have {digits} digits, like {example}.", vars);
+  if (!c.mobile.test(core)) return t("Please check this number. It should look like {example}.", vars);
   return null;
 }
 
