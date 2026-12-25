@@ -228,7 +228,7 @@ router.post("/misses/:id/approve", requireRole("Owner", "Admin"), async (req, re
     if (!done) { res.status(409).json({ error: "Already decided." }); return; }
     await reflectApprovedFollowUpMisses(req.user!.orgId, [miss]);
   } catch (error: any) {
-    res.status(500).json({ error: error?.message ?? "Could not approve." });
+    res.status(Number(error?.status) || 500).json({ error: error?.message ?? "Could not approve." });
     return;
   }
   const { data: updated, error: updErr } = await supabase

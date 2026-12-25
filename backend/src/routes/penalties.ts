@@ -3,6 +3,7 @@ import { humanFieldErrors } from "../lib/validation-message.js";
 import { z } from "zod";
 import { supabase } from "../lib/supabase.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
+import { finePauseMessage, finePauseOn, lagosToday } from "../lib/fine-pause.js";
 
 const router = Router();
 router.use(requireAuth, requireRole("Owner", "Admin"));
@@ -38,6 +39,8 @@ router.post("/", async (req, res) => {
     return;
   }
   const d = parsed.data;
+  const pause = d.amount > 0 || d.removeAllBonuses ? finePauseOn(lagosToday()) : null;
+  if (pause) { res.status(400).json({ error: finePauseMessage(pause) }); return; }
 
   // Validate rep belongs to this org
   const { data: repCheck } = await supabase.from("users").select("id").eq("id", d.repId).eq("org_id", req.user!.orgId).single();

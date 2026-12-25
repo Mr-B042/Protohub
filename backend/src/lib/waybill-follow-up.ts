@@ -12,6 +12,7 @@ import {
   logProblem, missedCharges, noNewsStreak, noticeCharges, noticeState, owesSession, responseOf, sessionForLog, sessionStatus, sessionWindows, waybillState,
   type FollowUpSettings, type FollowUpWaybill, type NoticeState, type SessionKey, type SessionWindow
 } from "./waybill-follow-up-rules.js";
+import { finesPausedOn } from "./fine-pause.js";
 
 export const PENALTY_TYPE = "waybill_follow_up_miss";
 const SYSTEM_NAME = "Automatic (Waybill Follow-Up Center)";
@@ -472,7 +473,7 @@ export async function missesBetween(orgId: string, from: string, to: string) {
 
 /** Record and charge every waybill not followed up in the sessions of a day that have closed. */
 async function chargeDay(orgId: string, dateKey: string, settings: FollowUpSettings, nowMs: number) {
-  if (!isWorkingDay(dateKey, settings) || dateKey < settings.chargesFrom) return [];
+  if (!isWorkingDay(dateKey, settings) || dateKey < settings.chargesFrom || finesPausedOn(dateKey)) return [];
   const windows = sessionWindows(dateKey, settings.graceMinutes).filter((window) => window.closeMs < nowMs);
   if (windows.length === 0) return [];
   const rows = (await waybillsSince(orgId, dateKey)).filter((row) => Date.parse(row.created_at) < dayStartMs(addDays(dateKey, 1)));
@@ -524,7 +525,7 @@ async function chargeNotices(orgId: string, settings: FollowUpSettings, nowMs: n
   const charges = noticeCharges({
     waybills: rows.map((row) => ({ ...asFollowUp(row), informedMs: notices.has(String(row.id)) ? Date.parse(notices.get(String(row.id))!.informedAt) : null })),
     nowMs, settings
-  });
+  }).filter((charge) => !finesPausedOn(charge.sessionDate));
   if (charges.length === 0) return [];
   const responsible = await responsibleFor(orgId, settings);
   const branchOf = new Map(rows.map((row) => [String(row.id), row.branch_id]));

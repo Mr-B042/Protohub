@@ -36,6 +36,7 @@ import {
   cartTakeoverForBranch, TAKEOVER_ROLES
 } from "../lib/cart-assignment.js";
 import { userIdsInBranch } from "../lib/branch-membership.js";
+import { finePauseMessage, finePauseOn } from "../lib/fine-pause.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -3447,6 +3448,8 @@ router.post("/log-penalties/review", requireRole("Owner"), async (req, res) => {
       res.status(400).json({ error: `Penalties only apply from ${CART_LOG_PENALTY_START_DATE}.` });
       return;
     }
+    const pause = body.status === "approved" ? finePauseOn(body.missDate) : null;
+    if (pause) { res.status(400).json({ error: finePauseMessage(pause) }); return; }
 
     const [{ data: actor }, { data: rep }] = await Promise.all([
       supabase.from("users").select("name").eq("id", req.user!.id).maybeSingle(),

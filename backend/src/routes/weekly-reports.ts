@@ -30,6 +30,7 @@ import { FIRST_REPORT_WEEK,
   type RepReportStatus
 } from "../lib/weekly-report-workflow.js";
 import { reviewBonusesForWeek } from "../lib/customer-reviews.js";
+import { finePauseMessage, finePauseOn, lagosToday } from "../lib/fine-pause.js";
 
 // Weekly Report approvals (Bright, 1 Oct 2026). See migration 269 and
 // lib/weekly-report-workflow.ts for the rules.
@@ -1260,6 +1261,10 @@ router.post("/rep/:repId/order-decision", requireRole(...LEADERSHIP), async (req
     const fee = missingFees?.[repId]?.orders.find((order) => order.orderId === body.orderId);
     const late = lateSends?.[repId]?.orders.find((order) => order.orderId === body.orderId);
     if (!fee && !late) throw httpError(404, `Order #${body.orderId} is not on ${rep.data.name ?? "this rep"}'s list for this week. Reload the page.`);
+    // Fines paused (lib/fine-pause.ts): judged by the day it happened. Skipping still works.
+    const slipDay = fee?.deliveredDate ?? (late?.arrivedAt ? lagosToday(Date.parse(late.arrivedAt)) : null);
+    const pause = body.decision === "charged" && slipDay ? finePauseOn(slipDay) : null;
+    if (pause) throw httpError(400, finePauseMessage(pause));
     await saveDecision({
       orgId, branchId, weekStart: body.weekStart, repId, repName: rep.data.name ?? "Sales rep",
       kind: body.kind, orderId: body.orderId, decision: body.decision, amount: body.amount, reason: body.reason,
