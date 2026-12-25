@@ -59,7 +59,35 @@
     var fbc = pageParams.get("_fbc") || pageParams.get("fbc") || readCookie("_fbc");
     if (fbp) { embedParams.set("fbp", fbp); changed = true; }
     if (fbc) { embedParams.set("fbc", fbc); changed = true; }
-    if (changed) iframe.src = beforeHash + hashPath + "?" + embedParams.toString();
+    // Hand these to the form by message instead of changing the frame's
+    // address (Bright, 25 Dec 2026). Changing the address while the form was
+    // still loading made every visit load the form page twice, and each load
+    // counts against Vercel's monthly request limit. The form puts them into
+    // its own address (no reload) and says "ok". If no "ok" comes within 8s
+    // (an older copy of the form), fall back to the old address change, so
+    // ad tracking is never lost.
+    if (changed) {
+      var handoff = {};
+      embedParams.forEach(function(v, k) { handoff[k] = v; });
+      var fullSrc = beforeHash + hashPath + "?" + embedParams.toString();
+      var handedOff = false;
+      var sendHandoff = function() {
+        if (handedOff) return;
+        try { iframe.contentWindow && iframe.contentWindow.postMessage({ type: "ordo-embed-params", params: handoff }, "*"); } catch (_) {}
+      };
+      window.addEventListener("message", function(e) {
+        if (!e.data || e.source !== iframe.contentWindow) return;
+        if (e.data.type === "ordo-embed-ready") sendHandoff();
+        if (e.data.type === "ordo-embed-params-ok") handedOff = true;
+      });
+      iframe.addEventListener("load", sendHandoff);
+      sendHandoff();
+      setTimeout(function() {
+        if (handedOff) return;
+        handedOff = true;
+        iframe.src = fullSrc;
+      }, 8000);
+    }
 
     // Meta's cookies, handed to the form when they turn up (11 Oct 2026). The
     // Pixel creates _fbp / _fbc on this page, and for a first-time visitor it

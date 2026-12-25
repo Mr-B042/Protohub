@@ -1238,6 +1238,53 @@ if (typeof window !== "undefined") {
   });
 }
 
+// Landing-page settings by message instead of a second page load (Bright,
+// 25 Dec 2026). protohub-embed.js used to change this frame's address to add
+// the ad details (utm_*, fbclid, landing_page_url...), which loaded the whole
+// form twice per visit. Now it posts them; they go into this frame's own
+// address with a hash-only change (no reload) and the parent hears "ok".
+// Only tracking keys are taken - never product, currency or prices.
+const EMBED_HANDOFF_KEYS = new Set([
+  "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id",
+  "ad_id", "adset_id", "campaign_id", "creative_id", "fbclid", "gclid", "gbraid", "wbraid", "ttclid", "msclkid",
+  "tracking_mode", "meta_pixel_id", "meta_tracking_key", "meta_test", "meta_test_mode", "meta_test_event_code", "test_event_code",
+  "landing_page_url", "fbp", "fbc"
+]);
+export const mergeEmbedHandoff = (hash: string, incoming: unknown): string | null => {
+  if (!hash.startsWith("#/order-form/embed") || !incoming || typeof incoming !== "object") return null;
+  const [path, query = ""] = hash.split("?");
+  const next = new URLSearchParams(query);
+  let changed = false;
+  for (const [key, value] of Object.entries(incoming as Record<string, unknown>)) {
+    if (!EMBED_HANDOFF_KEYS.has(key) || typeof value !== "string" || !value.trim() || value.length > 2000) continue;
+    if (next.get(key) === value) continue;
+    next.set(key, value);
+    changed = true;
+  }
+  return changed ? `${path}?${next.toString()}` : null;
+};
+// The first page-view waits for the hand-off (at most 1.5s) so it carries
+// the ad details.
+let parentParamsSettled = typeof window === "undefined" || window.parent === window;
+const parentParamsWaiters = new Set<() => void>();
+const settleParentParams = () => {
+  if (parentParamsSettled) return;
+  parentParamsSettled = true;
+  parentParamsWaiters.forEach((wake) => wake());
+  parentParamsWaiters.clear();
+};
+if (typeof window !== "undefined" && window.parent !== window) {
+  window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window.parent || event.data?.type !== "ordo-embed-params") return;
+    const nextHash = mergeEmbedHandoff(window.location.hash, event.data.params);
+    if (nextHash) window.location.replace(nextHash);
+    try { window.parent.postMessage({ type: "ordo-embed-params-ok" }, "*"); } catch { /* parent gone */ }
+    settleParentParams();
+  });
+  try { window.parent.postMessage({ type: "ordo-embed-ready" }, "*"); } catch { /* parent gone */ }
+  window.setTimeout(settleParentParams, 1500);
+}
+
 function parsePublicMetaTrackingMode(value: string | null | undefined): PublicMetaTrackingMode {
   const normalized = (value ?? "").trim().toLowerCase().replace(/-/g, "_");
   if (normalized === "off" || normalized === "disabled" || normalized === "none") return "off";
@@ -1321,6 +1368,13 @@ export default function PublicOrderFormPage() {
     () => (hash.startsWith("#/order-form/embed") ? new URLSearchParams(hash.split("?")[1] ?? "") : null),
     [hash]
   );
+  const [parentParamsReady, setParentParamsReady] = useState(parentParamsSettled);
+  useEffect(() => {
+    if (parentParamsSettled) { setParentParamsReady(true); return; }
+    const wake = () => setParentParamsReady(true);
+    parentParamsWaiters.add(wake);
+    return () => { parentParamsWaiters.delete(wake); };
+  }, []);
   const publicProductId = params?.get("product") ?? "";
   const rawPublicCurrency = params?.get("currency") ?? "NGN";
   const publicCurrency: ProductCurrencyCode = storedCurrencyOr(rawPublicCurrency);
@@ -2855,6 +2909,7 @@ export default function PublicOrderFormPage() {
 
   useEffect(() => {
     if (publicEmbedIsPreview || !publicProduct || !chosenPackage) return;
+    if (!parentParamsReady) return;
     const viewKey = `${publicProduct.id}:${publicEmbedLabel || "default"}`;
     if (pageViewTrackedKeyRef.current === viewKey) return;
     pageViewTrackedKeyRef.current = viewKey;
@@ -2880,7 +2935,7 @@ export default function PublicOrderFormPage() {
     ).catch(() => {
       // Page-view tracking is best-effort only.
     });
-  }, [chosenPackage, orderFormState, publicEmbedIsPreview, publicEmbedLabel, publicJourneyAttributionMetadata, publicProduct]);
+  }, [chosenPackage, orderFormState, parentParamsReady, publicEmbedIsPreview, publicEmbedLabel, publicJourneyAttributionMetadata, publicProduct]);
 
   useEffect(() => {
     if (!abandonedDraftCartId || publicEmbedIsPreview || !publicProduct || !chosenPackage) return;
