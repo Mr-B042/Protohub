@@ -6610,6 +6610,8 @@ export function PublicPriceBlockPage() {
   const productId = params.get("product") ?? "";
   const packageSet = cleanPackageSetLabel(params.get("package_set") ?? params.get("packageSet") ?? "");
   const [product, setProduct] = useState<PublicProduct | null>(null);
+  // Before the cards are built, so their words (pc/pcs, each) come out in the right language.
+  setFormLang(cleanFormLang(params.get("lang")) ?? (product?.formLanguage === "fr" ? "fr" : "en"));
   const [related, setRelated] = useState<PublicProduct[]>([]);
   const [failed, setFailed] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -6670,7 +6672,6 @@ export function PublicPriceBlockPage() {
     return () => { html.style.background = before[0]; body.style.background = before[1]; };
   }, []);
 
-  setFormLang(cleanFormLang(params.get("lang")) ?? (product?.formLanguage === "fr" ? "fr" : "en"));
   if (failed || (product && cards.length === 0)) return <div ref={rootRef} />;
   const ink = "#0f172a", muted = "#64748b", green = "#16a34a";
   return (
