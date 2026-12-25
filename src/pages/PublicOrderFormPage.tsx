@@ -543,7 +543,7 @@ function componentFreeGiftItems(
     .map((component) => {
       const productId = component.productId || component.product_id || "";
       const giftProduct = products.find((product) => product.id === productId);
-      const productName = giftProduct?.name ?? "Free gift";
+      const productName = giftProduct?.name ?? t("Free gift");
       const qty = Math.max(1, Number(component.quantity) || 1);
       return {
         id: component.componentId || component.component_id || productId,
@@ -669,7 +669,7 @@ function companionHiddenByComboOnly(
 }
 
 function comboOfferDisplayName(baseName: string) {
-  const trimmed = baseName.trim() || "Combo add-on";
+  const trimmed = baseName.trim() || t("Combo add-on");
   return /\b(combo|bundle|pack|set)\b/i.test(trimmed) ? trimmed : `${trimmed} Combo`;
 }
 
@@ -820,21 +820,21 @@ function formatRelativeActivity(value: string | null | undefined) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return "";
   const diffMs = Date.now() - timestamp;
-  if (diffMs < 0) return "just now";
+  if (diffMs < 0) return t("just now");
   const minuteMs = 60 * 1000;
   const hourMs = 60 * minuteMs;
   const dayMs = 24 * hourMs;
-  if (diffMs < minuteMs) return "just now";
+  if (diffMs < minuteMs) return t("just now");
   if (diffMs < hourMs) {
     const minutes = Math.max(1, Math.round(diffMs / minuteMs));
-    return `${minutes} min${minutes === 1 ? "" : "s"} ago`;
+    return t(minutes === 1 ? "{n} min ago" : "{n} mins ago", { n: minutes });
   }
   if (diffMs < dayMs) {
     const hours = Math.max(1, Math.round(diffMs / hourMs));
-    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+    return t(hours === 1 ? "{n} hour ago" : "{n} hours ago", { n: hours });
   }
   const days = Math.max(1, Math.round(diffMs / dayMs));
-  return `${days} day${days === 1 ? "" : "s"} ago`;
+  return t(days === 1 ? "{n} day ago" : "{n} days ago", { n: days });
 }
 
 function companionSocialProofUi(companion: PublicCompanion | null | undefined) {
@@ -848,17 +848,17 @@ function companionSocialProofUi(companion: PublicCompanion | null | undefined) {
     const promoAllTime = typeof companion?.promoAllTimeBuyerCount === "number" ? companion.promoAllTimeBuyerCount : 0;
     const promoLast24 = typeof companion?.promoBuyersLast24HoursCount === "number" ? companion.promoBuyersLast24HoursCount : 0;
     const promoLastAdded = typeof companion?.promoLastAddedRelative === "string" ? companion.promoLastAddedRelative.trim() : "";
-    if (promoAllTime > 0) stats.push(`Added to ${formatCount(promoAllTime)} orders`);
+    if (promoAllTime > 0) stats.push(t("Added to {count} orders", { count: formatCount(promoAllTime) }));
     if (promoLast24 > 0) stats.push(`${formatCount(promoLast24)} buyers added this in the last 24 hours`);
-    if (promoLastAdded) stats.push(`Last added ${promoLastAdded}`);
+    if (promoLastAdded) stats.push(t("Last added {when}", { when: promoLastAdded }));
     if (stats.length === 0) {
       return {
-        badgeText: "Popular additional item",
-        stats: ["Buyers often add this before they submit their order"]
+        badgeText: t("Popular additional item"),
+        stats: [t("Buyers often add this before they submit their order")]
       };
     }
     return {
-      badgeText: companion?.promoIsMostAdded ? "Most buyers add this" : "Popular additional item",
+      badgeText: companion?.promoIsMostAdded ? t("Most buyers add this") : t("Popular additional item"),
       stats
     };
   }
@@ -871,20 +871,20 @@ function companionSocialProofUi(companion: PublicCompanion | null | undefined) {
   const hasStrongVelocityProof = socialProof.buyersLast24HoursCount >= 4;
   const stats: string[] = [];
   if (hasStrongLifetimeProof) {
-    stats.push(`Added to ${formatCount(socialProof.allTimeBuyerCount)} orders`);
+    stats.push(t("Added to {count} orders", { count: formatCount(socialProof.allTimeBuyerCount) }));
   }
   if (hasStrongVelocityProof) {
     stats.push(`${formatCount(socialProof.buyersLast24HoursCount)} buyers added this in the last 24 hours`);
   }
   const relativeLastAdded = formatRelativeActivity(socialProof.lastOrderedAt ?? null);
   if (relativeLastAdded && socialProof.lastOrderedAt && Date.now() - Date.parse(socialProof.lastOrderedAt) <= 12 * 60 * 60 * 1000) {
-    stats.push(`Last added ${relativeLastAdded}`);
+    stats.push(t("Last added {when}", { when: relativeLastAdded }));
   }
   if (stats.length === 0) {
     return { badgeText: "", stats: [] as string[] };
   }
   return {
-    badgeText: socialProof.isMostAdded && (hasStrongLifetimeProof || hasStrongVelocityProof) ? "Most buyers add this" : "",
+    badgeText: socialProof.isMostAdded && (hasStrongLifetimeProof || hasStrongVelocityProof) ? t("Most buyers add this") : "",
     stats
   };
 }
@@ -2112,7 +2112,7 @@ export default function PublicOrderFormPage() {
           packageId: targetPackage?.id ?? companion.packageId ?? undefined,
           packageName: targetPackage?.name ?? undefined,
           name: companionDisplayName(companion, product, targetPackage),
-          label: isComboOffer ? "Combo add-on" : "Additional item",
+          label: isComboOffer ? t("Combo add-on") : t("Additional item"),
           detail: companionDisplayDetail(companion, targetPackage, products),
           qty: companion.quantity,
           total: companionLineTotal(companion, product, targetPackage)
@@ -2125,7 +2125,7 @@ export default function PublicOrderFormPage() {
         packageId: line.packageId ?? undefined,
         packageName: undefined,
         name: product.name,
-        label: "Additional item",
+        label: t("Additional item"),
         detail: `${line.quantity} ${line.quantity === 1 ? "pc" : "pcs"} in this additional item`,
         qty: line.quantity,
         total: unit * line.quantity
@@ -2449,10 +2449,10 @@ export default function PublicOrderFormPage() {
           const retryable = status == null || status === 0 || status === 429 || status >= 500;
           setLoadError(
             status === 404
-              ? "This order form is still being prepared. Please retry in a moment."
+              ? t("This order form is still being prepared. Please retry in a moment.")
               : retryable
-                ? "We’re reconnecting to the order form. Please wait a moment and retry."
-                : (lastError?.message ?? "Could not load the order form.")
+                ? t("We’re reconnecting to the order form. Please wait a moment and retry.")
+                : (lastError?.message ?? t("Could not load the order form."))
           );
         }
         setLoading(false);
@@ -3712,8 +3712,8 @@ export default function PublicOrderFormPage() {
             }
             showToast(
               recoveryReason === "stale_form_recovery"
-                ? "We saved your request. The form refreshed, and our team will confirm the latest package with you shortly."
-                : "We saved your request while the order system was temporarily offline. Our team will contact you shortly."
+                ? t("We saved your request. The form refreshed, and our team will confirm the latest package with you shortly.")
+                : t("We saved your request while the order system was temporarily offline. Our team will contact you shortly.")
             );
             finishOutageCaptureJourney(savedCaptureId, customerName);
             return;
@@ -3761,7 +3761,7 @@ export default function PublicOrderFormPage() {
       });
     } catch (error: any) {
       setPublicUpsellSubmitting(false);
-      showToast(error?.message ?? "Could not add this offer. Please try again.");
+      showToast(error?.message ?? t("Could not add this offer. Please try again."));
       return;
     }
     setPublicUpsellSubmitting(false);
@@ -3989,7 +3989,7 @@ export default function PublicOrderFormPage() {
           <article className="panel public-order-empty">
             <div style={{ fontSize: 40 }}>?</div>
             <h1>{t("Order form unavailable")}</h1>
-            <p>{loadError || "This order form is still being prepared. Please retry in a moment."}</p>
+            <p>{loadError || t("This order form is still being prepared. Please retry in a moment.")}</p>
             <button className="primary-button" onClick={() => window.location.reload()}>
               {t("Retry")}
             </button>
@@ -4161,7 +4161,7 @@ export default function PublicOrderFormPage() {
                 cursor: "pointer"
               }}
             >
-              Remove add-on
+              {t("Remove add-on")}
             </button>
           </div>
           <span>{formatProductMoney(line.total, chosenPackageCurrency)}</span>
@@ -4197,22 +4197,22 @@ export default function PublicOrderFormPage() {
   const guidedSteps = guidedCheckout ? [
     {
       key: "contact",
-      label: "Contact",
-      helper: "Name, phone, WhatsApp",
+      label: t("Contact"),
+      helper: t("Name, phone, WhatsApp"),
       done: contactStepComplete,
       active: !contactStepComplete
     },
     {
       key: "delivery",
-      label: "Delivery",
-      helper: "Address, state, timing",
+      label: t("Delivery"),
+      helper: t("Address, state, timing"),
       done: deliveryStepComplete,
       active: contactStepComplete && !deliveryStepComplete
     },
     {
       key: "review",
-      label: "Review & place",
-      helper: "Check total, then place",
+      label: t("Review & place"),
+      helper: t("Check total, then place"),
       done: reviewStepReady,
       active: contactStepComplete && deliveryStepComplete
     }
@@ -4221,7 +4221,7 @@ export default function PublicOrderFormPage() {
     ? t("Your order is ready. Tap Place My Order to confirm it now.")
     : contactStepComplete && deliveryStepComplete
       ? t("Review the details below, then tap Place My Order to finish.")
-      : "Complete the steps above and we’ll guide you to the final order button.";
+      : t("Complete the steps above and we’ll guide you to the final order button.");
   const guidedReviewBlock = guidedCheckout && chosenPackage ? (
     <div
       style={{
@@ -4257,7 +4257,7 @@ export default function PublicOrderFormPage() {
             whiteSpace: "nowrap"
           }}
         >
-          {reviewStepReady ? "Ready to submit" : "Almost there"}
+          {reviewStepReady ? t("Ready to submit") : t("Almost there")}
         </span>
       </div>
       <div style={{ display: "grid", gap: 10 }}>
@@ -4290,7 +4290,7 @@ export default function PublicOrderFormPage() {
                   cursor: "pointer"
                 }}
               >
-                Remove add-on
+                {t("Remove add-on")}
               </button>
             </div>
             <strong style={{ fontSize: 13, color: "#92400e" }}>{formatProductMoney(line.total, chosenPackageCurrency)}</strong>
@@ -4465,7 +4465,7 @@ export default function PublicOrderFormPage() {
             {t("Next step: finish the order")}
           </strong>
           <span style={{ fontSize: 13, color: "#475569", lineHeight: 1.5 }}>
-            {additionalItemNames || "The extra item"} is saved. Tap the button below. If anything is missing, we will take you straight there.
+            {t("{items} is saved. Tap the button below. If anything is missing, we will take you straight there.", { items: additionalItemNames || t("The extra item") })}
           </span>
         </div>
         <strong style={{ fontSize: isCompactUpsellViewport ? 21 : 18, color: "#1F8FE0", whiteSpace: "nowrap" }}>
@@ -4592,7 +4592,7 @@ export default function PublicOrderFormPage() {
                     {publicUpsellOffer.companion.headline?.trim() || `Add ${publicUpsellOffer.product.name} before we call you?`}
                   </h2>
                   <p style={{ margin: 0, fontSize: 15, color: "#4b5563", lineHeight: 1.6 }}>
-                    {publicUpsellOffer.companion.pitch?.trim() || "This is optional. If you add it now, we will include it with the order we already received."}
+                    {publicUpsellOffer.companion.pitch?.trim() || t("This is optional. If you add it now, we will include it with the order we already received.")}
                   </p>
                 </div>
                 <div style={{ border: "1px solid #dbeafe", borderRadius: 18, background: "#f8fbff", padding: 18, display: "grid", gap: 12 }}>
@@ -4634,8 +4634,8 @@ export default function PublicOrderFormPage() {
                       style={{ opacity: publicUpsellSubmitting ? 0.7 : 1, cursor: publicUpsellSubmitting ? "not-allowed" : "pointer" }}
                     >
                       {publicUpsellSubmitting
-                        ? "Adding..."
-                        : (publicUpsellOffer.companion.ctaText?.trim() || "Yes, add this too")}
+                        ? t("Adding...")
+                        : (publicUpsellOffer.companion.ctaText?.trim() || t("Yes, add this too"))}
                     </button>
                     <button
                       type="button"
@@ -4643,7 +4643,7 @@ export default function PublicOrderFormPage() {
                       disabled={publicUpsellSubmitting}
                       style={{ border: "none", background: "transparent", color: "#6b7280", fontSize: 14, fontWeight: 700, textDecoration: "underline", cursor: publicUpsellSubmitting ? "not-allowed" : "pointer", opacity: publicUpsellSubmitting ? 0.7 : 1 }}
                     >
-                      {publicUpsellOffer.companion.declineText?.trim() || "No thanks, show my order confirmation"}
+                      {publicUpsellOffer.companion.declineText?.trim() || t("No thanks, show my order confirmation")}
                     </button>
                   </div>
                 </div>
@@ -4664,9 +4664,9 @@ export default function PublicOrderFormPage() {
                     : publicOrderSubmitted.mode === "preview_only"
                     ? "This preview submission was processed as a test only. No real order was created and nothing was recorded in your live order list."
                     : publicOrderSubmitted.mode === "browser_queue"
-                    ? "We saved your request in this browser and will keep retrying automatically while the order system is offline. Please keep this tab open if possible."
+                    ? t("We saved your request in this browser and will keep retrying automatically while the order system is offline. Please keep this tab open if possible.")
                     : publicOrderSubmitted.mode === "outage_capture"
-                    ? "We saved your request while the order system was temporarily offline. Our team will contact you shortly to confirm the details and arrange delivery."
+                    ? t("We saved your request while the order system was temporarily offline. Our team will contact you shortly to confirm the details and arrange delivery.")
                   : t("Your order has been received and is being processed. Our team will contact you shortly to confirm the details and arrange delivery.")}
                 </p>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 14px", background: "#f3f4f6", borderRadius: 999, fontSize: 13, fontWeight: 700, color: "#374151" }}>
@@ -5004,7 +5004,7 @@ export default function PublicOrderFormPage() {
                     return (
                       <div style={{ marginTop: 8 }}>
                         <span style={{ display: "block", marginBottom: 6, fontSize: 11.5, fontWeight: 700, color: "#6b7280" }}>
-                          {typed ? `Areas in ${orderFormState} - tap yours` : `Popular areas in ${orderFormState} - tap yours or type it`}
+                          {typed ? t("Areas in {place} - tap yours", { place: orderFormState }) : t("Popular areas in {place} - tap yours or type it", { place: orderFormState })}
                         </span>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                           {shown.map((area) => (
@@ -5098,15 +5098,15 @@ export default function PublicOrderFormPage() {
                   <div style={{ border: "1px solid #dbeafe", borderRadius: 18, padding: 16, background: "#eff6ff", color: "#1e3a8a" }}>
                     <strong style={{ display: "block", fontSize: 15 }}>
                       {!normalizedSelectedState
-                        ? `Pick your ${regionWordFor(formCountry)} first`
+                        ? t("Pick your {region} first", { region: tRegion(regionWordFor(formCountry)) })
                         : packageAvailabilityLoading
-                          ? `Checking package availability in ${orderFormState}...`
-                          : `No package is available in ${orderFormState} right now`}
+                          ? t("Checking package availability in {place}...", { place: orderFormState })
+                          : t("No package is available in {place} right now", { place: orderFormState })}
                     </strong>
                     <span style={{ display: "block", marginTop: 6, fontSize: 13, lineHeight: 1.45 }}>
                       {!normalizedSelectedState
-                        ? "Some combo packages only show after we know where delivery will happen."
-                        : "Please choose another state or contact us so we can help you pick the right option."}
+                        ? t("Some combo packages only show after we know where delivery will happen.")
+                        : t("Please choose another state or contact us so we can help you pick the right option.")}
                     </span>
                   </div>
                 ) : orderablePublicPackages.map((item) => {
@@ -5226,13 +5226,13 @@ export default function PublicOrderFormPage() {
                                 <button
                                   type="button"
                                   className="public-package-option__side-nav public-package-option__side-nav--prev"
-                                  aria-label={`Show previous ${title} photo`}
+                                  aria-label={t("Show previous {name} photo", { name: title })}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                 />
                                 <button
                                   type="button"
                                   className="public-package-option__side-nav public-package-option__side-nav--next"
-                                  aria-label={`Show next ${title} photo`}
+                                  aria-label={t("Show next {name} photo", { name: title })}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                 />
                               </>
@@ -5267,7 +5267,7 @@ export default function PublicOrderFormPage() {
                               <div className="public-package-option__gallery-nav" aria-label={`${title} photo navigation`}>
                                 <button
                                   type="button"
-                                  aria-label={`Show previous ${title} photo`}
+                                  aria-label={t("Show previous {name} photo", { name: title })}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                 >
                                   {t("Previous")}
@@ -5275,7 +5275,7 @@ export default function PublicOrderFormPage() {
                                 <span>{t("Tap thumbnails or use Next")}</span>
                                 <button
                                   type="button"
-                                  aria-label={`Show next ${title} photo`}
+                                  aria-label={t("Show next {name} photo", { name: title })}
                                   onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                 >
                                   {t("Next")}
@@ -5366,7 +5366,7 @@ export default function PublicOrderFormPage() {
                       margin: "4px auto 0"
                     }}
                   >
-                    These discounted additional items only apply when you add them with the main offer. They are not available as stand-alone purchases at this discounted price.
+                    {t("These discounted additional items only apply when you add them with the main offer. They are not available as stand-alone purchases at this discounted price.")}
                   </span>
                 </div>
               )}
@@ -5487,13 +5487,13 @@ export default function PublicOrderFormPage() {
                                   <button
                                     type="button"
                                     className="public-package-option__side-nav public-package-option__side-nav--prev"
-                                    aria-label={`Show previous ${title} photo`}
+                                    aria-label={t("Show previous {name} photo", { name: title })}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                   />
                                   <button
                                     type="button"
                                     className="public-package-option__side-nav public-package-option__side-nav--next"
-                                    aria-label={`Show next ${title} photo`}
+                                    aria-label={t("Show next {name} photo", { name: title })}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                   />
                                 </>
@@ -5528,7 +5528,7 @@ export default function PublicOrderFormPage() {
                                 <div className="public-package-option__gallery-nav" aria-label={`${title} photo navigation`}>
                                   <button
                                     type="button"
-                                    aria-label={`Show previous ${title} photo`}
+                                    aria-label={t("Show previous {name} photo", { name: title })}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex - 1, event)}
                                   >
                                     {t("Previous")}
@@ -5536,7 +5536,7 @@ export default function PublicOrderFormPage() {
                                   <span>{t("Tap thumbnails or use Next")}</span>
                                   <button
                                     type="button"
-                                    aria-label={`Show next ${title} photo`}
+                                    aria-label={t("Show next {name} photo", { name: title })}
                                     onClick={(event) => updateCarouselIndex(activeCarouselIndex + 1, event)}
                                   >
                                     {t("Next")}
@@ -5730,19 +5730,19 @@ export default function PublicOrderFormPage() {
                         const media = renderCompanionMedia(displayCompanion, groupTitle, displayTargetPackage);
                         const socialProofUi = companionSocialProofUi(displayCompanion);
                         const teaserCtaLabel = selectedVariant
-                          ? "Already added"
+                          ? t("Already added")
                           : isExpanded
-                            ? "Tap to close preview"
+                            ? t("Tap to close preview")
                             : hasVariantChoices
-                              ? `Add from ${teaserOfferLabel}`
+                              ? t("Add from {price}", { price: teaserOfferLabel })
                               : `Add ${teaserOfferLabel}`;
                         const mobileTeaserCtaLabel = selectedVariant
-                          ? "Already added"
+                          ? t("Already added")
                           : isExpanded
-                            ? "Close preview"
+                            ? t("Close preview")
                             : hasVariantChoices
-                              ? "Choose your bundle"
-                              : "Add this now";
+                              ? t("Choose your bundle")
+                              : t("Add this now");
                         const detailCtaLabel = displayCompanion.pricingMode === "free"
                           ? `Add ${companionOfferUnits(displayCompanion, displayTargetPackage)} FREE`
                           : `Add ${displayOfferLabel}`;
@@ -5797,7 +5797,7 @@ export default function PublicOrderFormPage() {
                                       </span>
                                     </div>
                                     <span className="public-card-companion-teaser__pitch" style={{ fontSize: 13, color: "#64748b", lineHeight: 1.42 }}>
-                                      {previewCompanion.pitch?.trim() || "Quick extra additional item that fits this order."}
+                                      {previewCompanion.pitch?.trim() || t("Quick extra additional item that fits this order.")}
                                     </span>
                                     <div className="public-card-companion-teaser__visual" style={{ width: "100%", maxWidth: "min(100%, 390px)", justifySelf: "center" }}>
                                       {renderCompanionTeaserVisual(previewCompanion, groupTitle, previewTargetPackage)}
@@ -5854,8 +5854,8 @@ export default function PublicOrderFormPage() {
                                       )}
                                       <span className="public-card-companion-teaser__urgency" style={{ fontSize: 12, fontWeight: 700, color: "#b45309", lineHeight: 1.5 }}>
                                         {(displayCompanion.urgencyMode ?? "standard") === "price_loss" && savings > 0
-                                          ? `If you skip this, it'll cost you ${formatProductMoney(standardTotal, currency)} later. This ${formatProductMoney(teaserTotal, currency)} price disappears the moment you submit.`
-                                          : "Special price only when added with the main offer"}
+                                          ? t("If you skip this, it'll cost you {full} later. This {offer} price disappears the moment you submit.", { full: formatProductMoney(standardTotal, currency), offer: formatProductMoney(teaserTotal, currency) })
+                                          : t("Special price only when added with the main offer")}
                                       </span>
                                       {group.companions.length > 1 && (
                                         <span className="public-card-companion-teaser__choice-count" style={{ fontSize: 11, fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -5928,7 +5928,7 @@ export default function PublicOrderFormPage() {
                                         </span>
                                       </div>
                                       <span style={{ fontSize: 13, color: "#64748b", lineHeight: 1.5, maxWidth: 360 }}>
-                                        {previewCompanion.pitch?.trim() || "Quick extra additional item that fits this order."}
+                                        {previewCompanion.pitch?.trim() || t("Quick extra additional item that fits this order.")}
                                       </span>
                                       {(socialProofUi.badgeText || socialProofUi.stats.length > 0) && (
                                         <div style={{ display: "grid", gap: 6 }}>
@@ -5982,8 +5982,8 @@ export default function PublicOrderFormPage() {
                                           )}
                                           <span style={{ fontSize: 10, fontWeight: 700, color: "#b45309", lineHeight: 1.45 }}>
                                             {(displayCompanion.urgencyMode ?? "standard") === "price_loss" && savings > 0
-                                              ? `If you skip this, it'll cost you ${formatProductMoney(standardTotal, currency)} later. This ${formatProductMoney(teaserTotal, currency)} price disappears the moment you submit.`
-                                              : "Special price only when added with the main offer"}
+                                              ? t("If you skip this, it'll cost you {full} later. This {offer} price disappears the moment you submit.", { full: formatProductMoney(standardTotal, currency), offer: formatProductMoney(teaserTotal, currency) })
+                                              : t("Special price only when added with the main offer")}
                                           </span>
                                           {group.companions.length > 1 && (
                                             <span style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -6033,7 +6033,7 @@ export default function PublicOrderFormPage() {
                             {isExpanded && (
                               <div style={{ border: "2px solid #1F8FE0", borderRadius: 18, overflow: "hidden", background: "#f8fbff" }}>
                                 <div style={{ background: "#1F8FE0", color: "white", padding: "9px 14px", fontSize: 12, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-                                  {(displayCompanion.badgeText && displayCompanion.badgeText.trim()) || "Add this too"}
+                                  {(displayCompanion.badgeText && displayCompanion.badgeText.trim()) || t("Add this too")}
                                 </div>
                                 <div style={{ padding: 16, display: "grid", gap: 12 }}>
                                   {media}
@@ -6084,11 +6084,11 @@ export default function PublicOrderFormPage() {
                                       }}
                                     >
                                       {(displayCompanion.urgencyMode ?? "standard") === "price_loss" && savings > 0
-                                        ? `If you skip this and come back later, it'll cost you ${formatProductMoney(standardTotal, currency)}. This ${formatProductMoney(total, currency)} price disappears the moment you submit your order.`
-                                        : "These discounted additional items only apply when you add them with the main offer."}
+                                        ? t("If you skip this and come back later, it'll cost you {full}. This {offer} price disappears the moment you submit your order.", { full: formatProductMoney(standardTotal, currency), offer: formatProductMoney(total, currency) })
+                                        : t("These discounted additional items only apply when you add them with the main offer.")}
                                     </div>
                                     <p style={{ margin: 0, fontSize: 14, color: "#4b5563", lineHeight: 1.5 }}>
-                                      {displayCompanion.pitch?.trim() || "Easy extra additional item that fits this order."}
+                                      {displayCompanion.pitch?.trim() || t("Easy extra additional item that fits this order.")}
                                     </p>
                                     {(socialProofUi.badgeText || socialProofUi.stats.length > 0) && (
                                       <div style={{ display: "grid", gap: 6 }}>
@@ -6258,10 +6258,10 @@ export default function PublicOrderFormPage() {
                                         }}
                                       >
                                         {publicOrderSubmitting
-                                          ? "Submitting..."
+                                          ? t("Submitting...")
                                           : reviewStepReady
-                                            ? `Place order now - ${formatProductMoney(payTotal, chosenPackageCurrency)}`
-                                            : "Continue to finish order"}
+                                            ? t("Place order now - {total}", { total: formatProductMoney(payTotal, chosenPackageCurrency) })
+                                            : t("Continue to finish order")}
                                       </button>
                                       <button
                                         type="button"
@@ -6633,7 +6633,7 @@ export function PublicPriceBlockPage() {
     const gifts = packageShowsCustomerComponentBreakdown(pkg) ? packageFreeGiftItems(pkg, products) : [];
     return {
       id: pkg.id, name: pkg.name, qty, price: Number(pkg.price) || 0, currency: (pkg.currency ?? "NGN") as ProductCurrencyCode,
-      unit: qty === 1 ? (String(pkg.unitSingular ?? "").trim() || "pc") : (String(pkg.unitPlural ?? "").trim() || "pcs"),
+      unit: qty === 1 ? (String(pkg.unitSingular ?? "").trim() || t("pc")) : (String(pkg.unitPlural ?? "").trim() || t("pcs")),
       giftCount: gifts.reduce((sum, gift) => sum + gift.quantity, 0),
       image: packageImageList(pkg)[0] ?? ""
     };
@@ -6670,6 +6670,7 @@ export function PublicPriceBlockPage() {
     return () => { html.style.background = before[0]; body.style.background = before[1]; };
   }, []);
 
+  setFormLang(cleanFormLang(params.get("lang")) ?? (product?.formLanguage === "fr" ? "fr" : "en"));
   if (failed || (product && cards.length === 0)) return <div ref={rootRef} />;
   const ink = "#0f172a", muted = "#64748b", green = "#16a34a";
   return (
@@ -6695,7 +6696,7 @@ export function PublicPriceBlockPage() {
         <>
           <div className="ppb-grid">
             {cards.map((card) => (
-              <button key={card.id} type="button" className={`ppb-card${card.id === bestId ? " ppb-best" : ""}`} onClick={() => pick(card.id)} aria-label={`${card.name}, ${card.qty} ${card.unit}, ${formatProductMoney(card.price, card.currency)}. Choose and go to the order form.`}>
+              <button key={card.id} type="button" className={`ppb-card${card.id === bestId ? " ppb-best" : ""}`} onClick={() => pick(card.id)} aria-label={t("{name}, {qty} {unit}, {price}. Choose and go to the order form.", { name: card.name, qty: card.qty, unit: card.unit, price: formatProductMoney(card.price, card.currency) })}>
                 {card.id === bestId && (
                   <span style={{ position: "absolute", top: -10, right: 10, borderRadius: 999, background: green, color: "#fff", fontSize: 10.5, fontWeight: 800, letterSpacing: ".04em", padding: "3px 8px", textTransform: "uppercase" }}>{t("Best value")}</span>
                 )}
@@ -6710,12 +6711,12 @@ export function PublicPriceBlockPage() {
                   </span>
                   <span style={{ fontSize: 21, fontWeight: 900, color: ink, letterSpacing: "-.02em", lineHeight: 1.1 }}>{formatProductMoney(card.price, card.currency)}</span>
                   <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                    {card.qty > 1 && <span style={{ fontSize: 11, color: muted }}>{formatProductMoney(Math.round(card.price / card.qty), card.currency)} each</span>}
+                    {card.qty > 1 && <span style={{ fontSize: 11, color: muted }}>{t("{price} each", { price: formatProductMoney(Math.round(card.price / card.qty), card.currency) })}</span>}
                     {card.giftCount > 0 && (
-                      <span style={{ borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 800, padding: "3px 8px" }}>🎁 +{card.giftCount} free gift{card.giftCount === 1 ? "" : "s"}</span>
+                      <span style={{ borderRadius: 999, background: "#fef3c7", color: "#92400e", fontSize: 11, fontWeight: 800, padding: "3px 8px" }}>🎁 {t(card.giftCount === 1 ? "+{n} free gift" : "+{n} free gifts", { n: card.giftCount })}</span>
                     )}
                   </span>
-                  <span className="ppb-cta" style={{ marginTop: 8 }}>Choose {card.name.replace(/ package$/i, "")} →</span>
+                  <span className="ppb-cta" style={{ marginTop: 8 }}>{t("Choose {name}", { name: card.name.replace(/ package$/i, "") })} →</span>
                 </span>
               </button>
             ))}
