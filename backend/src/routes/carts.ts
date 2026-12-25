@@ -36,7 +36,7 @@ import {
   cartTakeoverForBranch, TAKEOVER_ROLES
 } from "../lib/cart-assignment.js";
 import { userIdsInBranch } from "../lib/branch-membership.js";
-import { finePauseMessage, finePauseOn } from "../lib/fine-pause.js";
+import { finePauseMessage, finePauseOn, finePauses } from "../lib/fine-pause.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -2882,6 +2882,7 @@ router.get("/:id/live", async (req, res) => {
 // so the Weekly Report reads EXACTLY the same misses (Bright, 1 Oct 2026) -
 // a second copy of these rules would drift, as the 3-place fix in PR #521 showed.
 export async function computeCartLogBoard(orgId: string, repFilter: string | null, from: string, to: string) {
+    await finePauses(orgId); // the cart-log switch, read by dayPenaltyAmount
     const days = to >= from ? chargeableDaysIn(from, to) : [];
     let cartQuery = supabase.from("abandoned_carts")
       // customer / phone / product: the charged-cart list names each cart (it
@@ -3263,6 +3264,7 @@ router.get("/log-penalties",
   async (req, res) => {
     try {
       const orgId = req.user!.orgId;
+      await finePauses(orgId); // the cart-log switch, read by dayPenaltyAmount
       const scope = scopeOf(req);
       const scopeRepId = scope.role === "Sales Rep" ? scope.id : null;
       const requestedRep = typeof req.query.repId === "string" && req.query.repId ? req.query.repId : null;
@@ -3448,7 +3450,7 @@ router.post("/log-penalties/review", requireRole("Owner"), async (req, res) => {
       res.status(400).json({ error: `Penalties only apply from ${CART_LOG_PENALTY_START_DATE}.` });
       return;
     }
-    const pause = body.status === "approved" ? finePauseOn(body.missDate) : null;
+    const pause = body.status === "approved" ? await finePauseOn(orgId, "cart_log", body.missDate) : null;
     if (pause) { res.status(400).json({ error: finePauseMessage(pause) }); return; }
 
     const [{ data: actor }, { data: rep }] = await Promise.all([

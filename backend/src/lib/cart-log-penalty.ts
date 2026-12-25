@@ -1,4 +1,4 @@
-import { finesPausedOn } from "./fine-pause.js";
+import { pausedNow } from "./fine-pause-rules.js";
 // ₦500 for every assigned cart a rep leaves unlogged for a day.
 //
 // ⚠️ Per CART per DAY. Bright set this rate deliberately on 2026-08-24, after
@@ -105,7 +105,7 @@ export function missedCartCount(input: RepDayInput): number {
 
 /** What a day costs at the per-cart rate. */
 export function dayPenaltyAmount(input: RepDayInput): number {
-  if (finesPausedOn(input.dateKey)) return 0; // fines paused (lib/fine-pause.ts)
+  if (pausedNow("cart_log", input.dateKey)) return 0; // switched off (lib/fine-pause.ts; callers load the org first)
   const missed = missedCartCount(input);
   const low = Math.min(missed, Math.max(0, Number(input.lowRateMissed) || 0));
   return (missed - low) * CART_LOG_MISS_AMOUNT + low * CART_INTERESTED_MISS_AMOUNT;

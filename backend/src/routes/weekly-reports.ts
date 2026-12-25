@@ -1263,7 +1263,7 @@ router.post("/rep/:repId/order-decision", requireRole(...LEADERSHIP), async (req
     if (!fee && !late) throw httpError(404, `Order #${body.orderId} is not on ${rep.data.name ?? "this rep"}'s list for this week. Reload the page.`);
     // Fines paused (lib/fine-pause.ts): judged by the day it happened. Skipping still works.
     const slipDay = fee?.deliveredDate ?? (late?.arrivedAt ? lagosToday(Date.parse(late.arrivedAt)) : null);
-    const pause = body.decision === "charged" && slipDay ? finePauseOn(slipDay) : null;
+    const pause = body.decision === "charged" && slipDay ? await finePauseOn(orgId, body.kind === "missing_fee" ? "no_fee" : "late_send", slipDay) : null;
     if (pause) throw httpError(400, finePauseMessage(pause));
     await saveDecision({
       orgId, branchId, weekStart: body.weekStart, repId, repName: rep.data.name ?? "Sales rep",
