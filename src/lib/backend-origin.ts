@@ -90,10 +90,14 @@ export async function fetchWithApiFailover(
   const sameOriginPublicBase = typeof window !== "undefined" && path.startsWith("/api/public/")
     ? normalizeBase(window.location.origin)
     : null;
-  // Public customer traffic goes through Vercel's same-origin rewrite first.
-  // That removes CORS preflights and lets Vercel share cacheable GET responses;
-  // the configured Railway origins remain automatic failovers.
-  const bases = Array.from(new Set([sameOriginPublicBase, ...configuredBases].filter((base): base is string => Boolean(base))));
+  // Public customer traffic goes straight to the server (Railway) first, and
+  // Vercel's same-origin rewrite is only the backup (Bright, 25 Dec 2026).
+  // Going through Vercel first made every form call (product, settings,
+  // journey events, the autosave while a customer types) count against
+  // Vercel's monthly request limit: ~47k form opens a month hit the 75%
+  // warning. Railway already allows these calls from any site (CORS on
+  // /api/public, preflight cached 24h).
+  const bases = Array.from(new Set([...configuredBases, sameOriginPublicBase].filter((base): base is string => Boolean(base))));
   let lastError: unknown = null;
 
   for (let index = 0; index < bases.length; index += 1) {
