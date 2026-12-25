@@ -8,7 +8,9 @@ import type { LateSendWeek } from "../components/WeeklyReportParts";
 import type { MissingFeeDetail } from "../pages/weekly-report-model";
 import { recordFailedRequest } from "./error-recorder";
 import { auth, type AuthSessionSnapshot } from "./auth";
-import { fetchWithApiFailover } from "./backend-origin";
+import { fetchWithApiFailover, getApiBaseCandidates } from "./backend-origin";
+// Leave-page beacons go straight to the server, not through Vercel (25 Dec 2026).
+const publicApiBase = () => getApiBaseCandidates()[0] ?? "";
 import { snakeToCamel } from "./normalize";
 const TRANSIENT_RETRYABLE_STATUSES = new Set([502, 503, 504]);
 const TRANSIENT_GET_RETRY_LIMIT = 2;
@@ -4240,12 +4242,12 @@ export const cartsApi = {
   delete: (id: string) => del<void>(`/api/carts/${id}`),
   liveStatus: (id: string) => get<{ id: string; liveStatus: any; lastActivity: string }>(`/api/carts/${encodeURIComponent(id)}/live`),
   heartbeat: (id: string, body: { action: string; field?: string; section?: string }) =>
-    fetch(`/api/public/carts/${encodeURIComponent(id)}/heartbeat`, {
+    fetch(`${publicApiBase()}/api/public/carts/${encodeURIComponent(id)}/heartbeat`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body), keepalive: true
     }).catch(() => {}),
   markLeft: (id: string) =>
-    fetch(`/api/public/carts/${encodeURIComponent(id)}/left`, {
+    fetch(`${publicApiBase()}/api/public/carts/${encodeURIComponent(id)}/left`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: "{}", keepalive: true
     }).catch(() => {})
