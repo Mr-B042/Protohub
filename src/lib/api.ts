@@ -576,7 +576,7 @@ export const authApi = {
     post<{ message: string }>("/api/auth/register", body),
 
   login: (email: string, password: string) =>
-    post<{ accessToken: string; refreshToken: string; user: { id: string; orgId: string; name: string; role: string; email: string } }>(
+    post<{ accessToken: string; refreshToken: string; user: { id: string; orgId: string; name: string; role: string; email: string; readOnly?: boolean } }>(
       "/api/auth/login", { email, password }
     ),
 

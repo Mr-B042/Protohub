@@ -11771,7 +11771,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // A read-only account (the Luna bot, Bright 1 Dec 2026) is stored as Viewer
   // in the team list but reads as the Owner: it gets the Owner's sidebar and
   // pages, and the SERVER refuses its saves (backend lib/read-only-access.ts).
-  const realRole: EditableUserRole = authUser?.readOnly
+  const realRole: EditableUserRole = (authUser?.readOnly || realManagedUser?.readOnly)
     ? "Owner"
     : normalizeManagedUserRole(realManagedUser?.role ?? authUser?.role ?? "Viewer");
 
