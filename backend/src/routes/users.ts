@@ -15,7 +15,7 @@ router.use(requireAuth);
 router.get("/", async (req, res) => {
   let query = supabase
     .from("users")
-    .select("id, name, email, phone, role, active, round_robin_excluded, is_demo, is_head_of_sales_rep, head_of_sales_rep_appointed_at, created_at, last_seen_at, agent_balance_scope_mode, agent_balance_state_scope, agent_balance_agent_ids, marketing_attribution_tags")
+    .select("id, name, email, phone, role, active, round_robin_excluded, is_demo, is_head_of_sales_rep, head_of_sales_rep_appointed_at, created_at, last_seen_at, agent_balance_scope_mode, agent_balance_state_scope, agent_balance_agent_ids, marketing_attribution_tags, read_only")
     .eq("org_id", req.user!.orgId)
     .order("created_at", { ascending: true });
 

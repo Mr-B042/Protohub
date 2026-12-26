@@ -1027,6 +1027,8 @@ type ManagedUser = {
   // Org-wide oversight of ALL sales reps, independent of a sales_teams
   // leadId (which only covers one team). Owner-granted only.
   isHeadOfSalesRep?: boolean;
+  /** Read-only account (the Luna bot): reads with the Owner's reach. */
+  readOnly?: boolean;
   headOfSalesRepAppointedAt?: string;
 };
 
@@ -7876,6 +7878,7 @@ const normalizeRealtimeUser = (value: any): ManagedUser => {
     // new flag rather than repeating the same gap.
     isDemo: (user.isDemo ?? user.is_demo) === true,
     isHeadOfSalesRep: (user.isHeadOfSalesRep ?? user.is_head_of_sales_rep) === true,
+    readOnly: (user.readOnly ?? user.read_only) === true,
     headOfSalesRepAppointedAt: user.headOfSalesRepAppointedAt ?? user.head_of_sales_rep_appointed_at ?? undefined
   };
 };
@@ -11923,8 +11926,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const isPreviewingRole = realRole === "Owner" && !isSpying && Boolean(previewRole);
   const isPreviewing = isSpying || isPreviewingRole;
   const currentManagedUser = isSpying ? spiedUser : realManagedUser;
+  // Viewing as a read-only account (the Luna bot) shows what it really sees:
+  // the Owner's reach, not its stored Viewer role (Bright, 26 Dec 2026).
   const currentRole: EditableUserRole = isSpying
-    ? (spiedUser!.role)
+    ? (spiedUser!.readOnly ? "Owner" : spiedUser!.role)
     : isPreviewingRole ? previewRole! : realRole;
 
   // Page visits (Bright, 3 Nov 2026): note each page someone stays on for a
@@ -30753,6 +30758,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
             active: u.active,
             isDemo: Boolean(u.isDemo ?? u.is_demo),
             isHeadOfSalesRep: Boolean(u.isHeadOfSalesRep ?? u.is_head_of_sales_rep),
+            readOnly: Boolean(u.readOnly ?? u.read_only),
             headOfSalesRepAppointedAt: u.headOfSalesRepAppointedAt ?? u.head_of_sales_rep_appointed_at ?? undefined,
             created: u.createdAt ?? u.created_at ?? "",
             lastSeenAt: u.lastSeenAt ?? u.last_seen_at ?? undefined,
