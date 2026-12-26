@@ -121,13 +121,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       (profile.role === "Owner" || profile.role === "Admin")) {
     const { data: spyProfile } = await supabase
       .from("users")
-      .select("id, role")
+      .select("id, role, read_only")
       .eq("id", spyId)
       .eq("org_id", profile.org_id)
       .maybeSingle();
     if (spyProfile) {
       req.user.effectiveUserId = spyProfile.id as string;
-      req.user.effectiveUserRole = publicUserRole(spyProfile.role);
+      // Viewing as a read-only account reads with its Owner reach, as it does itself.
+      req.user.effectiveUserRole = spyProfile.read_only === true ? READ_ONLY_READ_ROLE : publicUserRole(spyProfile.role);
     }
   }
 
