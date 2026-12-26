@@ -94,7 +94,9 @@ export function LoginScreen({ onLogin }: Props) {
         orgId: data.user.orgId,
         name:  data.user.name,
         email: data.user.email,
-        role:  data.user.role
+        role:  data.user.role,
+        // Keep the read-only flag (Luna bot) or the app falls back to its stored Viewer role.
+        ...(data.user.readOnly ? { readOnly: true } : {})
       });
       onLogin();
     } catch (err: any) {
