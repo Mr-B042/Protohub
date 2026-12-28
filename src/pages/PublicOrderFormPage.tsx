@@ -562,6 +562,29 @@ function packageIsComboLike(pkg: PublicPackage) {
   );
 }
 
+// ⚠️ Package photos are shown phone-sized (28 Dec 2026). They were uploaded as
+// PNGs of 1.7-7.7 MB each and the form downloaded the originals: 5-15 MB per
+// visitor before they could pick a package, and most of 515 GB of Supabase
+// "cached egress" in a month. Supabase resizes a public Storage image on
+// request (the same render endpoint smallPicture uses); anything that is not
+// a public Storage URL is left as it is. If a resized copy ever fails to load,
+// showFullPicture swaps the original back in.
+function packagePicture(url: string, width = 640) {
+  const clean = String(url || "").trim();
+  if (!clean.includes("/storage/v1/object/public/")) return clean;
+  return `${clean.replace("/storage/v1/object/public/", "/storage/v1/render/image/public/")}${clean.includes("?") ? "&" : "?"}width=${width}&quality=75&resize=contain`;
+}
+
+/** onError for a packagePicture <img data-full={original}>: show the original once. */
+function showFullPicture(event: { currentTarget: HTMLImageElement }) {
+  const target = event.currentTarget;
+  const full = target.dataset.full;
+  if (!full || target.dataset.fullTried === "true" || target.src === full) return false;
+  target.dataset.fullTried = "true";
+  target.src = full;
+  return true;
+}
+
 function packageImageList(pkg: PublicPackage) {
   return Array.from(new Set([...(pkg.imageUrls ?? []), pkg.imageUrl ?? ""].map((url) => url.trim()).filter(Boolean))).slice(0, 15);
 }
@@ -1090,11 +1113,13 @@ function renderCompanionMedia(companion: PublicCompanion, productName: string, t
   if (imageSrc) {
     return (
       <img
-        src={imageSrc}
+        src={packagePicture(imageSrc)}
+        data-full={imageSrc}
         alt={productName}
         loading="lazy"
         decoding="async"
         onError={(event) => {
+          if (showFullPicture(event)) return;
           const target = event.currentTarget;
           if (target.dataset.fallbackApplied === "true") return;
           target.dataset.fallbackApplied = "true";
@@ -1112,11 +1137,13 @@ function renderCompanionTeaserVisual(companion: PublicCompanion, productName: st
   return (
     <div className="public-companion-teaser-visual" style={{ position: "relative", width: "100%", aspectRatio: "1 / 1", borderRadius: 22, overflow: "hidden", background: "#ffffff", border: "1px solid rgba(148, 163, 184, 0.18)" }}>
       <img
-        src={src}
+        src={packagePicture(src)}
+        data-full={src}
         alt={productName}
         loading="lazy"
         decoding="async"
         onError={(event) => {
+          if (showFullPicture(event)) return;
           const target = event.currentTarget;
           if (target.dataset.fallbackApplied === "true") return;
           target.dataset.fallbackApplied = "true";
@@ -5242,7 +5269,9 @@ export default function PublicOrderFormPage() {
                             }}
                           >
                             <img
-                              src={activeImageUrl}
+                              src={packagePicture(activeImageUrl)}
+                              data-full={activeImageUrl}
+                              onError={showFullPicture}
                               alt=""
                               aria-hidden="true"
                               loading="lazy"
@@ -5260,7 +5289,9 @@ export default function PublicOrderFormPage() {
                             />
                             <img
                               className="public-package-option__image"
-                              src={activeImageUrl}
+                              src={packagePicture(activeImageUrl)}
+                              data-full={activeImageUrl}
+                              onError={showFullPicture}
                               alt={`${title} preview ${activeCarouselIndex + 1}`}
                               decoding="async"
                               style={{
@@ -5315,7 +5346,7 @@ export default function PublicOrderFormPage() {
                                     aria-label={`Show ${title} photo ${imageIndex + 1}`}
                                     onClick={(event) => updateCarouselIndex(imageIndex, event)}
                                   >
-                                    <img src={imageUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+                                    <img src={packagePicture(imageUrl, 160)} data-full={imageUrl} onError={showFullPicture} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                                   </button>
                                 ))}
                               </div>
@@ -5508,7 +5539,9 @@ export default function PublicOrderFormPage() {
                               }}
                             >
                               <img
-                                src={activeImageUrl}
+                                src={packagePicture(activeImageUrl)}
+                              data-full={activeImageUrl}
+                              onError={showFullPicture}
                                 alt=""
                                 aria-hidden="true"
                                 loading="lazy"
@@ -5526,7 +5559,9 @@ export default function PublicOrderFormPage() {
                               />
                               <img
                                 className="public-package-option__image"
-                                src={activeImageUrl}
+                                src={packagePicture(activeImageUrl)}
+                              data-full={activeImageUrl}
+                              onError={showFullPicture}
                                 alt={`${title} add-on preview ${activeCarouselIndex + 1}`}
                                 decoding="async"
                                 style={{
@@ -5576,7 +5611,7 @@ export default function PublicOrderFormPage() {
                                       aria-label={`Show ${title} photo ${imageIndex + 1}`}
                                       onClick={(event) => updateCarouselIndex(imageIndex, event)}
                                     >
-                                      <img src={imageUrl} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+                                      <img src={packagePicture(imageUrl, 160)} data-full={imageUrl} onError={showFullPicture} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                                     </button>
                                   ))}
                                 </div>
