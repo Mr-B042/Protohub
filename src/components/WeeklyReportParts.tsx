@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { PagedList } from "./PagedList";
 import { createPortal } from "react-dom";
 import { DeferredCharts } from "./DeferredCharts";
 import { ArrowDown, ArrowUp, Calendar, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -906,7 +907,10 @@ export function AuditTable({ entries, repName }: { entries: WeeklyReportAuditEnt
   if (entries.length === 0) {
     return <p className="m-0 px-5 py-8 text-center text-[13px] text-gray-500 dark:text-slate-400">Nothing has happened on this week yet.</p>;
   }
+  // Phase 2 speed work: 25 events drawn per page; a busy week has well over 50.
   return (
+    <PagedList items={entries} noun="events" resetKey={entries[0]?.id ?? ""}>
+    {(pageEntries) => (
     <div className="overflow-x-auto">
       <table className="w-full !min-w-[720px] text-left text-[12px]">
         <thead className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-slate-400 [&_th]:[color:inherit]">
@@ -919,7 +923,7 @@ export function AuditTable({ entries, repName }: { entries: WeeklyReportAuditEnt
           </tr>
         </thead>
         <tbody>
-          {entries.map((entry) => (
+          {pageEntries.map((entry) => (
             <tr key={entry.id} className="border-t border-gray-100 align-top dark:border-slate-800">
               <td className="whitespace-nowrap px-4 py-3 text-gray-600 dark:text-slate-300">{dateTimeText(entry.createdAt)}</td>
               <td className="px-4 py-3 text-gray-800 dark:text-slate-200">{entry.actorName ?? "-"}<span className="block text-[11px] text-gray-500">{entry.actorRole}</span></td>
@@ -931,6 +935,8 @@ export function AuditTable({ entries, repName }: { entries: WeeklyReportAuditEnt
         </tbody>
       </table>
     </div>
+    )}
+    </PagedList>
   );
 }
 

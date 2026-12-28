@@ -258,6 +258,8 @@ import type { TrendOrder } from "./pages/product-trend/product-trend-model";
 import type { WeeklyOpeningView } from "./pages/WeeklyOpeningCashWizard";
 import DraftTextarea from "./components/DraftTextarea";
 import { UpsellLogRow } from "./components/UpsellLogRow";
+import { PagedList } from "./components/PagedList";
+import { groupByKey, groupOf } from "./lib/group-index";
 import { AdSpendCell } from "./components/AdSpendCell";
 import { SM_UP, useMediaQuery } from "./lib/use-media-query";
 import { autoSpendFrom, buildExpenseProductDayIndex, buildOrderProductDayIndex, productDayFigures, typedSpendFrom } from "./lib/ad-spend-index";
@@ -14833,12 +14835,19 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // the very same page element lets React skip that whole subtree. Nothing is
   // unmounted, so scroll position and filters stay; the page redraws fresh the
   // moment the window closes, or if the page itself changes.
-  const frozenPageRef = useRef<{ page: string; element: ReactNode } | null>(null);
+  //
+  // The freeze key also holds the role, branch, "View as" person and route
+  // (Phase 2 review follow-up): if any of them changes while the window is
+  // open, the page underneath redraws instead of showing another branch's or
+  // person's rows. The modal, toasts and confirm boxes are drawn outside this
+  // frozen area, so Close and Submit are never held back.
+  const frozenPageRef = useRef<{ key: string; element: ReactNode } | null>(null);
   const freezePageUnderModal = (draw: () => ReactNode): ReactNode => {
+    const key = `${activePage}|${currentRole}|${activeBranchId}|${spyAsUserId ?? ""}|${hashRoute}`;
     const frozen = frozenPageRef.current;
-    if (modal === "createOrder" && frozen && frozen.page === activePage) return frozen.element;
+    if (modal === "createOrder" && frozen && frozen.key === key) return frozen.element;
     const element = draw();
-    frozenPageRef.current = { page: activePage, element };
+    frozenPageRef.current = { key, element };
     return element;
   };
   // Upsell & Cross-sell Log: only ONE record mounts its note box, after the
@@ -14850,8 +14859,19 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const onUpsellOpen = useCallback((attemptId: string) => setUpsellEditingId(attemptId), []);
   const onUpsellClose = useCallback((attemptId: string) => setUpsellEditingId((current) => (current === attemptId ? null : current)), []);
   const onUpsellNote = useCallback((attemptId: string, text: string) => setSalesExpansionAuditNote((value) => ({ ...value, [attemptId]: text })), []);
-  const onUpsellAudit = useCallback((attempt: any, status: "verified" | "flagged") => upsellRowActions.current.audit(attempt, status), []);
-  const onUpsellVoid = useCallback((attempt: any) => upsellRowActions.current.void(attempt), []);
+  // One save at a time across ALL records (Phase 2 review follow-up): while a
+  // Verify, Flag or Void is running - including while Void's confirm box is
+  // open - every record's buttons are locked, not just the tapped one.
+  const [upsellBusy, setUpsellBusy] = useState(false);
+  const upsellBusyRef = useRef(false);
+  const runUpsellAction = useCallback(async (action: () => Promise<void>) => {
+    if (upsellBusyRef.current) return;
+    upsellBusyRef.current = true;
+    setUpsellBusy(true);
+    try { await action(); } finally { upsellBusyRef.current = false; setUpsellBusy(false); }
+  }, []);
+  const onUpsellAudit = useCallback((attempt: any, status: "verified" | "flagged") => runUpsellAction(() => upsellRowActions.current.audit(attempt, status)), [runUpsellAction]);
+  const onUpsellVoid = useCallback((attempt: any) => runUpsellAction(() => upsellRowActions.current.void(attempt)), [runUpsellAction]);
   // Weekly Rep Target attainment + daily compliance strip on the Upsell &
   // Cross-sell Log page - deliberately its own week-start (Sunday-keyed, same
   // convention as rep_weekly_targets/the Upsell Bonus tab) rather than reusing
@@ -17168,17 +17188,18 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   }, [modal, selectedOrderId, activeAgents.length]);
   const deliveryAgentOptions = onDemand(() => ["All Agents", "Unassigned", ...agents.map((agent) => agent.name)]);
   const agentZoneOptions = onDemand(() => ["All Zones", ...Array.from(new Set(agents.map((agent) => agentPrimaryBaseState(agent)).filter(Boolean)))]);
+  // Phase 2 speed work: grouped once, read per agent (see src/lib/group-index.ts).
+  const agentStockByAgentId = useMemo(() => groupByKey(agentStock, (stock) => stock.agentId), [agentStock]);
+  const ordersByAgentId = useMemo(() => groupByKey(trackedOrders, (order) => order.agentId), [trackedOrders]);
   const agentStockValueFor = (agentId: string) =>
-    agentStock
-      .filter((stock) => stock.agentId === agentId)
+    groupOf(agentStockByAgentId, agentId)
       .reduce((sum, stock) => {
         const product = products.find((item) => item.id === stock.productId);
         if (!product) return sum;
         return sum + stock.quantity * (primaryPricing(product)?.sellingPrice ?? 0);
       }, 0);
   const agentIssueValueFor = (agentId: string, field: "defective" | "missing") =>
-    agentStock
-      .filter((stock) => stock.agentId === agentId)
+    groupOf(agentStockByAgentId, agentId)
       .reduce((sum, stock) => {
         const product = products.find((item) => item.id === stock.productId);
         if (!product) return sum;
@@ -23373,9 +23394,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const orderWorkspaceCanRender = ordersInitialLoadSettled && (!ordersLoadError || trackedOrders.length > 0);
   const salesTeamsPageBlockingLoad = dataLoading && salesTeams.length === 0 && salesRepUsers.length === 0 && trackedOrders.length === 0;
   const agentRows = onDemand(() => agents.map((agent) => {
-    const assigned = trackedOrders.filter((order) =>
-      order.agentId === agent.id
-      && isInPeriod(orderCreatedKey(order), agentsPeriod, agentsDateRange)
+    const assigned = groupOf(ordersByAgentId, agent.id).filter((order) =>
+      isInPeriod(orderCreatedKey(order), agentsPeriod, agentsDateRange)
       && matchesProductFilter(order.productId, order.productName, agentProductIds)
     );
     const deliveredList = assigned.filter((order) => (order.status ?? "New") === "Delivered");
@@ -52596,12 +52616,20 @@ ${waybillLineItems(w).length > 1
 
               <div className="min-w-0">
                 <div className="mb-3"><h3 className="text-base font-black text-gray-950">Latest records</h3><p className="text-xs text-gray-500">Accepted, declined, exempted, delivered, and audited outcomes remain inspectable.</p></div>
-                <div className="max-h-[560px] divide-y divide-gray-100 overflow-y-auto border-y border-gray-200 pr-1 custom-scrollbar">
-                  {salesExpansionAttempts.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">No tracked calls yet.</p> : salesExpansionAttempts.map((attempt) => (
-                    <UpsellLogRow key={attempt.id} attempt={attempt} managerView={managerView} editing={upsellEditingId === attempt.id} note={salesExpansionAuditNote[attempt.id] ?? ""} formatMoney={formatProductMoney}
-                      onOpen={onUpsellOpen} onClose={onUpsellClose} onNote={onUpsellNote} onAudit={onUpsellAudit} onVoid={onUpsellVoid} />
-                  ))}
-                </div>
+                {/* Phase 2 speed work: 25 records drawn per page. Notes live in App state
+                    by record id, so a started note is still there after paging away and back. */}
+                {salesExpansionAttempts.length === 0 ? <div className="border-y border-gray-200"><p className="py-8 text-center text-sm text-gray-500">No tracked calls yet.</p></div> : (
+                  <PagedList items={salesExpansionAttempts} noun="records">
+                    {(pageAttempts) => (
+                      <div className="max-h-[560px] divide-y divide-gray-100 overflow-y-auto border-y border-gray-200 pr-1 custom-scrollbar">
+                        {pageAttempts.map((attempt) => (
+                          <UpsellLogRow key={attempt.id} attempt={attempt} managerView={managerView} editing={upsellEditingId === attempt.id} note={salesExpansionAuditNote[attempt.id] ?? ""} formatMoney={formatProductMoney}
+                            locked={upsellBusy} onOpen={onUpsellOpen} onClose={onUpsellClose} onNote={onUpsellNote} onAudit={onUpsellAudit} onVoid={onUpsellVoid} />
+                        ))}
+                      </div>
+                    )}
+                  </PagedList>
+                )}
               </div>
             </section>
 
@@ -80726,11 +80754,14 @@ ${waybillLineItems(w).length > 1
                       <div className="bg-white rounded-xl border border-gray-200 p-12 text-center text-gray-400">Loading the log…</div>
                     ) : (
                       <>
+                      {/* Phase 2 speed work: 25 orders drawn per page, one layout only. Search and the counts above use every row. */}
+                      <PagedList items={followUpRows} noun="orders" resetKey={`${followUpSearchNeedle}|${grid.weekStart ?? ""}|${activeFollowUpRepFilter ?? ""}`}>
+                      {(followUpPageRows: any[]) => (<>
                       {/* Mobile: card stack - no sideways scrolling */}
                       <div className="sm:hidden flex flex-col gap-2">
                         {followUpRows.length === 0 ? (
                           <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-400 italic dark:border-slate-700 dark:bg-slate-900 dark:text-slate-500">{followUpSearchActive ? "No matching customer/order found." : "No orders need follow-up right now."}</div>
-                        ) : followUpRows.map((r: any) => {
+                        ) : (screenSmUp ? [] : followUpPageRows).map((r: any) => {
                           const tKey = (grid.days ?? []).find((d: any) => d.isToday)?.key;
                           const todayCell = tKey ? r.cells?.[tKey] : null;
                           let period: string | null = null;
@@ -80828,7 +80859,7 @@ ${waybillLineItems(w).length > 1
                           <tbody>
                             {followUpRows.length === 0 ? (
                               <tr><td colSpan={grid.days.length + 2} className="px-3 py-12 text-center text-gray-400 italic dark:text-slate-500">{followUpSearchActive ? "No matching customer/order found." : "No orders need follow-up right now."}</td></tr>
-                            ) : followUpRows.map((r: any) => (
+                            ) : (screenSmUp ? followUpPageRows : []).map((r: any) => (
                               <tr key={r.orderId} className="group">
                                 <td className="sticky left-0 z-10 bg-white group-hover:bg-gray-50 border-b border-r border-gray-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:group-hover:bg-slate-800">
                                   <button onClick={() => openAdminOrderDetail(r.orderId)} className="!min-h-0 text-left block w-full" title="Open order details">
@@ -80939,6 +80970,8 @@ ${waybillLineItems(w).length > 1
                           </tbody>
                         </table>
                       </div>
+                      </>)}
+                      </PagedList>
                       </>
                     )}
                     {cellEditor && (() => {
@@ -88514,7 +88547,8 @@ ${waybillLineItems(w).length > 1
                   {pagedAgentRows().length === 0 ? (
                     <div className="px-4 py-12 text-center text-gray-400 font-medium italic">No agents found</div>
                   ) : (
-                    pagedAgentRows().map((row) => {
+                    // Phase 2 speed work: only the layout on screen is built.
+                    (screenSmUp ? [] : pagedAgentRows()).map((row) => {
                       const locationSummaries = agentLocationInventory(row.agent, products);
                       return (
                         <article key={row.agent.id} className="px-4 py-4 flex flex-col gap-3">
@@ -88621,7 +88655,7 @@ ${waybillLineItems(w).length > 1
                       {pagedAgentRows().length === 0 ? (
                         <tr><td colSpan={canViewInventoryFinancials ? 10 : 8} className="px-4 py-12 text-center text-gray-400 font-medium italic">No agents found</td></tr>
                       ) : (
-                        pagedAgentRows().map((row) => (
+                        (screenSmUp ? pagedAgentRows() : []).map((row) => (
                           <tr key={row.agent.id} className="hover:bg-gray-50 transition-colors cursor-pointer" onClick={() => { openAdminAgentDetail(row.agent.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
                             <td className="px-4 py-4">
                               <div className="flex items-center gap-2">
@@ -88701,7 +88735,7 @@ ${waybillLineItems(w).length > 1
                   </table>
                 </div>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-t border-gray-100 text-xs text-gray-500">
-                  <span>Showing {filteredAgentRows().length} of {agents.length} agents</span>
+                  <span>{filteredAgentRows().length === 0 ? "Showing 0" : `Showing ${((agentsPageClamped() - 1) * AGENTS_PAGE_SIZE + 1).toLocaleString()}–${Math.min(agentsPageClamped() * AGENTS_PAGE_SIZE, filteredAgentRows().length).toLocaleString()}`} of {filteredAgentRows().length.toLocaleString()} agents{filteredAgentRows().length !== agents.length ? ` (${agents.length.toLocaleString()} in total)` : ""}</span>
                   {agentsTotalPages() > 1 && (
                     <div className="flex items-center gap-1">
                       <button disabled={agentsPageClamped() <= 1} className="px-2 py-1 rounded border border-gray-200 disabled:opacity-40" onClick={() => setAgentsPage(agentsPageClamped() - 1)}>&laquo; Prev</button>
@@ -101698,6 +101732,9 @@ ${waybillLineItems(w).length > 1
                   <button className="px-4 py-2 rounded-lg border border-gray-200 text-gray-600 text-sm font-semibold hover:bg-gray-50 transition-colors" onClick={() => { setHistoryProductFilter("All Products"); setHistoryAgentFilter("All Agents"); setHistoryTypeFilter("All Types"); setHistoryMovementDrill(""); setHistoryStartDate(""); setHistoryEndDate(""); }}>Clear</button>
                 </div>
                 <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                  {/* Phase 2 speed work: 25 movements drawn per page; filters run on every movement. */}
+                  <PagedList items={filteredStockMovements()} noun="movements" resetKey={`${historyProductFilter}|${historyTypeFilter}|${historyAgentFilter}|${historyStartDate}|${historyEndDate}|${historyMovementDrill ?? ""}`}>
+                  {(pageMovements) => (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm sticky-col-first">
                       <thead>
@@ -101711,7 +101748,7 @@ ${waybillLineItems(w).length > 1
                         {filteredStockMovements().length === 0 ? (
                           <tr><td colSpan={10} className="px-4 py-10 text-center text-gray-400 text-sm">No stock movements found</td></tr>
                         ) : (
-                          filteredStockMovements().map((movement) => (
+                          pageMovements.map((movement) => (
                             <tr key={movement.id} className="hover:bg-gray-50 transition-colors">
                               <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{formatMoment(movement.createdAt ?? movement.date)}</td>
                               <td className="px-4 py-3 font-medium text-gray-900">{movement.productName}</td>
@@ -101731,6 +101768,8 @@ ${waybillLineItems(w).length > 1
                       </tbody>
                     </table>
                   </div>
+                  )}
+                  </PagedList>
                 </section>
               </div>
             ) : inventoryView === "agent-hubs" ? (
@@ -101872,8 +101911,11 @@ ${waybillLineItems(w).length > 1
                       <p className="text-xs text-gray-500">Sorted by lowest quantity first. Use “Assign stock” to top up that exact agent and hub.</p>
                     </div>
 
+                    {/* Phase 2 speed work: one page of 25 drawn; counts above read the full list. */}
+                    <PagedList items={filteredAgentLowStockAlerts()} noun="hub rows" resetKey={`${smartStockLowStockThreshold}|${agentLowStockProductId}|${agentLowStockStateFilter}|${agentLowStockSearch}`} className="border-t border-gray-100">
+                    {(pageAlerts) => (<>
                     <div className="sm:hidden divide-y divide-gray-100">
-                      {(screenSmUp ? [] : filteredAgentLowStockAlerts()).map((alert) => {
+                      {(screenSmUp ? [] : pageAlerts).map((alert) => {
                         const status = agentHubLowStockStatusMeta(alert.quantity, alert.threshold);
                         return (
                           <article key={alert.id} className="px-4 py-4">
@@ -101924,7 +101966,7 @@ ${waybillLineItems(w).length > 1
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {(screenSmUp ? filteredAgentLowStockAlerts() : []).map((alert) => {
+                          {(screenSmUp ? pageAlerts : []).map((alert) => {
                             const status = agentHubLowStockStatusMeta(alert.quantity, alert.threshold);
                             return (
                               <tr key={alert.id} className="hover:bg-gray-50 transition-colors">
@@ -101962,6 +102004,8 @@ ${waybillLineItems(w).length > 1
                         </tbody>
                       </table>
                     </div>
+                    </>)}
+                    </PagedList>
                   </section>
                 )}
               </div>
@@ -103289,7 +103333,7 @@ ${waybillLineItems(w).length > 1
                     // (due a restock soon); near 0 with real stock on hand means it's
                     // sitting unsold (excess/slow-moving).
                     const enriched = agentRows().map((row) => {
-                      const stocks = agentStock.filter((stock) => stock.agentId === row.agent.id);
+                      const stocks = groupOf(agentStockByAgentId, row.agent.id);
                       const units = stocks.reduce((sum, stock) => sum + stock.quantity, 0);
                       const capacity = totalInventoryUnits() === 0 ? 0 : Math.round((units / totalInventoryUnits()) * 100);
                       const turnover = units > 0 ? row.deliveredUnits / units : (row.deliveredUnits > 0 ? Infinity : 0);
@@ -103318,8 +103362,11 @@ ${waybillLineItems(w).length > 1
                       : null;
                     const medal = (idx: number) => idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : null;
                     return (
+                      <PagedList items={sorted} noun="agents" resetKey={`${filter}|${agentsPeriod}|${agentsDateRange.start}|${agentsDateRange.end}`}>
+                      {(pageRows, offset) => (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {sorted.map((row, idx) => {
+                        {pageRows.map((row, pageIdx) => {
+                          const idx = offset + pageIdx;
                           const { stocks, units, capacity } = row;
                           const rankBadge = filter !== "all" ? medal(idx) : null;
                           const metricLabel = filter !== "all" ? rankedMetric(row) : null;
@@ -103374,6 +103421,8 @@ ${waybillLineItems(w).length > 1
                           );
                         })}
                       </div>
+                      )}
+                      </PagedList>
                     );
                   })()}
                 </section>

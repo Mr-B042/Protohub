@@ -2,6 +2,7 @@ import { History, ScrollText } from "lucide-react";
 import { AuditTable, CompanyStatusPill, Panel, RepStatusPill, WeekPicker, longDate, nf, pctText, shortDateTime } from "../components/WeeklyReportParts";
 import type { WeeklyCompanyReport, WeeklyRepReport, WeeklyReportAuditEntry } from "../lib/api";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
+import { PagedList } from "../components/PagedList";
 
 /**
  * The history views under Weekly Reports: a rep's own past weeks, the company
@@ -39,6 +40,9 @@ export function MyReportsHistoryPage({ rows, loading, error, onOpenWeek }: {
       <PageTitle icon={History} title="My Reports History" subtitle="Every weekly report you have submitted, and where it is now." />
       {error && <p className="m-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[13px] font-semibold text-rose-700">{error}</p>}
       <Panel>
+        {/* Phase 2 speed work: 25 weeks drawn per page; one row is added every week. */}
+        <PagedList items={rows} noun="weeks">
+        {(pageRows) => (
         <div className="overflow-x-auto p-3">
           <table className="w-full !min-w-[820px] text-left text-[12px]">
             <thead className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-slate-400 [&_th]:[color:inherit]">
@@ -47,7 +51,7 @@ export function MyReportsHistoryPage({ rows, loading, error, onOpenWeek }: {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {pageRows.map((row) => {
                 const totals = row.snapshot?.totals;
                 return (
                   <tr key={row.id} className="border-t border-gray-100 text-gray-800 dark:border-slate-800 dark:text-slate-200">
@@ -74,6 +78,8 @@ export function MyReportsHistoryPage({ rows, loading, error, onOpenWeek }: {
             </tbody>
           </table>
         </div>
+        )}
+        </PagedList>
       </Panel>
     </div>
   );
@@ -102,6 +108,9 @@ export function CompanyReportHistoryPage({ rows, loading, error, onOpenWeek, onB
       <PageTitle icon={History} title="Report History" subtitle="Every week's report, from the reps' submissions to the owner's lock." />
       {error && <p className="m-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[13px] font-semibold text-rose-700">{error}</p>}
       <Panel>
+        {/* Phase 2 speed work: 25 weeks drawn per page; one row is added every week. */}
+        <PagedList items={rows} noun="weeks">
+        {(pageRows) => (
         <div className="overflow-x-auto p-3">
           <table className="w-full !min-w-[900px] text-left text-[12px]">
             <thead className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-slate-400 [&_th]:[color:inherit]">
@@ -110,7 +119,7 @@ export function CompanyReportHistoryPage({ rows, loading, error, onOpenWeek, onB
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => {
+              {pageRows.map((row) => {
                 const totals = row.company?.companySnapshot?.totals;
                 const counts = row.repStatusCounts ?? {};
                 const approved = countOf(counts, "manager_approved") + countOf(counts, "locked") + countOf(counts, "owner_approved");
@@ -138,6 +147,8 @@ export function CompanyReportHistoryPage({ rows, loading, error, onOpenWeek, onB
             </tbody>
           </table>
         </div>
+        )}
+        </PagedList>
       </Panel>
     </div>
   );
