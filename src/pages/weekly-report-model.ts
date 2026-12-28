@@ -517,6 +517,7 @@ export type MissingFeeDetail = {
     agentName?: string | null; deliveredBy?: string | null; deliveredAt?: string | null;
     usualFee?: number | null; usualFeeFrom?: number;
     decision?: OrderDecisionView | null;
+    repExplanation?: { text: string; at: string } | null;
   }>;
 };
 

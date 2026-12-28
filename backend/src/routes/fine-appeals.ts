@@ -98,12 +98,14 @@ router.post("/", requireRole("Sales Rep"), async (req, res) => {
     const orgId = req.user!.orgId;
     const branchId = req.user!.branchId;
     if (!branchId) throw httpError(400, "Open a branch first.");
-    const { data: fine, error } = await supabase.from("rep_penalties").select("id, rep_id, type, amount, reason, by_name, created_at")
+    const { data: fine, error } = await supabase.from("rep_penalties").select("id, rep_id, type, amount, reason, by_name, created_at, week_start")
       .eq("id", parsed.data.penaltyId).eq("org_id", orgId).maybeSingle();
     if (error) throw error;
     if (!fine || fine.rep_id !== req.user!.id) throw httpError(404, "That fine was not found.");
     if (NOT_APPEALED_HERE.includes(String(fine.type))) throw httpError(400, "Missed-log charges are disputed from My Missed Logs.");
-    const weekStart = sundayWeekStartForDateKey(lagosDateKey(String(fine.created_at)));
+    // A late-send / no-fee charge is made at the review AFTER its week and
+    // names that week: the appeal belongs to it, not to the day it was charged.
+    const weekStart = (fine as any).week_start ? String((fine as any).week_start).slice(0, 10) : sundayWeekStartForDateKey(lagosDateKey(String(fine.created_at)));
     if (!canStillAppeal(await companyStatusFor(orgId, branchId, weekStart))) throw httpError(409, "This week's report is already with the owner, so its fines can no longer be appealed.");
     const label = fineLabel(fine);
     const amount = Number(fine.amount ?? 0);

@@ -9,10 +9,10 @@ import {
   pctText, shortDateTime, topProductsWithOthers, type WorkflowStep
 } from "../components/WeeklyReportParts";
 import { CORRECTION_SECTION_LABEL, signedMoney, withPayoutChange, type BonusCheckFinding, type WeeklyReportSnapshot } from "./weekly-report-model";
-import type { FineAppeal, WeeklyPayoutChange, LogMissDispute, WeeklyLogMissRow, WeeklyBonusQuery, WeeklyReportCorrection, WeeklyRepReport, WeeklyCompanyReportStatus, WeeklyReportResponseInput } from "../lib/api";
+import type { FineAppeal, RepFlaggedOrder, WeeklyPayoutChange, LogMissDispute, WeeklyLogMissRow, WeeklyBonusQuery, WeeklyReportCorrection, WeeklyRepReport, WeeklyCompanyReportStatus, WeeklyReportResponseInput } from "../lib/api";
 import { Modal } from "../components/WeeklyReportParts";
 import { MyMissedLogsPanel } from "../components/LogMissParts";
-import { MyFinesPanel } from "../components/FineAppealParts";
+import { FlaggedOrdersPanel, MyFinesPanel } from "../components/FineAppealParts";
 import { HeadOfSalesBadge } from "../components/HeadOfSalesParts";
 import { CheckCircle2, Info, SearchCheck } from "lucide-react";
 import { currencySymbol, paySymbol } from "../lib/money-privacy";
@@ -33,6 +33,7 @@ export default function RepWeeklyReportPage({
   bonusQueries, onRunBonusCheck, onSendBonusQuery,
   logMisses = [], logMissDisputes = [], canDispute = true, onCheckLogMiss, onEscalateLogMiss, onLogMissChecked,
   myFines = [], fineAppeals = [], canAppealFines = false, appealClosedNote = null, onAppealFine,
+  flaggedOrders = [], onExplainFlag,
   isHeadOfSales = false, renderHeadOfSales, payoutChange = null, blockedMessage = null, opensOn,
   onSubmit, onOpenOrder, onBack
 }: {
@@ -46,6 +47,9 @@ export default function RepWeeklyReportPage({
   logMisses?: WeeklyLogMissRow[];
   logMissDisputes?: LogMissDispute[];
   /** This week's fines (not under appeal) and the rep's appeals (Bright, 4 Nov 2026). */
+  /** Orders the manager may charge at the review; the rep explains them first. */
+  flaggedOrders?: RepFlaggedOrder[];
+  onExplainFlag?: (order: RepFlaggedOrder, text: string) => Promise<void>;
   myFines?: Array<{ id: string; label: string; amount: number; date: string }>;
   fineAppeals?: FineAppeal[];
   canAppealFines?: boolean;
@@ -506,6 +510,10 @@ export default function RepWeeklyReportPage({
       {onCheckLogMiss && onEscalateLogMiss && (
         <MyMissedLogsPanel misses={logMisses} disputes={logMissDisputes} canDispute={canDispute}
           onCheck={onCheckLogMiss} onEscalate={onEscalateLogMiss} onChecked={() => onLogMissChecked?.()} />
+      )}
+
+      {onExplainFlag && (
+        <FlaggedOrdersPanel orders={flaggedOrders} canExplain={canAppealFines} onExplain={onExplainFlag} />
       )}
 
       {onAppealFine && (

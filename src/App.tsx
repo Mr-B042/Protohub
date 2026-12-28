@@ -34318,6 +34318,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           onEscalateLogMiss={async (kind, ref, reason) => { await logMissApi.escalate(kind, ref, reason); showToast("Sent to your manager."); weeklyRefresh(); }}
           onLogMissChecked={() => weeklyRefresh()}
           myFines={mine?.fines ?? []}
+          flaggedOrders={mine?.flaggedOrders ?? []}
+          onExplainFlag={async (order, text) => { await weeklyReportsApi.explainFlag({ weekStart: weeklyReportWeekStart, kind: order.kind, orderId: order.orderId, explanation: text }); showToast("Sent to your manager."); weeklyRefresh(); }}
           fineAppeals={mine?.fineAppeals ?? []}
           canAppealFines={!isSpying && (!mine?.companyStatus || mine.companyStatus === "open" || mine.companyStatus === "returned_to_manager")}
           appealClosedNote={mine?.companyStatus && mine.companyStatus !== "open" && mine.companyStatus !== "returned_to_manager" ? "This week is with the owner, so its fines can no longer be appealed." : null}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Gavel } from "lucide-react";
 import { Avatar, Modal, Panel, nf, shortDateTime } from "./WeeklyReportParts";
-import type { FineAppeal } from "../lib/api";
+import type { FineAppeal, RepFlaggedOrder } from "../lib/api";
 import { useProblemPopup } from "../lib/problem-popup";
 
 /**
@@ -142,6 +142,77 @@ export function FineAppealsPanel({ appeals, repName, canDecide, isOwner, onDecid
                 setBusy(true); setError("");
                 try { await onDecide(deciding.appeal.id, deciding.outcome, note.trim()); setDeciding(null); } catch (err: any) { setError(err?.message ?? "Could not save."); } finally { setBusy(false); }
               }} className={`!min-h-0 rounded-xl px-4 py-2 text-[13px] font-bold text-white disabled:opacity-40 ${deciding.outcome === "cancel" ? "bg-emerald-600" : "bg-gray-900"}`}>{deciding.outcome === "cancel" ? "Cancel the fine" : "Keep the fine"}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Orders the manager may charge at the review (Bright, 28 Dec 2026): sent out
+ * late, or delivered with no delivery fee. They are charged only AFTER the
+ * report is sent, so the rep sees them here first and can explain each one.
+ * The manager reads the explanation beside Charge / Don't charge. A charged
+ * one moves to My Fines, where it can still be appealed.
+ */
+export function FlaggedOrdersPanel({ orders, canExplain, onExplain }: {
+  orders: RepFlaggedOrder[];
+  canExplain: boolean;
+  onExplain: (order: RepFlaggedOrder, text: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState<RepFlaggedOrder | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useProblemPopup(error);
+  const waiting = orders.filter((order) => order.charged === null);
+  if (orders.length === 0) return null;
+  const when = (order: RepFlaggedOrder) => order.kind === "missing_fee"
+    ? new Date(`${order.when}T12:00:00Z`).toLocaleDateString("en-NG", { weekday: "short", day: "numeric", month: "short" })
+    : order.when ? shortDateTime(order.when) : "";
+  return (
+    <Panel>
+      <div className="px-5 pt-4">
+        <h2 className="m-0 text-[15px] font-bold text-gray-900 dark:text-slate-50">Orders that may be charged</h2>
+        <p className="m-0 mt-0.5 text-[12px] text-gray-500">
+          Your manager decides on these at the review, after you send this report. {waiting.length > 0 ? "If one is not your fault, explain it now. Your manager reads it before deciding." : "A charged order is in My Fines, where you can still appeal it."}
+        </p>
+      </div>
+      <ul className="m-0 list-none divide-y divide-gray-100 px-3 pb-4 pt-2 dark:divide-slate-800">
+        {orders.map((order) => (
+          <li key={`${order.kind}:${order.orderId}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-2.5 text-[12px]">
+            <span className="min-w-0 flex-1 text-gray-800 dark:text-slate-200">
+              <span className={`mr-1.5 rounded px-1 text-[9.5px] font-black uppercase tracking-wide ${order.kind === "missing_fee" ? "bg-amber-100 text-amber-800" : "bg-orange-100 text-orange-800"}`}>{order.kind === "missing_fee" ? "Fee missing" : "Sent late"}</span>
+              <strong>#{order.orderId}</strong>{order.customer ? ` · ${order.customer}` : ""}{order.product ? ` · ${order.product}` : ""}
+              <span className="block text-[11px] text-gray-500">{order.detail}{when(order) ? ` · ${when(order)}` : ""}</span>
+            </span>
+            {order.charged !== null ? (
+              <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700">Charged ₦{nf(order.charged)} · see My Fines</span>
+            ) : canExplain ? (
+              <button type="button" onClick={() => { setOpen(order); setText(order.explanation?.text ?? ""); setError(""); }}
+                className="!min-h-0 inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700 hover:bg-violet-100"><Gavel className="h-3.5 w-3.5" /> {order.explanation ? "Change explanation" : "Explain"}</button>
+            ) : (
+              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700">Waiting for manager</span>
+            )}
+            {order.explanation && <span className="basis-full pl-2 text-[11px] text-gray-500">You: "{order.explanation.text}"</span>}
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <Modal title={`Explain order #${open.orderId}`} subtitle={`${open.detail}. Your manager reads this before deciding whether to charge you.`} onClose={() => setOpen(null)}>
+          <div className="space-y-3 px-6 py-5">
+            <textarea rows={4} value={text} onChange={(event) => setText(event.target.value)} maxLength={1000} autoFocus
+              placeholder={open.kind === "missing_fee" ? "e.g. The agent has not sent the fee yet. I asked him on Monday." : "e.g. The order came in at 9:58pm. I sent it out at 8:05am the next morning."}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2.5 text-[13px] outline-none focus:border-[#1F8FE0] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+            {error && <p className="m-0 rounded-lg bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(null)} className="!min-h-0 rounded-xl border border-gray-200 px-4 py-2 text-[13px] font-semibold dark:border-slate-700 dark:text-slate-200">Back</button>
+              <button type="button" disabled={text.trim().length < 5 || busy} data-why={busy ? "" : "Type at least 5 letters saying what happened, then send."} onClick={async () => {
+                setBusy(true); setError("");
+                try { await onExplain(open, text.trim()); setOpen(null); } catch (err: any) { setError(err?.message ?? "Could not send it."); } finally { setBusy(false); }
+              }} className="!min-h-0 rounded-xl bg-violet-600 px-4 py-2 text-[13px] font-bold text-white disabled:opacity-40">Send to manager</button>
             </div>
           </div>
         </Modal>

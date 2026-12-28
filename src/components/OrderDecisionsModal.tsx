@@ -98,7 +98,7 @@ export function OrderDecisionsModal({ repName, weekLabel, sym, lateSend, missing
             {late.length > 0 && <LateSummary orders={late} />}
             {late.length === 0 && <Empty text={`${repName} sent out every order on time this week.`} />}
             {late.map((order) => (
-              <OrderCard key={order.orderId} repName={repName} kind="late_send" orderId={order.orderId} sym={sym} decision={order.decision ?? null}
+              <OrderCard key={order.orderId} repName={repName} kind="late_send" orderId={order.orderId} sym={sym} decision={order.decision ?? null} explanation={order.repExplanation ?? null}
                 onDecide={onDecide} onUndo={onUndo} title={<LateTitle order={order} sym={sym} />}>
                 <LateFacts order={order} repName={repName} />
               </OrderCard>
@@ -121,7 +121,7 @@ export function OrderDecisionsModal({ repName, weekLabel, sym, lateSend, missing
           <>
             {fees.length === 0 && <Empty text="Every delivered order this week has its delivery fee." />}
             {fees.map((order) => (
-              <OrderCard key={order.orderId} repName={repName} kind="missing_fee" orderId={order.orderId} sym={sym} decision={order.decision ?? null}
+              <OrderCard key={order.orderId} repName={repName} kind="missing_fee" orderId={order.orderId} sym={sym} decision={order.decision ?? null} explanation={order.repExplanation ?? null}
                 onDecide={onDecide} onUndo={onUndo} title={<FeeTitle order={order} sym={sym} />}>
                 <FeeFacts order={order} sym={sym} />
               </OrderCard>
@@ -281,8 +281,10 @@ function FeeFacts({ order, sym }: { order: FeeOrder; sym: string }) {
 }
 
 /** One order: its facts, then either its decision or the charge / skip controls. */
-function OrderCard({ kind, orderId, sym, repName, decision, title, children, onDecide, onUndo }: {
+function OrderCard({ kind, orderId, sym, repName, decision, explanation, title, children, onDecide, onUndo }: {
   kind: DecisionKind; orderId: string; sym: string; repName: string; decision: OrderDecisionView | null;
+  /** What the rep wrote about this order before the review (28 Dec 2026). */
+  explanation?: { text: string; at: string } | null;
   title: ReactNode; children: ReactNode;
   onDecide?: (kind: DecisionKind, orderId: string, decision: "charged" | "skipped", amount: number | undefined, reason: string) => Promise<void>;
   onUndo?: (decisionId: string) => Promise<void>;
@@ -309,6 +311,13 @@ function OrderCard({ kind, orderId, sym, repName, decision, title, children, onD
     <article className={`rounded-2xl border bg-white p-4 dark:bg-slate-900 ${border}`}>
       <header className="mb-3">{title}</header>
       {children}
+      {explanation && (
+        <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-[12.5px] text-violet-900 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-100">
+          <strong className="block text-[11px] font-bold uppercase tracking-wide">{repName} explained</strong>
+          <span className="block">"{explanation.text}"</span>
+          <span className="block text-[11px] opacity-70">{lagos(explanation.at)}</span>
+        </div>
+      )}
 
       <div className="mt-4 border-t border-gray-100 pt-3 dark:border-slate-800">
         {decision ? (
