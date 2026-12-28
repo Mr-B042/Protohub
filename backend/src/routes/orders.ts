@@ -1,5 +1,7 @@
 import { CURRENCIES } from "../lib/currencies.js";
-import { liteOrder } from "../lib/lite-lists.js";
+import { liteOrder, slimOrder } from "../lib/lite-lists.js";
+import { encodeCompactRows } from "../lib/compact-rows.js";
+import { featureSwitchOn, listFormat } from "../lib/feature-switches.js";
 import { fetchPagesTogether } from "../lib/paged-fetch.js";
 import { leadConverted } from "../lib/social-leads.js";
 import { Router } from "express";
@@ -740,11 +742,16 @@ router.get("/", async (req, res) => {
   if (error) { res.status(500).json({ error: error.message }); return; }
   const total = counted ?? 0;
   // ?lite=1: lists leave out the form details shown only in the detail window (lib/lite-lists.ts).
-  const listRows = lite === "1" ? rows.map(liteOrder) : rows;
+  // Phase 3A: a browser that asks (slim=1) gets the slim fields and compact rows,
+  // but only while the Owner's "lists.slim" switch is on. Off = exactly as before.
+  const slimAsked = lite === "1" && !id && req.query.slim === "1";
+  const slim = listFormat({ lite: lite === "1", byId: Boolean(id), slimAsked, switchOn: slimAsked && await featureSwitchOn(req.user!.orgId, "lists.slim") }) === "slim";
+  const listRows = slim ? rows.map(slimOrder) : lite === "1" ? rows.map(liteOrder) : rows;
+  const shaped = scopeRole === "Inventory Manager & Logistics Operations"
+    ? listRows.map(inventoryOperationsOrder)
+    : listRows;
   res.json({
-    data: scopeRole === "Inventory Manager & Logistics Operations"
-      ? listRows.map(inventoryOperationsOrder)
-      : listRows,
+    data: slim ? encodeCompactRows(shaped) : shaped,
     total,
     page: pageNum,
     pageSize

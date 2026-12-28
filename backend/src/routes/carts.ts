@@ -7,7 +7,9 @@ import {
   INTERESTED_RULE_START, TAP_WINDOW_HOURS, addWorkingDays, buildIntegrity, interestedPauses, duplicateOf, laterProblem, pausedOn, pickSpotChecks, reachedProblem, repeatProblem, rescheduleDateProblem,
   type IntegrityLog, type PastLog, type RescheduleLog
 } from "../lib/cart-log-integrity.js";
-import { liteCart } from "../lib/lite-lists.js";
+import { liteCart, slimCart } from "../lib/lite-lists.js";
+import { encodeCompactRows } from "../lib/compact-rows.js";
+import { featureSwitchOn, listFormat } from "../lib/feature-switches.js";
 import { fetchPagesTogether } from "../lib/paged-fetch.js";
 import { canSeeSilentOrders, silentHeldCartProductIds } from "../lib/product-launch.js";
 import { readScopedCartListEnrichment, type CartListEnrichment } from "../lib/cart-list-enrichment.js";
@@ -59,6 +61,10 @@ router.get("/", requireRole(...CART_LIST_ROLES), async (req, res) => {
   // ?lite=1: leave out the form details shown only in that window (lib/lite-lists.ts).
   const onlyId = typeof req.query.id === "string" && req.query.id ? req.query.id : null;
   const lite = req.query.lite === "1" && !onlyId;
+  // Phase 3A: slim fields and compact rows, only for a browser that asks (slim=1)
+  // and only while the Owner's "lists.slim" switch is on. Off = exactly as before.
+  const slimAsked = lite && req.query.slim === "1";
+  const slim = listFormat({ lite, byId: Boolean(onlyId), slimAsked, switchOn: slimAsked && await featureSwitchOn(req.user!.orgId, "lists.slim") }) === "slim";
   // ?dateFrom / ?dateTo (YYYY-MM-DD, by created_at, like the orders list): the
   // app loads recent carts first at sign-in and older ones after.
   const dayParam = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
@@ -143,8 +149,8 @@ router.get("/", requireRole(...CART_LIST_ROLES), async (req, res) => {
     }
   }
 
-  res.json(all.map((row) => {
-    const cart = lite ? liteCart(row) : row;
+  const shaped = all.map((row) => {
+    const cart = slim ? slimCart(row) : lite ? liteCart(row) : row;
     const withOutcome = {
       ...cart,
       last_outcome_code: attempts.get(cart.id)?.code ?? null,
@@ -167,7 +173,8 @@ router.get("/", requireRole(...CART_LIST_ROLES), async (req, res) => {
       last_outcome_code: withOutcome.last_outcome_code,
       last_outcome_at: withOutcome.last_outcome_at
     };
-  }));
+  });
+  res.json(slim ? encodeCompactRows(shaped) : shaped);
 });
 
 // Every other cart route keeps the guard it always had - widening the list
