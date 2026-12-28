@@ -31,6 +31,7 @@ import { FIRST_REPORT_WEEK,
 } from "../lib/weekly-report-workflow.js";
 import { reviewBonusesForWeek } from "../lib/customer-reviews.js";
 import { finePauseMessage, finePauseOn, lagosToday } from "../lib/fine-pause.js";
+import { attachExplanations, saveExplanation, type FlagExplanation } from "../lib/flag-explanations.js";
 
 // Weekly Report approvals (Bright, 1 Oct 2026). See migration 269 and
 // lib/weekly-report-workflow.ts for the rules.
@@ -495,6 +496,55 @@ const sendError = (res: any, error: any, fallback: string) => {
   res.status(error?.status ?? 500).json({ error: error?.message ?? fallback });
 };
 
+// ── The rep's flagged orders (Bright, 28 Dec 2026) ─────────────────────────
+// Late-send and no-fee orders are charged at the manager's review, after the
+// rep sends the report. The rep sees them during the week and can explain each
+// one before sending. Orders the manager chose not to charge are left out,
+// as the review window promises.
+
+export type RepFlaggedOrder = {
+  kind: "late_send" | "missing_fee";
+  orderId: string;
+  customer: string;
+  product: string;
+  /** Late send: when it reached the rep. No fee: the delivery day. */
+  when: string;
+  detail: string;
+  charged: number | null;
+  explanation: FlagExplanation | null;
+};
+
+async function flaggedOrdersFor(orgId: string, repId: string, weekStart: string): Promise<RepFlaggedOrder[]> {
+  const [missingFees, lateSends] = await Promise.all([missingFeesFor(orgId, weekStart), lateSendsFor(orgId, weekStart)]);
+  const fees = missingFees[repId] ? { [repId]: missingFees[repId] } : {};
+  const late = lateSends[repId] ? { [repId]: lateSends[repId] } : {};
+  await attachDecisions(orgId, fees as any, late as any);
+  await attachExplanations(orgId, fees as any, late as any);
+  const out: RepFlaggedOrder[] = [];
+  for (const order of (late[repId]?.orders ?? []) as any[]) {
+    if (order.decision?.decision === "skipped") continue;
+    const minutes = Math.round(Number(order.workingMinutesLate ?? order.minutesLate ?? 0));
+    out.push({
+      kind: "late_send", orderId: String(order.orderId), customer: String(order.customer ?? ""), product: String(order.product ?? ""),
+      when: String(order.arrivedAt ?? ""),
+      detail: order.sentAt ? `Sent out ${minutes} min late (working time)` : "Not sent out yet",
+      charged: order.decision?.decision === "charged" ? Number(order.decision.amount ?? 0) : null,
+      explanation: order.repExplanation ?? null
+    });
+  }
+  for (const order of (fees[repId]?.orders ?? []) as any[]) {
+    if (order.decision?.decision === "skipped") continue;
+    out.push({
+      kind: "missing_fee", orderId: String(order.orderId), customer: String(order.customer ?? ""), product: String(order.product ?? ""),
+      when: String(order.deliveredDate ?? ""),
+      detail: "Delivered with no delivery fee recorded",
+      charged: order.decision?.decision === "charged" ? Number(order.decision.amount ?? 0) : null,
+      explanation: order.repExplanation ?? null
+    });
+  }
+  return out;
+}
+
 // ── Sales Rep: my report ─────────────────────────────────────────────────────
 
 router.get("/mine", requireScopedRep, async (req, res) => {
@@ -519,7 +569,7 @@ router.get("/mine", requireScopedRep, async (req, res) => {
       sendGateFor(orgId, branchId, weekStart)
     ]);
     if (bonusQueries.error) throw bonusQueries.error;
-    const [logMisses, previousLogMisses, logMissDisputes, carried, lateDeliveries, fineAppeals, reviewBonuses, previousReviewBonuses] = await Promise.all([
+    const [logMisses, previousLogMisses, logMissDisputes, carried, lateDeliveries, fineAppeals, reviewBonuses, previousReviewBonuses, flaggedOrders] = await Promise.all([
       logMissesForWeek(orgId, [repId], weekStart),
       logMissesForWeek(orgId, [repId], addDaysToDateKey(weekStart, -7)),
       disputesForWeek(orgId, branchId, [repId], weekStart),
@@ -528,7 +578,8 @@ router.get("/mine", requireScopedRep, async (req, res) => {
       appealsForWeek(orgId, branchId, [repId], weekStart),
       // Customer review bonus, paid in the week the review was approved (migration 329).
       reviewBonusesForWeek(orgId, branchId, [repId], weekStart),
-      reviewBonusesForWeek(orgId, branchId, [repId], addDaysToDateKey(weekStart, -7))
+      reviewBonusesForWeek(orgId, branchId, [repId], addDaysToDateKey(weekStart, -7)),
+      flaggedOrdersFor(orgId, repId, weekStart)
     ]);
     const [corrections, auditRows] = report
       ? await Promise.all([
@@ -562,6 +613,8 @@ router.get("/mine", requireScopedRep, async (req, res) => {
       payoutChange: payoutChanges[0] ?? null,
       // Delivered too late for their own week's sent report: paid in this one.
       lateDeliveries,
+      // Orders that may be charged at the review, so the rep can explain them first.
+      flaggedOrders,
       // Last week must reach the owner before this one can be sent.
       gate,
       // Flags are for the owner. The rep sees returns, not flags.
@@ -570,6 +623,31 @@ router.get("/mine", requireScopedRep, async (req, res) => {
     });
   } catch (error: any) {
     sendError(res, error, "Could not load your weekly report.");
+  }
+});
+
+router.post("/mine/flag-explanation", requireRole("Sales Rep"), async (req, res) => {
+  const parsed = z.object({
+    weekStart: weekStartSchema,
+    kind: z.enum(["late_send", "missing_fee"]),
+    orderId: z.string().trim().min(1).max(40),
+    explanation: z.string().trim().min(5, "Say what happened, in at least 5 letters.").max(1000)
+  }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
+  const { weekStart, kind, orderId, explanation } = parsed.data;
+  try {
+    const branchId = requireBranch(req);
+    const orgId = req.user!.orgId;
+    const repId = req.user!.id;
+    const company = await loadCompanyReport(orgId, branchId, weekStart);
+    if (company?.status === "submitted_to_owner" || company?.status === "locked") throw httpError(409, "This week is already with the owner, so it can no longer be explained here.");
+    const listed = (await flaggedOrdersFor(orgId, repId, weekStart)).find((order) => order.kind === kind && order.orderId === orderId);
+    if (!listed) throw httpError(404, `Order #${orderId} is not on your list for this week. Reload the page.`);
+    if (listed.charged !== null) throw httpError(409, "Your manager already charged this order. Appeal the fine under My Fines instead.");
+    await saveExplanation({ orgId, branchId, weekStart, repId, kind, orderId, text: explanation });
+    res.json({ ok: true });
+  } catch (error: any) {
+    sendError(res, error, "Could not save your explanation.");
   }
 });
 
@@ -924,6 +1002,8 @@ router.get("/week", requireRole(...LEADERSHIP), async (req, res) => {
     if (auditRows.error) throw auditRows.error;
     // Each listed order's charge / skip (or null = still to decide).
     const orderDecisionsReady = await attachDecisions(orgId, missingFees, lateSends);
+    // What each rep wrote about the order, shown beside Charge / Don't charge.
+    await attachExplanations(orgId, missingFees as any, lateSends as any);
     // Questions to the manager (29 Oct 2026). Protohub raises its own while the
     // week is with the manager; null = the table is not on this database yet.
     if (!company || company.status === "open" || company.status === "returned_to_manager") {

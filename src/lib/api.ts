@@ -4426,6 +4426,11 @@ export type WeeklyReportCorrectionInput = { weekStart: string; section: string; 
 export type WeeklyReportResponseInput = { correctionId: string; response: string };
 
 /** Delivered too late for its own week's sent report: paid in this week's (29 Oct 2026). */
+/** An order the manager may charge at the review (sent out late / no delivery fee), shown to the rep first. */
+export type RepFlaggedOrder = {
+  kind: "late_send" | "missing_fee"; orderId: string; customer: string; product: string;
+  when: string; detail: string; charged: number | null; explanation: { text: string; at: string } | null;
+};
 export type WeeklyLateDelivery = { repId: string; orderId: string; deliveredDate: string; deliveredWeek: string; placedAt?: string | null; recordedAt?: string | null };
 /** A question to the manager on one rep's figures (29 Oct 2026). */
 export type WeeklyQuestionMessage = { kind: "question" | "answer" | "follow_up" | "accepted" | "closed"; text: string; byId: string | null; byName: string; byRole: string; at: string };
@@ -4443,7 +4448,7 @@ export const weeklyReportsApi = {
       /** Customer review bonus lines (reviews approved in the week). Missing before the backend has them. */
       reviewBonuses?: WeeklyReportAdjustmentRow[]; previousReviewBonuses?: WeeklyReportAdjustmentRow[]; bonusQueries: WeeklyBonusQuery[];
       logMisses: WeeklyLogMissRow[]; previousLogMisses: WeeklyLogMissRow[]; logMissDisputes: LogMissDispute[]; fineAppeals?: FineAppeal[]; carriedFines: number;
-      payoutChange?: WeeklyPayoutChange | null; gate?: WeeklySendGate; lateDeliveries?: WeeklyLateDelivery[] }>(
+      payoutChange?: WeeklyPayoutChange | null; gate?: WeeklySendGate; lateDeliveries?: WeeklyLateDelivery[]; flaggedOrders?: RepFlaggedOrder[] }>(
       `/api/weekly-reports/mine?${new URLSearchParams({ weekStart }).toString()}`
     ),
   myHistory: () => get<{ rows: Array<WeeklyRepReport & { openReturns: number; payoutChange?: WeeklyPayoutChange | null }> }>("/api/weekly-reports/mine/history"),
@@ -4451,6 +4456,8 @@ export const weeklyReportsApi = {
   /** paidAddOns: upsell + cross-sell each sent report pays, { weekStart: { repId: amount } }. */
   payWeeks: () => get<{ moved: Record<string, string>; paidAddOns?: Record<string, Record<string, number>>; paidByOrder?: Record<string, { week: string; upsell: number; cross: number }> }>("/api/weekly-reports/pay-weeks"),
   myPayWeeks: () => get<{ moved: Record<string, string>; paidAddOns?: Record<string, Record<string, number>>; paidByOrder?: Record<string, { week: string; upsell: number; cross: number }> }>("/api/weekly-reports/mine/pay-weeks"),
+  explainFlag: (body: { weekStart: string; kind: "late_send" | "missing_fee"; orderId: string; explanation: string }) =>
+    post<{ ok: true }>("/api/weekly-reports/mine/flag-explanation", body),
   submitMine: (body: { weekStart: string; snapshot: unknown; note?: string; responses?: WeeklyReportResponseInput[] }) =>
     post<{ ok: true }>("/api/weekly-reports/mine/submit", body),
   week: (weekStart: string) =>

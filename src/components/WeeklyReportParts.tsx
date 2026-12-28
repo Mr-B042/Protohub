@@ -962,6 +962,7 @@ export type LateSendWeek = {
     placedAt?: string; assignedAt?: string | null; sentByName?: string | null; sentByRep?: boolean;
     workingMinutesTaken?: number; workingMinutesLate?: number;
     decision?: OrderDecisionView | null;
+    repExplanation?: { text: string; at: string } | null;
   }>;
   fines: Array<{ id: string; amount: number; reason: string; byName: string; createdAt: string }>;
 };
