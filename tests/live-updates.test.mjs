@@ -65,3 +65,20 @@ test("held signals go on the list, and never put an older time over a newer one"
   assert.equal(applyOnlineSignals(list, new Map([["1", { lastSeenAt: "2026-12-21T08:00:00Z" }]])), list);
   assert.equal(applyOnlineSignals(list, new Map([["1", { online: false }]]))[0].online, false);
 });
+
+test("while someone types, changes wait and then show together, in order", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  let typing = true;
+  const live = createLiveUpdateBatch(() => false, () => typing);
+  const shown = [];
+  live.add(() => shown.push("a"));
+  live.add(() => shown.push("b"));
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(shown, [], "nothing shown mid-typing");
+  typing = false;
+  t.mock.timers.tick(500);
+  assert.deepEqual(shown, ["a", "b"], "shown together once typing stops, in order");
+  live.add(() => shown.push("c"));
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(shown, ["a", "b", "c"]);
+});

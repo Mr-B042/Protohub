@@ -8,11 +8,20 @@
  *
  * Nothing is dropped and the order never changes: every change is kept and
  * applied in the order it arrived.
+ *
+ * While someone is typing (`isBusy`, 28 Dec 2026), changes wait too: on a
+ * low-end phone one redraw of the whole app stops letters appearing. They are
+ * shown together once typing pauses (lib/typing-guard).
  */
+/** How often a batch held for typing looks again. */
+export const LIVE_BUSY_RECHECK_MS = 500;
 export const LIVE_GAP_VISIBLE_MS = 1_000;
 export const LIVE_GAP_HIDDEN_MS = 10_000;
 
-export function createLiveUpdateBatch(isHidden: () => boolean = () => document.visibilityState === "hidden") {
+export function createLiveUpdateBatch(
+  isHidden: () => boolean = () => document.visibilityState === "hidden",
+  isBusy: () => boolean = () => false
+) {
   let waiting: Array<() => void> = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lastShownAt = Number.NEGATIVE_INFINITY;
@@ -34,13 +43,21 @@ export function createLiveUpdateBatch(isHidden: () => boolean = () => document.v
     }
   };
 
+  // Timer-driven showing: waits while the person is typing.
+  const flushWhenFree = () => {
+    timer = null;
+    if (isBusy()) { timer = setTimeout(flushWhenFree, LIVE_BUSY_RECHECK_MS); return; }
+    flush();
+  };
+
   const add = (apply: () => void) => {
     waiting.push(apply);
     if (timer !== null) return;
+    if (isBusy()) { timer = setTimeout(flushWhenFree, LIVE_BUSY_RECHECK_MS); return; }
     const gap = isHidden() ? LIVE_GAP_HIDDEN_MS : LIVE_GAP_VISIBLE_MS;
     const wait = lastShownAt + gap - Date.now();
     if (wait <= 0) flush();
-    else timer = setTimeout(flush, Math.min(wait, gap));
+    else timer = setTimeout(flushWhenFree, Math.min(wait, gap));
   };
 
   return { add, flush };

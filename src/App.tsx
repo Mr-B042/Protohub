@@ -362,6 +362,7 @@ import { askConfirm } from "./lib/ask-confirm";
 import { popProblem, useProblemListener, useProblemPopup } from "./lib/problem-popup";
 import { lateSendOff } from "./lib/fine-switches";
 import SpeedSwitches from "./components/SpeedSwitches";
+import { deferWhileTyping, isTypingNow } from "./lib/typing-guard";
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -11953,8 +11954,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     let live = true;
     const check = () => { void socialLeadsApi.badge().then((r) => { if (live) setSocialLeadCount(r.count); }).catch(() => undefined); };
     check();
-    const timer = window.setInterval(check, 60_000);
-    return () => { live = false; window.clearInterval(timer); };
+    const later = deferWhileTyping(check);
+    const timer = window.setInterval(later, 60_000);
+    return () => { live = false; window.clearInterval(timer); later.cancel(); };
   }, [currentRole, isPreviewing]);
   useEffect(() => {
     if (currentRole !== "Owner" || isPreviewing) { setCampaignAlertCount(0); return; }
@@ -30510,11 +30512,13 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // ── Response-time tick (re-renders age badges every 60 s + on tab focus) ──
   const [responseTick, setResponseTick] = useState(0);
   useEffect(() => {
-    const bump = () => setResponseTick((t) => t + 1);
+    // Held while someone types (typing-guard): this tick redraws all of App
+    // and, on the Follow-up Queue, reloads the scoreboard three more times.
+    const bump = deferWhileTyping(() => setResponseTick((t) => t + 1));
     const id = setInterval(bump, 60_000);
     const onVis = () => { if (document.visibilityState === "visible") bump(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+    return () => { clearInterval(id); bump.cancel(); document.removeEventListener("visibilitychange", onVis); };
   }, []);
 
   // ── Public embed loader ──────────────────────────────────
@@ -31274,7 +31278,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         .then((rows) => {
           if (!cancelled && Array.isArray(rows)) setProducts(rows as any);
         });
-    }, LIST_RELOAD_GAP_MS);
+    }, LIST_RELOAD_GAP_MS, undefined, isTypingNow);
     const queueProductsReload = () => {
       productsReload.changed();
     };
@@ -31289,7 +31293,10 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     let workflowReloadTimer: number | null = null;
     const queueWorkflowReload = (what: "pda" | "carts" | "followUp" | "finance") => {
       if (workflowReloadTimer) return;
-      workflowReloadTimer = window.setTimeout(() => {
+      const run = () => {
+        // Held while someone types: these reloads redraw the whole app
+        // (the follow-up scoreboard is three redraws). See lib/typing-guard.
+        if (!cancelled && isTypingNow()) { workflowReloadTimer = window.setTimeout(run, 500); return; }
         workflowReloadTimer = null;
         if (cancelled) return;
         // Only refetch what is actually on screen. A cash receipt logged while
@@ -31305,7 +31312,8 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         if (what === "carts") void loadCartFollowUpGrid();
         if (what === "followUp") void loadFollowUpKpi();
         if (what === "finance" && activePageRef.current === "Finance & Accounting") void loadFinanceSummaryData({ quiet: true });
-      }, 600);
+      };
+      workflowReloadTimer = window.setTimeout(run, 600);
     };
 
     const agentsReload = createPacedReload(() => {
@@ -31325,7 +31333,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           );
           setAgentStock(flat as any);
         });
-    }, LIST_RELOAD_GAP_MS);
+    }, LIST_RELOAD_GAP_MS, undefined, isTypingNow);
     const queueAgentsReload = () => {
       if (realtimeIsMarketer) return;
       agentsReload.changed();
@@ -31357,7 +31365,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
             toAgentLocationId:   m.toAgentLocationId   ?? m.to_agent_location_id   ?? undefined
           })) as any);
         });
-    }, LIST_RELOAD_GAP_MS);
+    }, LIST_RELOAD_GAP_MS, undefined, isTypingNow);
     const queueStockMovementsReload = () => {
       if (realtimeIsMarketer) return;
       stockMovementsReload.changed();
@@ -31373,7 +31381,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
             productName: e.productName ?? ""
           })) as any);
         });
-    }, BIG_LIST_RELOAD_GAP_MS);
+    }, BIG_LIST_RELOAD_GAP_MS, undefined, isTypingNow);
     const queueExpensesReload = () => {
       if (realtimeIsMarketer) return;
       expensesReload.changed();
@@ -31384,7 +31392,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           if (cancelled || !Array.isArray(rows)) return;
           setWaybillRecords((rows as any[]).map(normalizeWaybillRecord));
         });
-    }, LIST_RELOAD_GAP_MS);
+    }, LIST_RELOAD_GAP_MS, undefined, isTypingNow);
     const queueWaybillsReload = () => {
       if (realtimeIsMarketer) return;
       waybillsReload.changed();
@@ -31417,7 +31425,9 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // Changes that arrive close together are shown together, as one redraw.
     // The branch is asked again when a change is shown: somebody may have
     // switched branch while it waited.
-    const live = createLiveUpdateBatch();
+    // Held while someone types too (lib/typing-guard): one redraw of all of
+    // App per live change stopped letters appearing on low-end phones.
+    const live = createLiveUpdateBatch(undefined, isTypingNow);
     const pacedReloads = [productsReload, agentsReload, stockMovementsReload, expensesReload, waybillsReload];
     const showLive = (row: any, apply: () => void) => live.add(() => {
       if (auth.isLoggedIn() && rowIsForThisBranch(row)) apply();
@@ -31763,12 +31773,14 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     // live now, so this is the backfill for a dropped socket rather than the way
     // updates arrive. Incremental (updatedSince) so it was never expensive, but
     // there is no reason to ask every 30 seconds for what is already pushed.
-    const id = setInterval(poll, ORDER_CATCH_UP_MS);
+    // Held while someone types: new rows redraw the whole app (lib/typing-guard).
+    const pollLater = deferWhileTyping(() => { void poll(); });
+    const id = setInterval(pollLater, ORDER_CATCH_UP_MS);
     const onOpened = () => {
       if (document.visibilityState === "visible" && Date.now() - lastPolledAt >= ORDER_CATCH_UP_MS) void poll();
     };
     document.addEventListener("visibilitychange", onOpened);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onOpened); };
+    return () => { clearInterval(id); pollLater.cancel(); document.removeEventListener("visibilitychange", onOpened); };
     // ⚠️ PAUSED WHILE PREVIEWING ANOTHER ROLE. Every request carries
     // X-Spy-User-Id once a preview starts, so this poll comes back with the
     // PREVIEWED role's shape - and for the logistics role the server strips
@@ -31813,13 +31825,16 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const handleVisible = () => {
       if (document.visibilityState === "visible") void poll();
     };
+    // Held while someone types: new alerts redraw the whole app (lib/typing-guard).
+    const pollLater = deferWhileTyping(() => { void poll(); });
     const id = setInterval(() => {
-      if (document.visibilityState === "visible") void poll();
+      if (document.visibilityState === "visible") pollLater();
     }, NOTIFICATION_FALLBACK_POLL_MS);
     window.addEventListener("focus", poll);
     window.addEventListener("online", poll);
     document.addEventListener("visibilitychange", handleVisible);
     return () => {
+      pollLater.cancel();
       clearInterval(id);
       window.removeEventListener("focus", poll);
       window.removeEventListener("online", poll);
@@ -44409,14 +44424,16 @@ ${waybillLineItems(w).length > 1
     // This state belongs to the 105k-line App component. A one-second tick made
     // the entire queue rerender continuously and could stall typing on phones.
     // Minute precision is enough for the charge window and slot unlock rules.
-    const timer = window.setInterval(() => setFollowUpClockNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    const tick = deferWhileTyping(() => setFollowUpClockNow(Date.now()));
+    const timer = window.setInterval(tick, 60_000);
+    return () => { window.clearInterval(timer); tick.cancel(); };
   }, [orderWorkspacePage, followUpView]);
   useEffect(() => {
     if (activePage !== "Manager Dashboard" || managerDashboardTab !== "Needs Attention") return;
     setNeedsAttentionNow(Date.now());
-    const timer = window.setInterval(() => setNeedsAttentionNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    const tick = deferWhileTyping(() => setNeedsAttentionNow(Date.now()));
+    const timer = window.setInterval(tick, 60_000);
+    return () => { window.clearInterval(timer); tick.cancel(); };
   }, [activePage, managerDashboardTab]);
   useEffect(() => {
     if (activePage !== "Manager Dashboard" || managerDashboardTab !== "Needs Attention") return;
@@ -51085,6 +51102,9 @@ ${waybillLineItems(w).length > 1
                 className="w-full p-3 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#1F8FE0] resize-none h-20" 
                 value={orderNoteDraft} 
                 onCommit={(value) => setOrderNoteDraft(value)} 
+                // Handed up only on Post Note, leaving the box or a tap elsewhere:
+                // a hand-over on every pause redrew the whole app on low phones.
+                commitOnChange={false}
                 placeholder="Call summary, objection, delivery instruction..." 
               />
               <button className="w-full py-2 bg-[#1F8FE0] text-white rounded-md text-sm font-semibold hover:bg-blue-700 transition-colors shadow-sm" onClick={addOrderNote}>Post Note</button>
@@ -107580,6 +107600,9 @@ ${waybillLineItems(w).length > 1
                           value={followUpAttemptOutcome}
                           liveRef={followUpOutcomeLiveRef}
                           onCommit={setFollowUpOutcomeText}
+                          // Save reads followUpOutcomeLiveRef, which follows every
+                          // letter; the app is told on leaving the box (low phones).
+                          commitOnChange={false}
                           placeholder="e.g. Wants delivery next week, asked for a discount..."
                         />
                       </div>
@@ -111651,6 +111674,7 @@ ${waybillLineItems(w).length > 1
 	                          }
 	                          return { ...v, customOutcome: value };
 	                        })}
+	                        commitOnChange={false}
 	                        placeholder="In your own words" />
 	                    </label>
 	                  )}
