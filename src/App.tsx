@@ -257,6 +257,10 @@ import type { CashFlowPeriod, CashFlowView, OpeningBalanceRow } from "./pages/Ca
 import type { TrendOrder } from "./pages/product-trend/product-trend-model";
 import type { WeeklyOpeningView } from "./pages/WeeklyOpeningCashWizard";
 import DraftTextarea from "./components/DraftTextarea";
+import { UpsellLogRow } from "./components/UpsellLogRow";
+import { AdSpendCell } from "./components/AdSpendCell";
+import { SM_UP, useMediaQuery } from "./lib/use-media-query";
+import { autoSpendFrom, buildExpenseProductDayIndex, buildOrderProductDayIndex, productDayFigures, typedSpendFrom } from "./lib/ad-spend-index";
 import ChargeRiskBanner from "./components/ChargeRiskBanner";
 import CartLogOwedBanner from "./components/CartLogOwedBanner";
 import OrderHistoryModal from "./components/OrderHistoryModal";
@@ -14823,6 +14827,31 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const [salesExpansionModalLoading, setSalesExpansionModalLoading] = useState(false);
   const [salesExpansionSaving, setSalesExpansionSaving] = useState(false);
   const [salesExpansionAuditNote, setSalesExpansionAuditNote] = useState<Record<string, string>>({});
+  // ⚠️ While Create Order is open, the page underneath is NOT redrawn (Phase 1
+  // speed work). Every pause in a Create Order box hands its text to App, and
+  // App used to redraw the whole Orders page behind the window too. Returning
+  // the very same page element lets React skip that whole subtree. Nothing is
+  // unmounted, so scroll position and filters stay; the page redraws fresh the
+  // moment the window closes, or if the page itself changes.
+  const frozenPageRef = useRef<{ page: string; element: ReactNode } | null>(null);
+  const freezePageUnderModal = (draw: () => ReactNode): ReactNode => {
+    const frozen = frozenPageRef.current;
+    if (modal === "createOrder" && frozen && frozen.page === activePage) return frozen.element;
+    const element = draw();
+    frozenPageRef.current = { page: activePage, element };
+    return element;
+  };
+  // Upsell & Cross-sell Log: only ONE record mounts its note box, after the
+  // manager taps "Audit" (Phase 1 speed work). The row component is memoised,
+  // so its handlers must keep the same identity across redraws; they call the
+  // newest Verify / Flag / Void handlers through this ref.
+  const [upsellEditingId, setUpsellEditingId] = useState<string | null>(null);
+  const upsellRowActions = useRef<{ audit: (attempt: any, status: "verified" | "flagged") => Promise<void>; void: (attempt: any) => Promise<void> }>({ audit: async () => {}, void: async () => {} });
+  const onUpsellOpen = useCallback((attemptId: string) => setUpsellEditingId(attemptId), []);
+  const onUpsellClose = useCallback((attemptId: string) => setUpsellEditingId((current) => (current === attemptId ? null : current)), []);
+  const onUpsellNote = useCallback((attemptId: string, text: string) => setSalesExpansionAuditNote((value) => ({ ...value, [attemptId]: text })), []);
+  const onUpsellAudit = useCallback((attempt: any, status: "verified" | "flagged") => upsellRowActions.current.audit(attempt, status), []);
+  const onUpsellVoid = useCallback((attempt: any) => upsellRowActions.current.void(attempt), []);
   // Weekly Rep Target attainment + daily compliance strip on the Upsell &
   // Cross-sell Log page - deliberately its own week-start (Sunday-keyed, same
   // convention as rep_weekly_targets/the Upsell Bonus tab) rather than reusing
@@ -19871,42 +19900,50 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     }
   };
 
+  // TikTok's share of the Orders row (Bright, 19 Oct 2026: "so we know how
+  // many orders came in from TikTok"). An order is TikTok when it was saved
+  // with source TikTok (the server sets it from the TikTok click id), its link
+  // says utm_source=tiktok, or it carries the TikTok click id - the same test
+  // as tracking-hub otherAdPlatform. TikTok money is kept apart from Meta
+  // (Bright, 19 Oct 2026: "we don't want mix up"): TikTok ROAS = TikTok
+  // orders' revenue ÷ TikTok spend only.
+  const isTikTokOrder = (o: TrackedOrder) => (o.source ?? "") === "TikTok" || /tiktok/i.test(o.utmSource ?? "") || Boolean(o.formContext?.ttclid);
+  // ⚠️ Every Daily Ad Spend figure below reads ONE index built in a single pass
+  // over the orders (lib/ad-spend-index.ts, Phase 1 speed work). The old helpers
+  // each filtered every order for every product × day cell, and one pause in a
+  // spend box froze the page for 4.4 s at 4x CPU slowdown. Same rules as before:
+  // held duplicates (review_hold) never count; "live" = not Cancelled/Failed;
+  // TikTok = live + isTikTokOrder; money added in list order. Rebuilt when the
+  // orders change, or when the day rolls over (an order with no date falls on
+  // today, exactly as normalizeDateKey treats it).
+  // Daily Ad Spend, the Inventory product list and the Inventory hub alerts
+  // mount the phone cards OR the desktop table, never both (Phase 1 speed work).
+  const screenSmUp = useMediaQuery(SM_UP);
+  const commitAdSpendCell = useCallback((cellKey: string, value: string) => setAdSpendDraft((prev) => ({ ...prev, [cellKey]: value })), []);
+  const adSpendIndexToday = todayKey();
+  const adSpendOrderIndex = useMemo(
+    () => buildOrderProductDayIndex(trackedOrders, (o) => normalizeDateKey(o.createdAt ?? o.date), isTikTokOrder),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [trackedOrders, adSpendIndexToday]
+  );
+  const adSpendCell = (productId: string, day: string) => productDayFigures(adSpendOrderIndex, productId, day);
+
   // Exclude held duplicates from Daily Ad Spend revenue/orders + Week ROAS - this
   // is the one internal calc not gated to Delivered, so a held order's amount
   // would otherwise inflate revenue/ROAS. Released orders count again automatically.
-  const revenueForProductDay = (productId: string, day: string) =>
-    trackedOrders
-      .filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && !["Cancelled", "Failed"].includes(o.status ?? "New"))
-      .reduce((sum, o) => sum + o.amount, 0);
+  const revenueForProductDay = (productId: string, day: string) => adSpendCell(productId, day).liveRevenue;
 
-  const ordersForProductDay = (productId: string, day: string) =>
-    trackedOrders.filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && !["Cancelled", "Failed"].includes(o.status ?? "New")).length;
+  const ordersForProductDay = (productId: string, day: string) => adSpendCell(productId, day).live;
 
-  // TikTok's share of the Orders row (Bright, 19 Oct 2026: "so we know how
-  // many orders came in from TikTok"). Same rules as ordersForProductDay; an
-  // order is TikTok when it was saved with source TikTok (the server sets it
-  // from the TikTok click id), its link says utm_source=tiktok, or it
-  // carries the TikTok click id - the same test as tracking-hub otherAdPlatform.
-  const isTikTokOrder = (o: TrackedOrder) => (o.source ?? "") === "TikTok" || /tiktok/i.test(o.utmSource ?? "") || Boolean(o.formContext?.ttclid);
-  const tiktokOrdersForProductDay = (productId: string, day: string) =>
-    trackedOrders.filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && !["Cancelled", "Failed"].includes(o.status ?? "New") && isTikTokOrder(o)).length;
-  // TikTok money kept apart from Meta (Bright, 19 Oct 2026: "we don't want
-  // mix up"): TikTok ROAS = TikTok orders' revenue ÷ TikTok spend only.
-  const tiktokRevenueForProductDay = (productId: string, day: string) =>
-    trackedOrders
-      .filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && !["Cancelled", "Failed"].includes(o.status ?? "New") && isTikTokOrder(o))
-      .reduce((sum, o) => sum + o.amount, 0);
+  const tiktokOrdersForProductDay = (productId: string, day: string) => adSpendCell(productId, day).tiktok;
+  const tiktokRevenueForProductDay = (productId: string, day: string) => adSpendCell(productId, day).tiktokRevenue;
 
   // Narrowest tier - only orders that have actually DELIVERED (as of now), not
   // just "still open/not dead" like ordersForProductDay. Same date basis as
   // every other row (day = creation date), just filtered to status=Delivered.
-  const deliveredForProductDay = (productId: string, day: string) =>
-    trackedOrders.filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && (o.status ?? "New") === "Delivered").length;
+  const deliveredForProductDay = (productId: string, day: string) => adSpendCell(productId, day).delivered;
 
-  const revenueDeliveredForProductDay = (productId: string, day: string) =>
-    trackedOrders
-      .filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold && (o.status ?? "New") === "Delivered")
-      .reduce((sum, o) => sum + o.amount, 0);
+  const revenueDeliveredForProductDay = (productId: string, day: string) => adSpendCell(productId, day).deliveredRevenue;
 
   // Delivered is always a subset of Orders (every Delivered order is by
   // definition not Cancelled/Failed), so this gap is exactly the alive orders
@@ -19939,16 +19976,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   // held duplicate submissions (review_hold), matching the org-wide rule that
   // those aren't real distinct leads. Answers "how many orders came in that day"
   // as opposed to "how many are still worth counting toward ad performance."
-  const totalPlacedForProductDay = (productId: string, day: string) =>
-    trackedOrders.filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold).length;
+  const totalPlacedForProductDay = (productId: string, day: string) => adSpendCell(productId, day).placed;
 
   // What Revenue would be if every order placed that day counted, cancelled/
   // failed included - the amount-equivalent of totalPlacedForProductDay. Not
   // used for ROAS (that stays tied to revenueForProductDay's live-only figure).
-  const totalRevenuePlacedForProductDay = (productId: string, day: string) =>
-    trackedOrders
-      .filter((o) => o.productId === productId && normalizeDateKey(o.createdAt ?? o.date) === day && !o.reviewHold)
-      .reduce((sum, o) => sum + o.amount, 0);
+  const totalRevenuePlacedForProductDay = (productId: string, day: string) => adSpendCell(productId, day).placedRevenue;
 
   // ⚠️ FROM SUN 4 OCT 2026 Meta (and, once connected, TikTok) ad spend fills
   // in by itself: the server writes "ads-auto-<platform>-…" Ad Spend expenses
@@ -19958,13 +19991,17 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const AUTO_AD_SPEND_FROM = "2026-10-04";
   const isAdSpendExpense = (e: ExpenseRecord) => e.type === "Ad Spend" || (e as any).category === "Ad Spend";
   const isAutoAdSpend = (e: ExpenseRecord) => String(e.id).startsWith("ads-auto-");
+  // One pass over the expenses too (same Phase 1 index): automatic Meta rows,
+  // automatic TikTok rows and typed rows, per product-day.
+  const adSpendExpenseIndex = useMemo(
+    () => buildExpenseProductDayIndex(expenses, (e) => normalizeDateKey(e.date), isAdSpendExpense),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expenses, adSpendIndexToday]
+  );
   const autoAdSpend = (productId: string | null, day: string, platform: "meta" | "tiktok") =>
-    expenses.filter((e) => isAdSpendExpense(e) && String(e.id).startsWith(`ads-auto-${platform}-`) && (e.productId ?? null) === productId && normalizeDateKey(e.date) === day)
-      .reduce((sum, e) => sum + e.amount, 0);
+    autoSpendFrom(adSpendExpenseIndex, productId, day, platform);
   /** What was typed (never the automatic rows). */
-  const existingAdSpend = (productId: string, day: string) =>
-    expenses.filter((e) => isAdSpendExpense(e) && !isAutoAdSpend(e) && e.productId === productId && normalizeDateKey(e.date) === day)
-      .reduce((sum, e) => sum + e.amount, 0);
+  const existingAdSpend = (productId: string, day: string) => typedSpendFrom(adSpendExpenseIndex, productId, day);
   /** All spend for a product-day: typed + automatic Meta + automatic TikTok. */
   const adSpendFor = (productId: string, day: string) =>
     (parseFloat(adSpendDraft[`${productId}-${day}`] ?? "") || 0) + autoAdSpend(productId, day, "meta") + autoAdSpend(productId, day, "tiktok");
@@ -52357,6 +52394,7 @@ ${waybillLineItems(w).length > 1
         showToast(err?.message ?? "Could not void this log.");
       }
     };
+    upsellRowActions.current = { audit: auditAttempt, void: voidAttemptForCorrection };
     const metricCards = [
       { label: "Attempt rate", value: `${summary.attemptRatePct ?? 0}%`, helper: `target ${settings.attemptTargetPct ?? 85}%`, tone: "border-blue-200 bg-blue-50 text-blue-900" },
       { label: "Logging compliance", value: `${summary.loggingCompliancePct ?? 100}%`, helper: `target ${settings.loggingTargetPct ?? 100}%`, tone: "border-emerald-200 bg-emerald-50 text-emerald-900" },
@@ -52557,15 +52595,10 @@ ${waybillLineItems(w).length > 1
               <div className="min-w-0">
                 <div className="mb-3"><h3 className="text-base font-black text-gray-950">Latest records</h3><p className="text-xs text-gray-500">Accepted, declined, exempted, delivered, and audited outcomes remain inspectable.</p></div>
                 <div className="max-h-[560px] divide-y divide-gray-100 overflow-y-auto border-y border-gray-200 pr-1 custom-scrollbar">
-                  {salesExpansionAttempts.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">No tracked calls yet.</p> : salesExpansionAttempts.map((attempt) => {
-                    const offerLines = attempt.offerLines ?? attempt.offer_lines ?? [];
-                    return <article key={attempt.id} className="py-4">
-                      <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-black text-gray-950">{attempt.orderId} · {attempt.order?.customer ?? "Customer"}</p><p className="text-xs text-gray-500">{attempt.repName} · {attempt.order?.productName}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${attempt.auditStatus === "verified" ? "bg-emerald-100 text-emerald-700" : attempt.auditStatus === "flagged" ? "bg-rose-100 text-rose-700" : "bg-gray-100 text-gray-600"}`}>{attempt.auditStatus ?? "pending"}</span></div>
-                      <div className="mt-3 flex flex-wrap gap-2">{attempt.eligibility === "exempt" ? <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800">Exempt: {attempt.exemptionReason?.replace(/_/g, " ")}</span> : offerLines.map((line: any) => <span key={line.id} className={`rounded-md px-2 py-1 text-xs font-bold ${line.response === "accepted" ? "bg-emerald-50 text-emerald-800" : "bg-gray-100 text-gray-700"}`}>{(line.offerType ?? line.offer_type).replace("_", "-")}: {line.response.replace(/_/g, " ")}</span>)}</div>
-                      <p className="mt-2 text-xs text-gray-500">Final value: {formatProductMoney(attempt.finalOrderValue ?? 0, attempt.currency ?? "NGN")} · Order: {attempt.order?.status ?? "unknown"}</p>
-                      {managerView && <div className="mt-3 flex flex-col gap-2 sm:flex-row"><DraftTextarea as="input" className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 px-3 text-xs" placeholder="Audit or correction note" value={salesExpansionAuditNote[attempt.id] ?? ""} onCommit={(typed) => setSalesExpansionAuditNote((value) => ({ ...value, [attempt.id]: typed }))} /><button type="button" className="!min-h-0 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-black text-emerald-700" onClick={() => void auditAttempt(attempt, "verified")}>Verify</button><button type="button" className="!min-h-0 rounded-lg border border-rose-200 px-3 py-2 text-xs font-black text-rose-700" onClick={() => void auditAttempt(attempt, "flagged")}>Flag</button><button type="button" className="!min-h-0 rounded-lg border border-gray-300 px-3 py-2 text-xs font-black text-gray-700" onClick={() => void voidAttemptForCorrection(attempt)}>Void</button></div>}
-                    </article>;
-                  })}
+                  {salesExpansionAttempts.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">No tracked calls yet.</p> : salesExpansionAttempts.map((attempt) => (
+                    <UpsellLogRow key={attempt.id} attempt={attempt} managerView={managerView} editing={upsellEditingId === attempt.id} note={salesExpansionAuditNote[attempt.id] ?? ""} formatMoney={formatProductMoney}
+                      onOpen={onUpsellOpen} onClose={onUpsellClose} onNote={onUpsellNote} onAudit={onUpsellAudit} onVoid={onUpsellVoid} />
+                  ))}
                 </div>
               </div>
             </section>
@@ -79376,7 +79409,7 @@ ${waybillLineItems(w).length > 1
           {!isSpying && currentRole !== "Owner" && currentRole !== "Delivery Agent" && currentRole !== "Viewer" && activePage !== "Notifications" && (
             <TelegramConnectCard onToast={showToast} nudge />
           )}
-          {activePage === "Dashboard" ? (
+          {freezePageUnderModal(() => (activePage === "Dashboard" ? (
             <>
               {/* Pinned flush under the fixed top bar (h-14; 2.25rem lower while
                   viewing as someone, when the top bar sits under the banner).
@@ -95795,7 +95828,8 @@ ${waybillLineItems(w).length > 1
                     ) : (
                       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                         <div className="sm:hidden divide-y divide-gray-100">
-                          {activeProdRows.map(({ product, weeklySpend: rowSpend, weeklyRevenue: rowRevenue, weeklyOrders, weeklyTikTokOrders, weeklyTikTokRevenue, weeklyTikTokSpend, weeklyDelivered, weeklyRevenueDelivered, weeklyStillInPipeline, weeklyRevenueStillInPipeline, weeklyPlaced, weeklyRevenuePlaced, weeklyCancelledFailed, weeklyRevenueCancelledFailed }) => {
+                          {/* One layout at a time (Phase 1 speed work): the phone cards only mount on a phone. */}
+                          {(screenSmUp ? [] : activeProdRows).map(({ product, weeklySpend: rowSpend, weeklyRevenue: rowRevenue, weeklyOrders, weeklyTikTokOrders, weeklyTikTokRevenue, weeklyTikTokSpend, weeklyDelivered, weeklyRevenueDelivered, weeklyStillInPipeline, weeklyRevenueStillInPipeline, weeklyPlaced, weeklyRevenuePlaced, weeklyCancelledFailed, weeklyRevenueCancelledFailed }) => {
                             const rowRoas = rowSpend === 0 ? null : rowRevenue / rowSpend;
                             const rowRoasDelivered = rowSpend === 0 ? null : weeklyRevenueDelivered / rowSpend;
                             return (
@@ -95869,12 +95903,9 @@ ${waybillLineItems(w).length > 1
                                         )}
                                         <div>
                                           <span className="text-[10px] uppercase tracking-wider text-gray-400">{autoWeek ? "TikTok Ad Spend" : "Ad Spend"}</span>
-                                          <DraftTextarea as="input"
-                                            type="number" min="0" placeholder="0"
-                                            value={adSpendDraft[key] ?? ""}
-                                            onCommit={(value) => setAdSpendDraft((prev) => ({ ...prev, [key]: value }))}
+                                          <AdSpendCell cellKey={key} value={adSpendDraft[key] ?? ""} onCommitCell={commitAdSpendCell}
                                             className="mt-1 w-full text-sm border border-gray-200 rounded-md px-3 py-2 focus:outline-none focus:border-[#1F8FE0] focus:ring-1 focus:ring-[#1F8FE0] bg-white"
-                                          />
+                                            />
                                         </div>
                                         <div className="grid grid-cols-2 gap-3 text-sm">
                                           {adSpendShowBreakdown && (
@@ -96036,7 +96067,7 @@ ${waybillLineItems(w).length > 1
                               </tr>
                             </thead>
                             <tbody>
-                              {activeProdRows.map(({ product, weeklySpend: rowSpend, weeklyRevenue: rowRevenue, weeklyOrders, weeklyTikTokOrders, weeklyTikTokRevenue, weeklyTikTokSpend, weeklyDelivered, weeklyRevenueDelivered, weeklyStillInPipeline, weeklyRevenueStillInPipeline, weeklyPlaced, weeklyRevenuePlaced, weeklyCancelledFailed, weeklyRevenueCancelledFailed }, pi) => {
+                              {(screenSmUp ? activeProdRows : []).map(({ product, weeklySpend: rowSpend, weeklyRevenue: rowRevenue, weeklyOrders, weeklyTikTokOrders, weeklyTikTokRevenue, weeklyTikTokSpend, weeklyDelivered, weeklyRevenueDelivered, weeklyStillInPipeline, weeklyRevenueStillInPipeline, weeklyPlaced, weeklyRevenuePlaced, weeklyCancelledFailed, weeklyRevenueCancelledFailed }, pi) => {
                                 const rowRoas = rowSpend === 0 ? null : rowRevenue / rowSpend;
                                 // Each product reads as one block (Bright, 10 Oct 2026): it was hard
                                 // to tell which spend rows belonged to which product.
@@ -96080,12 +96111,9 @@ ${waybillLineItems(w).length > 1
                                             const key = `${product.id}-${day}`;
                                             return (
                                               <td key={day} className={`px-2 py-2 ${day === todayKey2 ? "bg-blue-50/40" : ""}`}>
-                                                <DraftTextarea as="input"
-                                                  type="number" min="0" placeholder="0"
-                                                  value={adSpendDraft[key] ?? ""}
-                                                  onCommit={(value) => setAdSpendDraft((prev) => ({ ...prev, [key]: value }))}
+                                                <AdSpendCell cellKey={key} value={adSpendDraft[key] ?? ""} onCommitCell={commitAdSpendCell}
                                                   className="w-full text-center text-xs border border-gray-200 rounded-md px-1 py-1.5 focus:outline-none focus:border-[#1F8FE0] focus:ring-1 focus:ring-[#1F8FE0] bg-white"
-                                                />
+                                                  />
                                               </td>
                                             );
                                           })}
@@ -96102,12 +96130,9 @@ ${waybillLineItems(w).length > 1
                                           return (
                                             <td key={day} className={`px-2 py-2 ${day === todayKey2 ? "bg-blue-50/40" : ""}`}>
                                               {tiktokAuto > 0 ? <span className="block text-center text-xs font-semibold text-gray-800" title="From TikTok Ads Manager via the Tracking Hub">{formatMoney(tiktokAuto)}</span> : (
-                                                <DraftTextarea as="input"
-                                                  type="number" min="0" placeholder="0"
-                                                  value={adSpendDraft[key] ?? ""}
-                                                  onCommit={(value) => setAdSpendDraft((prev) => ({ ...prev, [key]: value }))}
+                                                <AdSpendCell cellKey={key} value={adSpendDraft[key] ?? ""} onCommitCell={commitAdSpendCell}
                                                   className="w-full text-center text-xs border border-gray-200 rounded-md px-1 py-1.5 focus:outline-none focus:border-[#1F8FE0] focus:ring-1 focus:ring-[#1F8FE0] bg-white"
-                                                />
+                                                  />
                                               )}
                                             </td>
                                           );
@@ -101846,7 +101871,7 @@ ${waybillLineItems(w).length > 1
                     </div>
 
                     <div className="sm:hidden divide-y divide-gray-100">
-                      {filteredAgentLowStockAlerts().map((alert) => {
+                      {(screenSmUp ? [] : filteredAgentLowStockAlerts()).map((alert) => {
                         const status = agentHubLowStockStatusMeta(alert.quantity, alert.threshold);
                         return (
                           <article key={alert.id} className="px-4 py-4">
@@ -101897,7 +101922,7 @@ ${waybillLineItems(w).length > 1
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                          {filteredAgentLowStockAlerts().map((alert) => {
+                          {(screenSmUp ? filteredAgentLowStockAlerts() : []).map((alert) => {
                             const status = agentHubLowStockStatusMeta(alert.quantity, alert.threshold);
                             return (
                               <tr key={alert.id} className="hover:bg-gray-50 transition-colors">
@@ -103081,7 +103106,7 @@ ${waybillLineItems(w).length > 1
                     {visibleProducts().length === 0 ? (
                       <div className="px-4 py-10 text-center text-gray-400 text-sm">No products found</div>
                     ) : (
-                      visibleProducts().map((product) => {
+                      (screenSmUp ? [] : visibleProducts()).map((product) => {
                         const pricing = primaryPricing(product);
                         const lowStock = product.warehouseStock <= product.reorderPoint;
                         const liveAgentStock = agentStock
@@ -103159,7 +103184,7 @@ ${waybillLineItems(w).length > 1
                         {visibleProducts().length === 0 ? (
                           <tr><td colSpan={canViewInventoryFinancials ? 8 : 6} className="px-4 py-10 text-center text-gray-400 text-sm">No products found</td></tr>
                         ) : (
-                          visibleProducts().map((product) => {
+                          (screenSmUp ? visibleProducts() : []).map((product) => {
                             const pricing = primaryPricing(product);
                             const lowStock = product.warehouseStock <= product.reorderPoint;
                             // Compute agent balance live from the agent_stock records (source of
@@ -103353,7 +103378,7 @@ ${waybillLineItems(w).length > 1
                 </div>
               </div>
             )
-          ) : null}
+          ) : null))}
 
           {renderToast()}
         {renderSameCustomerCopyDialog()}
