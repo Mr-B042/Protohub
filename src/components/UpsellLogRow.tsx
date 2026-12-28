@@ -19,6 +19,8 @@ type Props = {
   managerView: boolean;
   /** True for the one record whose note box is open. */
   editing: boolean;
+  /** True while ANY record's Verify / Flag / Void is saving (Phase 2). */
+  locked?: boolean;
   note: string;
   formatMoney: (amount: number, currency: any) => string;
   onOpen: (attemptId: string) => void;
@@ -28,8 +30,9 @@ type Props = {
   onVoid: (attempt: any) => Promise<void> | void;
 };
 
-function UpsellLogRowInner({ attempt, managerView, editing, note, formatMoney, onOpen, onClose, onNote, onAudit, onVoid }: Props) {
-  const [busy, setBusy] = useState(false);
+function UpsellLogRowInner({ attempt, managerView, editing, locked = false, note, formatMoney, onOpen, onClose, onNote, onAudit, onVoid }: Props) {
+  const [ownBusy, setBusy] = useState(false);
+  const busy = ownBusy || locked;
   const offerLines = attempt.offerLines ?? attempt.offer_lines ?? [];
   const run = async (action: () => Promise<void> | void) => {
     if (busy) return;
