@@ -101730,6 +101730,9 @@ ${waybillLineItems(w).length > 1
                   <button className="px-4 py-2 rounded-lg border border-gray-200 text-gray-600 text-sm font-semibold hover:bg-gray-50 transition-colors" onClick={() => { setHistoryProductFilter("All Products"); setHistoryAgentFilter("All Agents"); setHistoryTypeFilter("All Types"); setHistoryMovementDrill(""); setHistoryStartDate(""); setHistoryEndDate(""); }}>Clear</button>
                 </div>
                 <section className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                  {/* Phase 2 speed work: 25 movements drawn per page; filters run on every movement. */}
+                  <PagedList items={filteredStockMovements()} noun="movements" resetKey={`${historyProductFilter}|${historyTypeFilter}|${historyAgentFilter}|${historyStartDate}|${historyEndDate}|${historyMovementDrill ?? ""}`}>
+                  {(pageMovements) => (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm sticky-col-first">
                       <thead>
@@ -101743,7 +101746,7 @@ ${waybillLineItems(w).length > 1
                         {filteredStockMovements().length === 0 ? (
                           <tr><td colSpan={10} className="px-4 py-10 text-center text-gray-400 text-sm">No stock movements found</td></tr>
                         ) : (
-                          filteredStockMovements().map((movement) => (
+                          pageMovements.map((movement) => (
                             <tr key={movement.id} className="hover:bg-gray-50 transition-colors">
                               <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{formatMoment(movement.createdAt ?? movement.date)}</td>
                               <td className="px-4 py-3 font-medium text-gray-900">{movement.productName}</td>
@@ -101763,6 +101766,8 @@ ${waybillLineItems(w).length > 1
                       </tbody>
                     </table>
                   </div>
+                  )}
+                  </PagedList>
                 </section>
               </div>
             ) : inventoryView === "agent-hubs" ? (
