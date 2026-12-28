@@ -361,6 +361,7 @@ import { usesWaybillCosts as waybillUsesCosts } from "./lib/api";
 import { askConfirm } from "./lib/ask-confirm";
 import { popProblem, useProblemListener, useProblemPopup } from "./lib/problem-popup";
 import { lateSendOff } from "./lib/fine-switches";
+import SpeedSwitches from "./components/SpeedSwitches";
 const CallRecordingPage = lazyPage(() => import("./pages/call-recording/CallRecordingPage"));
 const CallListeningPage = lazyPage(() => import("./pages/call-recording/CallListeningPage"));
 const SocialLeadsPage = lazyPage(() => import("./pages/social-leads/SocialLeadsPage"));
@@ -99508,6 +99509,8 @@ ${waybillLineItems(w).length > 1
                   </div>
                 </div>
               </section>
+
+              {settingsPanel === "workspace" && currentRole === "Owner" && !authUser?.readOnly && !spyAsUserId && <SpeedSwitches />}
 
               {settingsPanel === "workspace" && (
               <section className="space-y-3">

@@ -12,6 +12,7 @@ import { fetchWithApiFailover, getApiBaseCandidates } from "./backend-origin";
 // Leave-page beacons go straight to the server, not through Vercel (25 Dec 2026).
 const publicApiBase = () => getApiBaseCandidates()[0] ?? "";
 import { snakeToCamel } from "./normalize";
+import { expandCompactResponse } from "./compact-rows";
 const TRANSIENT_RETRYABLE_STATUSES = new Set([502, 503, 504]);
 const TRANSIENT_GET_RETRY_LIMIT = 2;
 const PRE_REQUEST_REFRESH_SKEW_MS = 5 * 60 * 1000;
@@ -482,8 +483,29 @@ async function request<T>(
 
   if (res.status === 204) return undefined as T;
   const json = await res.json();
-  return snakeToCamel<T>(json);
+  // Phase 3A: compact lists are rebuilt into the same rows before anything reads them.
+  return snakeToCamel<T>(expandCompactResponse(json));
 }
+
+/**
+ * Phase 3A: order and cart lists ask for the slim, compact format (slim=1).
+ * The server sends it only while the Owner's "lists.slim" switch is on.
+ * Open the app with ?useOldLists=1 to force the old format in this tab
+ * (?useOldLists=0 clears it).
+ */
+const useOldLists = (() => {
+  try {
+    if (typeof window === "undefined") return false;
+    const asked = `${window.location.search}${window.location.hash}`.match(/[?&]useOldLists=([01])/);
+    if (asked?.[1] === "1") window.sessionStorage.setItem("protohub.useOldLists", "1");
+    if (asked?.[1] === "0") window.sessionStorage.removeItem("protohub.useOldLists");
+    return window.sessionStorage.getItem("protohub.useOldLists") === "1";
+  } catch {
+    return false;
+  }
+})();
+const withSlimLists = <P extends Record<string, string>>(params: P): P =>
+  params.lite === "1" && !params.id && !useOldLists ? { ...params, slim: "1" } : params;
 
 function isTransientRefreshStatus(status: number) {
   return status === 0 || status === 408 || status === 429 || status >= 500;
@@ -2094,7 +2116,7 @@ export const branchesApi = {
 
 export const ordersApi = {
   list: (params?: Record<string, string>) => {
-    const qs = params ? "?" + new URLSearchParams(params).toString() : "";
+    const qs = params ? "?" + new URLSearchParams(withSlimLists(params)).toString() : "";
     return get<{ data: any[]; total: number; page: number; pageSize: number }>(`/api/orders${qs}`);
   },
   create: (body: unknown) => post<any>("/api/orders", body),
@@ -4182,7 +4204,7 @@ export const cartsApi = {
     post<{ row: CartAttemptRow; statusMovedTo: string | null }>(`/api/carts/${cartId}/contact-attempts`, body),
   followUpOverview: () => get<{ rows: CartFollowUpRow[] }>("/api/carts/follow-up-overview"),
   /** lite: "1" leaves out form details shown only in the cart window; id: just that cart, full; dateFrom/dateTo: YYYY-MM-DD by created_at. */
-  list: (params?: { lite?: "1"; id?: string; dateFrom?: string; dateTo?: string }) => get<any[]>(`/api/carts${params ? `?${new URLSearchParams(params as Record<string, string>).toString()}` : ""}`),
+  list: (params?: { lite?: "1"; id?: string; dateFrom?: string; dateTo?: string }) => get<any[]>(`/api/carts${params ? `?${new URLSearchParams(withSlimLists(params as Record<string, string>)).toString()}` : ""}`),
   changes: (after: string) => {
     const qs = new URLSearchParams({ after });
     return get<{ rows: any[]; serverTime: string; truncated: boolean }>(`/api/carts/changes?${qs.toString()}`);
@@ -4625,6 +4647,12 @@ export type FineAppeal = {
   status: "open" | "awaiting_owner" | "kept" | "cancelled"; decidedByName: string | null; decidedAt: string | null; decisionNote: string | null; createdAt: string;
 };
 export type FineSwitch = { kind: string; label: string; detail: string; who: string; on: boolean; offSince: string | null; why: string | null };
+export interface FeatureSwitch { key: string; label: string; detail: string; on: boolean; updatedBy: string | null; updatedAt: string | null }
+export const featureSwitchesApi = {
+  list: () => get<{ ready: boolean; switches: FeatureSwitch[] }>("/api/feature-switches"),
+  set: (key: string, on: boolean) => put<{ ready: boolean; switches: FeatureSwitch[] }>("/api/feature-switches", { key, on })
+};
+
 export const fineSwitchesApi = {
   list: () => get<{ ready: boolean; switches: FineSwitch[] }>("/api/fine-switches"),
   set: (kind: string, on: boolean, why = "") => put<{ ready: boolean; switches: FineSwitch[] }>("/api/fine-switches", { kind, on, why })
