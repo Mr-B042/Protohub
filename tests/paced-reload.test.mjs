@@ -53,3 +53,17 @@ test("nothing reloads after it is stopped", async (t) => {
   t.mock.timers.tick(10_000); await settled();
   assert.equal(loads, 0);
 });
+
+test("waits while someone is typing, then reloads once", async (t) => {
+  start(t);
+  let loads = 0; let typing = true;
+  const list = createPacedReload(async () => { loads += 1; }, 5_000, () => false, () => typing);
+  list.changed(); list.changed();
+  t.mock.timers.tick(10_000); await settled();
+  assert.equal(loads, 0, "no reload mid-typing");
+  typing = false;
+  t.mock.timers.tick(500); await settled();
+  assert.equal(loads, 1, "one reload once typing stops");
+  t.mock.timers.tick(10_000); await settled();
+  assert.equal(loads, 1);
+});

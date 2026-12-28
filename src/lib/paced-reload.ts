@@ -10,12 +10,19 @@
  *
  * Nothing is missed: a change that arrives while a reload is running asks for
  * another one after it.
+ *
+ * While someone is typing (`isBusy`, 28 Dec 2026) the reload waits: showing a
+ * reloaded list redraws the whole app, which stops letters appearing on a
+ * low-end phone. It runs once typing pauses (lib/typing-guard).
  */
 export function createPacedReload(
   load: () => Promise<unknown>,
   gapMs: number,
-  isHidden: () => boolean = () => document.visibilityState === "hidden"
+  isHidden: () => boolean = () => document.visibilityState === "hidden",
+  isBusy: () => boolean = () => false
 ) {
+  /** How often a reload held for typing looks again. */
+  const BUSY_RECHECK_MS = 500;
   /** Rows saved together (an item and its parent) become one reload. */
   const SETTLE_MS = 300;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -26,9 +33,10 @@ export function createPacedReload(
 
   const plan = () => {
     if (stopped || !wanted || running || timer !== null || isHidden()) return;
-    timer = setTimeout(() => {
+    const start = () => {
       timer = null;
       if (stopped || isHidden()) return;
+      if (isBusy()) { timer = setTimeout(start, BUSY_RECHECK_MS); return; }
       wanted = false;
       running = true;
       lastStartedAt = Date.now();
@@ -36,7 +44,8 @@ export function createPacedReload(
         running = false;
         plan();
       });
-    }, Math.max(SETTLE_MS, Math.min(gapMs, lastStartedAt + gapMs - Date.now())));
+    };
+    timer = setTimeout(start, Math.max(SETTLE_MS, Math.min(gapMs, lastStartedAt + gapMs - Date.now())));
   };
 
   return {
