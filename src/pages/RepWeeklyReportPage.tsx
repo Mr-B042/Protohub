@@ -119,6 +119,17 @@ export default function RepWeeklyReportPage({
     && companyStatus !== "submitted_to_owner" && companyStatus !== "locked"
     && canSubmitNow && !blocked && !!live && !loading && !(beforeStart && status === "draft")
     && openReturns.every((row) => (responses[row.id] ?? "").trim().length >= 2);
+  // Why "Submit" is greyed, said in the popup when it is tapped (Bright, 31 Dec 2026:
+  // "a step before it isn't finished" looked like a bug). First line: what's
+  // wrong. Second line: how to fix it. Empty = only busy, say nothing.
+  const whyNotSubmit = submitting || canSubmit ? ""
+    : status !== "draft" && status !== "returned" ? "This report is already sent.\nYour manager has it now. Nothing more to do here."
+    : companyStatus === "submitted_to_owner" || companyStatus === "locked" ? "This week is already with the owner.\nNothing can be sent for it now."
+    : beforeStart && status === "draft" ? "This week is already settled.\nWeekly reports start with the week of 27 Sept - 3 Oct 2026."
+    : !canSubmitNow ? `This report is not open yet.\nIt opens on Tuesday, ${longDate(openDay)}. Send it that day.`
+    : blocked ? `${String(blockedMessage).split(/(?<=\.)\s/)[0]}\nYour manager must approve last week's reports and send that week to the owner. Then you can send this one. You will not be marked late for the wait.`
+    : loading || !live ? "Your figures are still loading.\nWait a moment for your orders to load, then tap Submit again."
+    : "Your manager left comments on this report.\nAnswer each comment above, then tap Resubmit.";
 
   const steps: WorkflowStep[] = [
     { title: "Fill & Review", detail: status === "draft" ? "Your data is ready" : "Reviewed", state: "done" },
@@ -427,6 +438,7 @@ export default function RepWeeklyReportPage({
             <button
               type="button"
               disabled={!canSubmit || submitting}
+              data-why={whyNotSubmit}
               onClick={async () => {
                 setSubmitting(true);
                 setSubmitError("");
