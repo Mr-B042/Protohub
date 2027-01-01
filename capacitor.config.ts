@@ -18,7 +18,9 @@ const config: CapacitorConfig = {
     // serves the latest production deploy). NOT brightpathhubs.com, which is the
     // customer-facing storefront. The build served here already points its API
     // calls at the prod backend (baked in at build time), so nothing else moves.
-    url: "https://protohub-zeta.vercel.app",
+    // Own domain, not *.vercel.app: Airtel Nigeria blocks the vercel.app name
+    // (1 Jan 2027: the Railway server and Supabase load on Airtel, this did not).
+    url: "https://app.protoolshardwareventures.com.ng",
     cleartext: false
   },
   plugins: {

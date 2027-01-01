@@ -60,7 +60,7 @@ const RECHECK_OPEN_MS = 5 * 60_000;
 const ME_EVERY_MS = 10 * 60_000;
 const WEB_RECHECK_MS = 20_000;
 // Short link for typing on a phone; vercel.json sends it to the app file (the website build drops the .apk).
-const APK_URL = "https://protohub-zeta.vercel.app/protohub.apk";
+const APK_URL = "https://app.protoolshardwareventures.com.ng/protohub.apk";
 
 /** The props are for the design preview only; the app passes none. */
 export function CallSetupGate({ android = inAndroidApp(), hasRecorder = callRecorderAvailable(), recorder = CallRecorder, loadMeFn = callRecordingsApi.me }: {
