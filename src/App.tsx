@@ -111839,7 +111839,7 @@ ${waybillLineItems(w).length > 1
 	            {modal === "pdaPortalCredentials" && pdaNewLogin && (
 	              <div className="px-6 py-5 space-y-4">
 	                <p className="m-0 text-[13px] text-gray-600">
-	                  Send these to the agent so they can sign in at <strong>protohub-zeta.vercel.app</strong>.
+	                  Send these to the agent so they can sign in at <strong>app.brightpathhubs.com</strong>.
 	                  This password is shown <strong>once</strong> and is not stored anywhere - if it is lost, reset it
 	                  from this same page rather than hunting for it.
 	                </p>
@@ -111856,7 +111856,7 @@ ${waybillLineItems(w).length > 1
 	                ))}
 	                <button type="button"
 	                  className="!min-h-0 w-full rounded-xl bg-[#1F8FE0] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#1a7ec4]"
-	                  onClick={() => copyText(`Login: ${pdaNewLogin.email}\nPassword: ${pdaNewLogin.password}\nSign in at https://protohub-zeta.vercel.app`, "Login details")}>
+	                  onClick={() => copyText(`Login: ${pdaNewLogin.email}\nPassword: ${pdaNewLogin.password}\nSign in at https://app.brightpathhubs.com`, "Login details")}>
 	                  Copy both for WhatsApp
 	                </button>
 	                <p className="m-0 text-[11px] font-medium text-gray-400">
