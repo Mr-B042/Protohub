@@ -20,7 +20,7 @@ const config: CapacitorConfig = {
     // calls at the prod backend (baked in at build time), so nothing else moves.
     // Own domain, not *.vercel.app: Airtel Nigeria blocks the vercel.app name
     // (1 Jan 2027: the Railway server and Supabase load on Airtel, this did not).
-    url: "https://app.brightpathhubs.com",
+    url: "https://app.protoolshardwareventures.com.ng",
     cleartext: false
   },
   plugins: {

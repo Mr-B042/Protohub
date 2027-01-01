@@ -191,7 +191,7 @@ const defaultFrontendOrigins = [
   "capacitor://localhost",
   "https://protohub-zeta.vercel.app",
   // Own-domain address: Airtel blocks *.vercel.app (1 Jan 2027).
-  "https://app.brightpathhubs.com",
+  "https://app.protoolshardwareventures.com.ng",
   "https://brightpathhubs.com",
   "https://www.brightpathhubs.com"
 ].map(normalizeOrigin);
