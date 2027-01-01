@@ -13,13 +13,16 @@
 
 export type Period =
   | "Today" | "Yesterday" | "This Week" | "Last Week"
-  | "This Month" | "Last Month" | "This Year" | "Custom";
+  | "This Month" | "Last Month" | "This Year" | "Last Year" | "All Time" | "Custom";
+
+/** "All Time" starts here: no orders or expenses before 2026 (first order 10 May 2026). */
+export const ALL_TIME_START = "2026-01-01";
 
 export type DateRange = { start: string; end: string };
 
 /** The pills, in the order they are shown. "Custom" is the date picker. */
 export const PERIODS: Period[] = [
-  "Today", "Yesterday", "This Week", "Last Week", "This Month", "Last Month", "This Year"
+  "Today", "Yesterday", "This Week", "Last Week", "This Month", "Last Month", "This Year", "Last Year", "All Time"
 ];
 
 export const formatDateKey = (date: Date) => {
@@ -81,6 +84,15 @@ export function periodBounds(
     const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
     return { dateFrom: formatDateKey(lastMonth), dateTo: formatDateKey(lastDay) };
+  }
+
+  if (activePeriod === "Last Year") {
+    const year = Number(today.slice(0, 4)) - 1;
+    return { dateFrom: `${year}-01-01`, dateTo: `${year}-12-31` };
+  }
+
+  if (activePeriod === "All Time") {
+    return { dateFrom: ALL_TIME_START, dateTo: today };
   }
 
   return { dateFrom: `${today.slice(0, 4)}-01-01`, dateTo: today };
