@@ -415,7 +415,9 @@ function syncDynamicManifestLink(orgId: string | null | undefined, brandName: st
   }
 }
 
-type Period = "Today" | "Yesterday" | "This Week" | "Last Week" | "This Month" | "Last Month" | "This Year" | "Custom";
+type Period = "Today" | "Yesterday" | "This Week" | "Last Week" | "This Month" | "Last Month" | "This Year" | "Last Year" | "All Time" | "Custom";
+// "All Time" starts here: the business has no orders or expenses before 2026 (first order 10 May 2026).
+const ALL_TIME_START = "2026-01-01";
 type CurrencyCode = "NGN" | "GHS" | "KES" | "ZMW" | "XOF" | "XAF" | "TZS" | "MWK" | "UGX" | "USD" | "GBP" | "EUR";
 // A product is priced in the money its branch sells in, so this is the same
 // list as CurrencyCode - they must not drift apart or a branch could exist in a
@@ -2443,7 +2445,7 @@ type RepBonusCoachResponse = {
   orderOpportunities: RepBonusOrderOpportunity[];
 };
 
-const periods: Period[] = ["Today", "Yesterday", "This Week", "Last Week", "This Month", "Last Month", "This Year"];
+const periods: Period[] = ["Today", "Yesterday", "This Week", "Last Week", "This Month", "Last Month", "This Year", "Last Year", "All Time"];
 
 // ⚠️ ONE ENTRY PER CURRENCY, NOT PER COUNTRY.
 // Ivory Coast and Senegal both trade in the WEST African CFA franc (XOF), and
@@ -5430,6 +5432,8 @@ const liveFormPulseScopeLabel = (period: Period, bounds: { dateFrom: string; dat
   if (period === "This Month") return "this month";
   if (period === "Last Month") return "last month";
   if (period === "This Year") return "this year";
+  if (period === "Last Year") return "last year";
+  if (period === "All Time") return "all time";
   if (bounds?.dateFrom && bounds?.dateTo) return `${bounds.dateFrom} to ${bounds.dateTo}`;
   return "this period";
 };
@@ -5496,6 +5500,8 @@ const isInPeriod = (dateKey: string | undefined, activePeriod: Period, range: Da
   if (activePeriod === "Last Week") return value >= days.lastWeekStart && value <= days.lastWeekEnd;
   if (activePeriod === "This Month") return value.slice(0, 7) === days.today.slice(0, 7);
   if (activePeriod === "Last Month") return value.slice(0, 7) === days.lastMonth;
+  if (activePeriod === "Last Year") return value.slice(0, 4) === String(Number(days.today.slice(0, 4)) - 1);
+  if (activePeriod === "All Time") return Boolean(value) && value <= days.today;
 
   return value.slice(0, 4) === days.today.slice(0, 4);
 };
@@ -5537,6 +5543,11 @@ const periodRangeKeys = (activePeriod: Period, range: DateRange): { from?: strin
     const last = new Date(now.getFullYear(), now.getMonth(), 0);
     return { from: formatDateKey(first), to: formatDateKey(last) };
   }
+  if (activePeriod === "Last Year") {
+    const year = Number(today.slice(0, 4)) - 1;
+    return { from: `${year}-01-01`, to: `${year}-12-31` };
+  }
+  if (activePeriod === "All Time") return { from: ALL_TIME_START, to: today };
   return { from: `${today.slice(0, 4)}-01-01`, to: today };
 };
 
@@ -5608,13 +5619,14 @@ const sundayWeeksForPeriod = (activePeriod: Period, range: DateRange): Array<{ s
     const monthKey = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}`;
     return monthWeekAnchors(monthKey).filter(started).map(weekFromAnchor);
   }
-  if (activePeriod === "This Year") {
-    const year = new Date().getFullYear();
+  if (activePeriod === "This Year" || activePeriod === "Last Year") {
+    const year = new Date().getFullYear() - (activePeriod === "Last Year" ? 1 : 0);
     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`)
       .flatMap(monthWeekAnchors)
       .filter(started)
       .map(weekFromAnchor);
   }
+  if (activePeriod === "All Time") return sundayWeeksForExplicitRange({ start: ALL_TIME_START, end: todayKeyValue }).filter((week) => started(week.start));
   // Custom: no month convention applies, so charge every week the range touches.
   // Under a week gets nothing, for the same reason a day does.
   return sundayWeeksForExplicitRange(range);
@@ -5626,8 +5638,8 @@ const sundayWeeksForExplicitRange = (range: DateRange): Array<{ start: string; e
   if (spanDays < 7) return [];
   const weeks: Array<{ start: string; end: string }> = [];
   let cursor = sundayAnchorForKey(range.start);
-  // 60 is well past a year of weeks - a stop so a bad range cannot spin here.
-  while (cursor && cursor <= range.end && weeks.length < 60) {
+  // 530 is ten years of weeks (All Time grows) - a stop so a bad range cannot spin here.
+  while (cursor && cursor <= range.end && weeks.length < 530) {
     weeks.push(weekFromAnchor(cursor));
     cursor = shiftAnchor(cursor, 1);
   }
@@ -5670,6 +5682,16 @@ const daysInPeriodSoFar = (activePeriod: Period, range: DateRange) => {
   if (activePeriod === "Last Month") {
     // Number of days in the previous calendar month
     return new Date(now.getFullYear(), now.getMonth(), 0).getDate();
+  }
+
+  if (activePeriod === "Last Year") {
+    const y = now.getFullYear() - 1;
+    return Math.round((new Date(y + 1, 0, 1).getTime() - new Date(y, 0, 1).getTime()) / 86_400_000);
+  }
+
+  if (activePeriod === "All Time") {
+    const start = new Date(`${ALL_TIME_START}T00:00:00`);
+    return Math.max(1, Math.round((now.getTime() - start.getTime()) / 86_400_000) + 1);
   }
 
   const yearStart = new Date(now.getFullYear(), 0, 1);
@@ -5758,6 +5780,16 @@ const explicitPeriodRange = (activePeriod: Period, range: DateRange, previous = 
       start: formatDateKey(previousMonth),
       end: formatDateKey(new Date(previousMonth.getFullYear(), previousMonth.getMonth(), Math.min(now.getDate(), lastDay)))
     };
+  }
+
+  if (activePeriod === "Last Year") {
+    const year = now.getFullYear() - (previous ? 2 : 1);
+    return { start: `${year}-01-01`, end: `${year}-12-31` };
+  }
+
+  if (activePeriod === "All Time") {
+    // Nothing comes before All Time, so its "previous period" is empty.
+    return previous ? { start: "", end: "" } : { start: ALL_TIME_START, end: today };
   }
 
   if (!previous) {
@@ -28167,7 +28199,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     };
 
-    if (financePeriod === "This Year" || diffDays > 45) {
+    if (financePeriod === "This Year" || financePeriod === "Last Year" || financePeriod === "All Time" || diffDays > 45) {
       const months: string[] = [];
       const cur = new Date(safeStart.getFullYear(), safeStart.getMonth(), 1);
       const endMonth = new Date(safeEnd.getFullYear(), safeEnd.getMonth(), 1);
@@ -28191,7 +28223,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
   const financeChartStart = new Date(`${financeChartRange.start}T00:00:00`);
   const financeChartEnd = new Date(`${financeChartRange.end}T00:00:00`);
   const financeChartRangeDays = Math.max(1, Math.round((financeChartEnd.getTime() - financeChartStart.getTime()) / 86_400_000) + 1);
-  const financeChartBucketLabel = financePeriod === "This Year" || financeChartRangeDays > 45 ? "Monthly delivered revenue" : "Daily delivered revenue";
+  const financeChartBucketLabel = financePeriod === "This Year" || financePeriod === "Last Year" || financePeriod === "All Time" || financeChartRangeDays > 45 ? "Monthly delivered revenue" : "Daily delivered revenue";
   const financeChartMax = onDemand(() => Math.max(...financeChartData().map((d) => Math.max(d.revenue, d.expenses)), 1));
   const reportPureProfitRows = onDemand(() => (() => {
     const range = explicitPeriodRange(financePeriod, financeDateRange, false);
@@ -28200,7 +28232,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const safeStart = Number.isNaN(start.getTime()) ? new Date() : start;
     const safeEnd = Number.isNaN(end.getTime()) ? safeStart : end;
     const diffDays = Math.max(1, Math.round((safeEnd.getTime() - safeStart.getTime()) / 86_400_000) + 1);
-    const useMonthly = financePeriod === "This Year" || diffDays > 45;
+    const useMonthly = financePeriod === "This Year" || financePeriod === "Last Year" || financePeriod === "All Time" || diffDays > 45;
     const buildRow = (key: string, label: string, delivered: TrackedOrder[], periodExpenses: ExpenseRecord[]) => {
       const summary = summarizeRecognizedProfit(delivered, periodExpenses);
       return {
@@ -39198,7 +39230,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       period === "Today" || period === "Yesterday" ? "day"
       : period === "This Week" || period === "Last Week" ? "week"
       : period === "This Month" || period === "Last Month" ? "month"
-      : period === "This Year" ? "year"
+      : period === "This Year" || period === "Last Year" ? "year"
       : "custom";
     const startOf = (p: Period) => explicitPeriodRange(p, { start: "", end: "" }).start;
     // Match a stepped range onto a named preset by its START key, so the
@@ -39208,7 +39240,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       if (u === "day") return startOf("Today") === start ? "Today" : startOf("Yesterday") === start ? "Yesterday" : null;
       if (u === "week") return startOf("This Week") === start ? "This Week" : startOf("Last Week") === start ? "Last Week" : null;
       if (u === "month") return startOf("This Month") === start ? "This Month" : startOf("Last Month") === start ? "Last Month" : null;
-      if (u === "year") return startOf("This Year") === start ? "This Year" : null;
+      if (u === "year") return startOf("This Year") === start ? "This Year" : startOf("Last Year") === start ? "Last Year" : null;
       return null;
     };
     const applyRange = (u: Unit, start: string, finish: string) => {
@@ -39287,7 +39319,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     if (opts?.compact) {
       return (
         <div className="period-nav-band period-nav-compact inline-flex items-center gap-1 w-full sm:w-auto rounded-lg border border-gray-200 bg-white p-1">
-          <button onClick={prev} aria-label="Previous period" title="Previous period" className="period-nav-button period-nav-icon !min-h-0 p-1.5 rounded-md text-gray-500 hover:bg-gray-100 transition-colors shrink-0"><ChevronLeft className="w-4 h-4" /></button>
+          <button onClick={prev} disabled={period === "All Time"} aria-label="Previous period" title="Previous period" className="period-nav-button period-nav-icon !min-h-0 p-1.5 rounded-md text-gray-500 hover:bg-gray-100 transition-colors shrink-0"><ChevronLeft className="w-4 h-4" /></button>
           <button
             onClick={opts.onPickRange ?? goNow}
             title={opts.onPickRange ? "Pick a date range" : navTitle}
@@ -39295,7 +39327,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           >
             <CalendarDays className="w-4 h-4 text-gray-400 shrink-0" /> {compactRangeLabel}
           </button>
-          <button onClick={next} aria-label="Next period" title="Next period" className="period-nav-button period-nav-icon !min-h-0 p-1.5 rounded-md text-gray-500 hover:bg-gray-100 transition-colors shrink-0"><ChevronRight className="w-4 h-4" /></button>
+          <button onClick={next} disabled={period === "All Time"} aria-label="Next period" title="Next period" className="period-nav-button period-nav-icon !min-h-0 p-1.5 rounded-md text-gray-500 hover:bg-gray-100 transition-colors shrink-0"><ChevronRight className="w-4 h-4" /></button>
         </div>
       );
     }
@@ -90363,7 +90395,7 @@ ${waybillLineItems(w).length > 1
                     <section className="overflow-hidden rounded-3xl border border-slate-700 bg-slate-900/65" aria-label="Pure profit by day">
                       <div className="flex flex-col gap-2 border-b border-slate-700 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                         <div>
-                          <h3 className="m-0 text-lg font-black text-white">Pure Profit by {financePeriod === "This Year" || financeChartRangeDays > 45 ? "Month" : "Day"}</h3>
+                          <h3 className="m-0 text-lg font-black text-white">Pure Profit by {financePeriod === "This Year" || financePeriod === "Last Year" || financePeriod === "All Time" || financeChartRangeDays > 45 ? "Month" : "Day"}</h3>
                           <p className="m-0 text-sm font-semibold text-slate-400">Revenue minus product cost, logistics, bonuses, and expenses.</p>
                         </div>
                         <span className={`rounded-2xl px-3 py-1 text-sm font-black ${financeNetProfit() >= 0 ? "bg-emerald-400/10 text-emerald-300" : "bg-rose-400/10 text-rose-300"}`}>
@@ -90936,7 +90968,7 @@ ${waybillLineItems(w).length > 1
                     <div className="flex items-center justify-between mb-4">
                       <div>
                         <h2 className="text-sm font-bold text-gray-800">Revenue vs. Expenses</h2>
-                        <p className="text-xs text-gray-400">{financePeriod === "Today" ? "Today's snapshot" : financePeriod === "This Week" ? "Daily breakdown this week" : financePeriod === "This Month" ? "Daily breakdown this month" : financePeriod === "This Year" ? "Monthly breakdown this year" : "Custom range breakdown"}</p>
+                        <p className="text-xs text-gray-400">{financePeriod === "Today" ? "Today's snapshot" : financePeriod === "This Week" ? "Daily breakdown this week" : financePeriod === "This Month" ? "Daily breakdown this month" : financePeriod === "This Year" ? "Monthly breakdown this year" : financePeriod === "Last Year" ? "Monthly breakdown last year" : financePeriod === "All Time" ? "Monthly breakdown, all time" : "Custom range breakdown"}</p>
                       </div>
                       <div className="flex items-center gap-4 text-xs text-gray-500">
                         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-green-400 inline-block" /> Revenue</span>
