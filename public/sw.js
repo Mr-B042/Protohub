@@ -270,8 +270,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Pass through — let the browser handle it normally.
-  event.respondWith(fetch(event.request).catch(() => Response.error()));
+  // Everything else: don't touch it, so the browser loads it itself.
+  // (1 Jan 2027) This used to re-fetch every request here and answer a failed
+  // one with Response.error(). A page load that hit one weak-signal moment
+  // then showed the Android app's bare "Web page not available /
+  // net::ERR_FAILED" screen with no way back, instead of the browser's own
+  // retry. A fetch listener that doesn't answer still counts for install.
 });
 
 self.addEventListener("message", (event) => {
