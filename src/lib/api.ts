@@ -4463,6 +4463,9 @@ export type WeeklyReportQuestion = {
   messages: WeeklyQuestionMessage[]; createdAt: string; updatedAt: string; closedAt: string | null;
 };
 
+/** The new bonus rules' money for a week paid on them (step 3, 2 Jan 2027). */
+export type WeeklyNewRules = { weekStart: string; reportDay: string; currency: string; previousAddOnProfit: number[]; reps: BonusPreviewRep[] };
+
 export const weeklyReportsApi = {
   mine: (weekStart: string) =>
     get<{ weekStart: string; weekEnd: string; report: WeeklyRepReport | null; companyStatus: WeeklyCompanyReportStatus; corrections: WeeklyReportCorrection[]; audit: WeeklyReportAuditEntry[]; fines: WeeklyReportFineRow[]; previousFines: WeeklyReportFineRow[];
@@ -4470,7 +4473,9 @@ export const weeklyReportsApi = {
       /** Customer review bonus lines (reviews approved in the week). Missing before the backend has them. */
       reviewBonuses?: WeeklyReportAdjustmentRow[]; previousReviewBonuses?: WeeklyReportAdjustmentRow[]; bonusQueries: WeeklyBonusQuery[];
       logMisses: WeeklyLogMissRow[]; previousLogMisses: WeeklyLogMissRow[]; logMissDisputes: LogMissDispute[]; fineAppeals?: FineAppeal[]; carriedFines: number;
-      payoutChange?: WeeklyPayoutChange | null; gate?: WeeklySendGate; lateDeliveries?: WeeklyLateDelivery[]; flaggedOrders?: RepFlaggedOrder[] }>(
+      payoutChange?: WeeklyPayoutChange | null; gate?: WeeklySendGate; lateDeliveries?: WeeklyLateDelivery[]; flaggedOrders?: RepFlaggedOrder[];
+      /** Set when the week is paid on the new bonus rules (from 3 Jan 2027): this rep's money. */
+      newRules?: WeeklyNewRules | null }>(
       `/api/weekly-reports/mine?${new URLSearchParams({ weekStart }).toString()}`
     ),
   myHistory: () => get<{ rows: Array<WeeklyRepReport & { openReturns: number; payoutChange?: WeeklyPayoutChange | null }> }>("/api/weekly-reports/mine/history"),
@@ -4502,6 +4507,8 @@ export const weeklyReportsApi = {
       questions?: WeeklyReportQuestion[];
       questionsReady?: boolean;
       lateDeliveries?: WeeklyLateDelivery[];
+      /** Set when the week is paid on the new bonus rules (from 3 Jan 2027): every rep's money. */
+      newRules?: WeeklyNewRules | null;
       /** Weeks with reports sent in by reps that have not gone to the owner yet. */
       waitingWeeks?: Array<{ weekStart: string; toApprove: number; approved: number; returned: number }>;
       funds?: Array<{ managerId: string; managerName: string; totals: ManagerFundTotals; readiness: string[]; locked: boolean; varianceExplanation: string | null; notes: string | null; returned: number }>;
@@ -4668,9 +4675,11 @@ export type BonusPreviewWeek = {
   weekStart: string; weekEnd: string; currency: string; reportDay: string;
   adSpend: number; placedAll: number; adPerOrder: number; previousAddOnProfit: number[];
   reps: BonusPreviewRep[];
+  /** True when this week is already paid on the new rules (Owner switch on). */
+  paid?: boolean;
 };
-export type BonusPreviewMine = { on: false; weekStart: string } | { on: true; weekStart: string; weekEnd: string; currency: string; reportDay: string; adPerOrder: number; rep: BonusPreviewRep | null };
-export type BonusPreviewTeam = { on: false; weekStart: string } | ({ on: true } & BonusPreviewWeek);
+export type BonusPreviewMine = { on: false; paid?: boolean; weekStart: string } | { on: true; paid?: boolean; weekStart: string; weekEnd: string; currency: string; reportDay: string; adPerOrder: number; rep: BonusPreviewRep | null };
+export type BonusPreviewTeam = { on: false; paid?: boolean; weekStart: string } | ({ on: true; paid?: boolean } & BonusPreviewWeek);
 export const bonusPreviewApi = {
   week: (weekStart: string) => get<BonusPreviewWeek>(`/api/bonus-preview/week?weekStart=${encodeURIComponent(weekStart)}`),
   /** A rep's own week; `on: false` while the Owner's staff switch is off or the week is last year's. */

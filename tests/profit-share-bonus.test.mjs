@@ -87,3 +87,95 @@ test("manager 55–59%: add-ons at half of 3%, no growth part", () => {
   assert.equal(m.share, 0.004);
   assert.equal(m.addOns, 1500);
 });
+
+// ── Step 3: paying on the new rules ─────────────────────────────────────────
+
+test("the server's copy of the new-rules maths is word for word the same", async () => {
+  const server = await readFile(new URL("../backend/src/lib/profit-share-bonus.ts", import.meta.url), "utf8");
+  assert.equal(server, source);
+});
+
+const oldTotals = (over = {}) => ({
+  orders: 60, delivered: 39, deliveryRate: 65, baseBonus: 7800, upsellBonus: 2400, crossSellBonus: 1500, deliveryBonus: 11700,
+  bonusBeforeRateCut: 9000, rateCut: 300, rateCutLabel: "60–64%: extras half", adjustments: 0, reviewBonus: 0, fines: 0, carriedFines: 0,
+  finalBonus: 23400, unpaidFines: 0, systemFinalBonus: 23400, payoutChange: 0, ...over
+});
+
+test("report lines on the new rules: old extras go, profit share and add-on share come in", () => {
+  const pay = M.repNewPay(rep({ addOnProfit: 40000, addOnOrders: 4, lateProfit: 20000 }), 65);
+  const t = M.newRulesReportTotals(oldTotals({ reviewBonus: 500, adjustments: 200, fines: 1000, carriedFines: 100 }), pay);
+  assert.equal(t.upsellBonus, 0);
+  assert.equal(t.deliveryBonus, 0);
+  assert.equal(t.baseBonus, pay.base + pay.late);
+  assert.equal(t.crossSellBonus, pay.addOns);
+  assert.equal(t.baseBonus + t.crossSellBonus, pay.total);
+  assert.equal(t.rateCut, 0);
+  assert.equal(t.rateCutLabel, undefined);
+  assert.equal(t.finalBonus, pay.total + 500 + 200 - 1000 - 100);
+  assert.equal(t.unpaidFines, 0);
+  assert.equal(t.systemFinalBonus, undefined);
+  assert.equal(t.payoutChange, undefined);
+  // Untouched figures stay.
+  assert.equal(t.orders, 60);
+  assert.equal(t.deliveryRate, 65);
+});
+
+test("report lines under the 8% limit still add up to the bonus", () => {
+  // Tiny profit after ads with big add-ons: the limit bites.
+  const pay = M.repNewPay(rep({ deliveredProfit: 500000, adCost: 420000, addOnProfit: 70000, addOnOrders: 20 }), 72);
+  assert.equal(pay.capped, true);
+  const t = M.newRulesReportTotals(oldTotals({ deliveryRate: 72 }), pay);
+  assert.equal(t.baseBonus + t.crossSellBonus, pay.total);
+  assert.equal(t.rateCut, pay.beforeCap - pay.total);
+  assert.equal(t.rateCutLabel, "8% limit");
+  assert.equal(t.bonusBeforeRateCut, pay.beforeCap);
+});
+
+test("fines bigger than the bonus: nothing paid, the rest carries as unpaid fines", () => {
+  const pay = M.repNewPay(rep(), 65); // ₦9,075
+  const t = M.newRulesReportTotals(oldTotals({ fines: 10000, carriedFines: 500 }), pay);
+  assert.equal(t.finalBonus, 0);
+  assert.equal(t.unpaidFines, 10000 + 500 - 9075);
+});
+
+test("a whole report moves onto the new rules at its own delivery rate", () => {
+  const money = rep({ addOnProfit: 30000, addOnOrders: 6 });
+  const snap = { repId: "bola", totals: oldTotals({ deliveryRate: 70 }), orders: [] };
+  const out = M.withNewRulesPay(snap, money);
+  assert.equal(out.rules, M.NEW_RULES_ID);
+  assert.equal(out.newRules.pay.rate, 70);
+  assert.deepEqual(out.newRules.money, money);
+  assert.equal(out.totals.baseBonus + out.totals.crossSellBonus, M.repNewPay(money, 70).total);
+  assert.equal(snap.totals.baseBonus, 7800, "the original snapshot is not changed");
+});
+
+test("a rep with no orders shows the new rules at nothing", () => {
+  const out = M.withNewRulesPay({ totals: oldTotals({ deliveryRate: 0, reviewBonus: 800 }) }, M.emptyRepWeek("ada", "Ada", 70000));
+  assert.equal(out.newRules.pay.total, 0);
+  assert.equal(out.totals.finalBonus, 800, "review bonus still paid");
+});
+
+test("manager snapshot: same total as the manager maths, parts add up, old shape kept", () => {
+  const reps = [
+    rep({ repId: "a", name: "Ada", placed: 60, delivered: 44, deliveredProfit: 900000, adCost: 400000, addOnProfit: 60000, addOnOrders: 8 }),
+    rep({ repId: "b", name: "Bola", placed: 40, delivered: 26, deliveredProfit: 520000, adCost: 300000, addOnProfit: 20000, addOnOrders: 2 })
+  ];
+  const repRates = { a: 73, b: 65 };
+  const snap = M.managerNewRulesSnapshot({ teamRate: 70, reps, repRates, previousAddOnProfit: [50000, 60000, 70000, 60000] });
+  const direct = M.managerNewPay({
+    rate: 70,
+    teamProfitAfterAds: reps.reduce((s, r) => s + M.repNewPay(r, repRates[r.repId]).profitAfterAds, 0),
+    teamAddOnProfit: 80000, previousAddOnProfit: [50000, 60000, 70000, 60000],
+    reps: reps.map((r) => ({ name: r.name, rate: repRates[r.repId], placed: r.placed }))
+  });
+  assert.equal(snap.total, direct.total);
+  assert.equal(snap.performanceBonus + snap.supportBonus + snap.upsellBonus, snap.total);
+  assert.equal(snap.deliveryRate, 70);
+  assert.equal(snap.rules, M.NEW_RULES_ID);
+  // Weakest rep at 65%: ₦30,000, scaled with the other parts because the 7% limit bites here.
+  assert.equal(direct.weakestBonus, 30000);
+  assert.equal(direct.capped, true);
+  assert.equal(snap.supportBonus, Math.round(30000 * (direct.total / direct.beforeCap)));
+  assert.equal(snap.newRules.capped, true);
+  assert.equal(typeof snap.performanceNote, "string");
+});

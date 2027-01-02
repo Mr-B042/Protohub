@@ -16,6 +16,13 @@ import { evaluateHeadOfSalesBonus } from "../lib/head-of-sales-bonus.js";
 import { classifyRepInfluence, headBonusHold, HOLD_REASON_TEXT, orderHasRepExpansion } from "../lib/head-of-sales-script.js";
 import { loadHeadOfSalesBonusSettings, loadOrdersSince, loadTeam } from "./head-of-sales-rep.js";
 import { notifyHeadOfSales } from "../lib/weekly-report-notifications.js";
+import { newRulesPayOn } from "../lib/profit-share-pay.js";
+import type { HeadOfSalesBonusEvaluation } from "../lib/head-of-sales-bonus.js";
+
+/** New bonus rules (from 3 Jan 2027): no Head of Sales bonus, she is paid as a sales rep. */
+const DROPPED_EVALUATION: HeadOfSalesBonusEvaluation = {
+  amount: 0, level: "none", label: "No Head of Sales bonus on the new rules (paid as a sales rep)", matchedTier: null, nextTier: null
+};
 
 // The Head of Sales bonus on the weekly report and the Owner's release of it
 // (Bright, 1 Oct 2026). Since Sales Scripting replaced the single weekly
@@ -130,7 +137,10 @@ export async function buildHeadReview(orgId: string, branchId: string, weekStart
   const teamWeek = computeTeamWeekMetrics(orders, repIds, weekStart);
   const teamBaseline = computeTrailingBaseline(orders, repIds, weekStart, 4);
   const qualitative = { upsellImprovement: Boolean(record?.upsell_improvement), initiativeSuccess: Boolean(record?.initiative_success) };
-  const evaluation = evaluateHeadOfSalesBonus(settings, teamWeek.team.aov, teamWeek.team.deliveryRate, qualitative);
+  // From the week of 3 Jan 2027 on the new bonus rules, the Head of Sales bonus
+  // stops: she is paid as a sales rep (Bright, 2 Jan 2027).
+  const dropped = await newRulesPayOn(orgId, weekStart);
+  const evaluation = dropped ? DROPPED_EVALUATION : evaluateHeadOfSalesBonus(settings, teamWeek.team.aov, teamWeek.team.deliveryRate, qualitative);
 
   const reps = repIds.map((repId) => {
     const week = computeRepWeekMetrics(orders, repId, weekStart);
@@ -186,6 +196,8 @@ export async function buildHeadReview(orgId: string, branchId: string, weekStart
       baselineUpsellRate: teamBaseline.team.upsellRate, baselineCrossSellRate: teamBaseline.team.crossSellRate
     },
     evaluation: { level: evaluation.level, label: evaluation.label, amount: evaluation.amount },
+    // True when this week is on the new bonus rules: no Head of Sales bonus.
+    dropped,
     qualitative,
     // A hint for the Level 2 check, never a decision: did the team's upsell or
     // cross-sell rate beat its own last 4 weeks?
@@ -242,6 +254,7 @@ router.post("/head-review/release", requireRole("Owner"), async (req, res) => {
       throw httpError(400, "This bonus is on hold. Say why you are releasing it anyway.");
     }
 
+    if ((review as any).dropped) throw httpError(409, "This week is paid on the new bonus rules, so there is no Head of Sales bonus. She is paid as a sales rep.");
     const settings = await loadHeadOfSalesBonusSettings(orgId);
     const qualitative = {
       upsellImprovement: parsed.data.upsellImprovement ?? review.qualitative.upsellImprovement,

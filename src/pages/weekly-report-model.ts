@@ -1,3 +1,4 @@
+import type { ManagerNewPay, RepNewPay, RepWeekInputs } from "../lib/profit-share-bonus";
 /**
  * Weekly Report approvals - the figures (Bright, 1 Oct 2026).
  *
@@ -241,6 +242,10 @@ export type WeeklyReportSnapshot = {
    *  the base on own-week paid orders. A report on 1 is re-worked to 2. */
   deliveryBonusRule?: 1 | 2;
   deliveryBonus?: DeliveryBonus | null;
+  /** "profit_share_2027" when the week is paid on the new bonus rules (from 3 Jan 2027). */
+  rules?: string;
+  /** The new rules' workings: the server's money for the week and the pay worked out from it. */
+  newRules?: { money: RepWeekInputs; pay: RepNewPay };
   repId: string;
   repName: string;
   weekStart: string;
@@ -1006,6 +1011,9 @@ export type ManagerBonusPreview = {
   upsellNote?: string;
   total: number;
   deliveryRate: number;
+  /** "profit_share_2027" when worked out on the new bonus rules (from 3 Jan 2027). */
+  rules?: string;
+  newRules?: ManagerNewPay;
 };
 
 export type CompanyWeeklySnapshot = {
@@ -1225,4 +1233,15 @@ export function runBonusCheck(input: {
   }
 
   return { verdict: findings.some((finding) => finding.level === "issue") ? "issues" : "accurate", findings };
+}
+
+// ── New bonus rules labels (step 3, Bright, 2 Jan 2027) ─────────────────────
+/** True when a report is paid on the new bonus rules (weeks from 3 Jan 2027). */
+export const isNewRulesSnapshot = (snapshot: { rules?: string } | null | undefined) => snapshot?.rules === "profit_share_2027";
+
+/** What each bonus line is called on a report: the new rules name them differently. */
+export function bonusLineLabels(snapshot: { rules?: string } | null | undefined) {
+  return isNewRulesSnapshot(snapshot)
+    ? { base: "Profit share", upsell: "Upsell bonus (old rules)", crossSell: "Add-on share", rateCut: "8% limit", newRules: true as const }
+    : { base: "Base bonus", upsell: "Upsell bonus", crossSell: "Cross-sell bonus", rateCut: "Delivery-rate cut", newRules: false as const };
 }

@@ -7,8 +7,10 @@ import { ManagerLines, RepLines } from "./NewRulesLines";
 
 /**
  * New bonus rules, side by side with today's pay (Bright, 2 Jan 2027, step 1).
- * PREVIEW ONLY: pay still follows today's rules. Weeks before 3 Jan 2027 are
- * last year's and stay on the old rules while last year's bonuses are cleared.
+ * Also holds the Owner's two switches: show the preview to staff (step 2) and
+ * pay weeks from 3 Jan 2027 on the new rules (step 3). Weeks before 3 Jan 2027
+ * are last year's and always stay on the old rules while last year's bonuses
+ * are cleared.
  */
 
 export type PreviewOldRep = { repId: string; name: string; rate: number; orders: number; delivered: number; oldPay: number };
@@ -32,13 +34,41 @@ export default function NewRulesPreview(p: Props) {
   const [staffOn, setStaffOn] = useState<boolean | null>(null);
   const [staffBusy, setStaffBusy] = useState(false);
   const [staffMsg, setStaffMsg] = useState("");
+  // Owner's switch: PAY weeks from 3 Jan 2027 on the new rules (step 3).
+  const [payOn, setPayOn] = useState<boolean | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
+  const [payMsg, setPayMsg] = useState("");
   useEffect(() => {
     let live = true;
     featureSwitchesApi.list()
-      .then((result) => { if (live) setStaffOn(result.switches.find((row) => row.key === "bonus.new_rules_staff")?.on ?? false); })
-      .catch(() => { if (live) setStaffOn(null); });
+      .then((result) => {
+        if (!live) return;
+        setStaffOn(result.switches.find((row) => row.key === "bonus.new_rules_staff")?.on ?? false);
+        setPayOn(result.switches.find((row) => row.key === "bonus.new_rules_pay")?.on ?? false);
+      })
+      .catch(() => { if (live) { setStaffOn(null); setPayOn(null); } });
     return () => { live = false; };
   }, []);
+  const flipPay = async () => {
+    if (payOn === null) return;
+    const question = payOn
+      ? "Switch pay back to the old rules? Weekly reports not sent yet, the manager's bonus and payroll go back to today's rules. Reports already sent keep the figure they were sent with."
+      : "Pay weeks from 3 Jan 2027 on the new rules? Weekly reports, the manager's bonus and payroll switch to the new rules, and the Head of Sales bonus stops. Last year's weeks stay on the old rules.";
+    if (!window.confirm(question)) return;
+    setPayBusy(true);
+    setPayMsg("");
+    try {
+      const result = await featureSwitchesApi.set("bonus.new_rules_pay", !payOn);
+      const on = result.switches.find((row) => row.key === "bonus.new_rules_pay")?.on ?? false;
+      setPayOn(on);
+      setPayMsg(on ? "Weeks from 3 Jan 2027 are now paid on the new rules. Reps see it on their weekly report." : "Back on the old rules for every week.");
+      setTries((n) => n + 1);
+    } catch (err) {
+      setPayMsg(`Could not change it. ${(err as Error)?.message ?? "Try again."}`);
+    } finally {
+      setPayBusy(false);
+    }
+  };
   const flipStaff = async () => {
     if (staffOn === null) return;
     setStaffBusy(true);
@@ -109,12 +139,26 @@ export default function NewRulesPreview(p: Props) {
   return (
     <Panel
       title={<span className="inline-flex items-center gap-2"><FlaskConical className="h-5 w-5 text-[#7C3AED]" />New bonus rules: side by side</span>}
-      sub="Today's pay next to what the new profit-share rules would pay for the same week. Preview only."
+      sub="Today's pay next to what the new profit-share rules pay for the same week."
       action={view ? <button type="button" onClick={() => setOpen((cur) => (cur.size ? new Set() : new Set(["manager", ...view.reps.map((r) => r.money.repId)])))} className="!min-h-0 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-[12.5px] font-bold text-violet-700">{open.size ? "Close all" : "Open all"}</button> : undefined}>
       <div className={`mb-3 rounded-xl border px-3 py-2 text-[13px] ${lastYear ? "border-amber-200 bg-amber-50 text-amber-900" : "border-violet-200 bg-violet-50 text-violet-900"}`}>
         {lastYear
           ? <><b>Last year's week: paid on the old rules.</b> Last year's bonuses are still being cleared, so this week stays on today's rules. The new column is a test only.</>
-          : <><b>Nothing is paid on the new column yet.</b> Pay, weekly reports and payroll still follow today's rules. The new rules start from the week of 3 Jan 2027 once you switch them on.</>}
+          : data?.paid
+            ? <><b>This week is paid on the new rules.</b> The weekly reports, the manager's bonus and payroll use the new column. "Today's" shows what the reports carry, so sent reports already show the new figure.</>
+            : <><b>Nothing is paid on the new column yet.</b> Pay, weekly reports and payroll still follow today's rules. The new rules start from the week of 3 Jan 2027 once you switch them on below.</>}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-[13.5px] font-bold text-gray-900 dark:text-white">Pay on the new rules</p>
+          <p className="m-0 text-[12px] text-gray-500">Weeks from 3 Jan 2027: the weekly report, the manager's bonus and payroll use the new rules, and the Head of Sales bonus stops. Last year's weeks always stay on the old rules.</p>
+          {payMsg ? <p className="m-0 mt-1 text-[12px] font-semibold text-violet-800">{payMsg}</p> : null}
+        </div>
+        <button type="button" role="switch" aria-checked={Boolean(payOn)} aria-label={`Pay on the new rules: ${payOn ? "on" : "off"}`}
+          disabled={payBusy || payOn === null} onClick={flipPay}
+          className={`!min-h-0 shrink-0 rounded-full border px-3 py-1.5 text-[12.5px] font-bold disabled:opacity-60 ${payOn ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-gray-300 bg-gray-100 text-gray-600"}`}>
+          {payOn === null ? "…" : payOn ? "On" : "Off"}
+        </button>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
         <div className="min-w-0 flex-1">
@@ -138,7 +182,7 @@ export default function NewRulesPreview(p: Props) {
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
             {[
-              { label: "Today's rules (before fines)", value: money(view.oldTotal), tone: "text-gray-900 dark:text-white" },
+              { label: data?.paid ? "On the weekly reports (before fines)" : "Today's rules (before fines)", value: money(view.oldTotal), tone: "text-gray-900 dark:text-white" },
               { label: "New rules", value: money(view.newTotal), tone: "text-[#7C3AED]" },
               { label: "Difference", value: change(view.newTotal, view.oldTotal), tone: "" }
             ].map((k) => (
@@ -156,7 +200,7 @@ export default function NewRulesPreview(p: Props) {
             <div className="overflow-x-auto">
               <table className="w-full !min-w-0">
                 <thead className="bg-gray-50 dark:bg-slate-800/60">
-                  <tr><th className={th}>Name</th><th className={`${th} text-right`}>Orders</th><th className={`${th} text-right`}>Delivered</th><th className={`${th} text-right`}>Profit after ads</th><th className={`${th} text-right`}>Today's rules</th><th className={`${th} text-right`}>New rules</th><th className={`${th} text-right`}>Change</th></tr>
+                  <tr><th className={th}>Name</th><th className={`${th} text-right`}>Orders</th><th className={`${th} text-right`}>Delivered</th><th className={`${th} text-right`}>Profit after ads</th><th className={`${th} text-right`}>{data?.paid ? "On reports" : "Today's rules"}</th><th className={`${th} text-right`}>New rules</th><th className={`${th} text-right`}>Change</th></tr>
                 </thead>
                 <tbody>
                   {view.reps.map(({ money: m, old, pay }) => {

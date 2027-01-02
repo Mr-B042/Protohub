@@ -37,7 +37,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: node --import tsx --test src/lib/cart-list-enrichment.test.ts src/lib/paged-fetch.test.ts src/lib/slim-lists.test.ts src/lib/feature-switches.test.ts src/lib/profit-share-inputs.test.ts
+      - run: node --import tsx --test src/lib/cart-list-enrichment.test.ts src/lib/paged-fetch.test.ts src/lib/slim-lists.test.ts src/lib/feature-switches.test.ts src/lib/profit-share-inputs.test.ts src/lib/profit-share-payroll.test.ts
       # The backend type-check needs ~2.3 GB; Node's default heap on the runner ran out (12 Dec 2026).
       - run: npm run build
         env:

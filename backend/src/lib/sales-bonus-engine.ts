@@ -1220,10 +1220,13 @@ export const perOrderSalesBonusBreakdown = async (
 
 export const calculateSalesBonusPayroll = async (
   orgId: string,
-  periodBounds: { periodStartDate: string; periodEndDate: string }
+  periodBounds: { periodStartDate: string; periodEndDate: string },
+  // Only weeks starting before this day (the new bonus rules pay later weeks).
+  options: { weeksBefore?: string } = {}
 ) => {
   const rows = new Map<string, SalesBonusPayrollRow>();
-  const weekStarts = salesBonusWeekStartsForPeriod(periodBounds.periodStartDate, periodBounds.periodEndDate);
+  const weekStarts = salesBonusWeekStartsForPeriod(periodBounds.periodStartDate, periodBounds.periodEndDate)
+    .filter((weekStart) => !options.weeksBefore || weekStart < options.weeksBefore);
 
   for (const weekStart of weekStarts) {
     const progress = await getSalesBonusProgress(orgId, weekStart);
