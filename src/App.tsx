@@ -325,6 +325,7 @@ const LogisticsBonuses = lazyPage(() => import("./pages/my-bonuses/LogisticsBonu
 const RecoveryBonuses = lazyPage(() => import("./pages/my-bonuses/RecoveryBonuses"));
 const SalesCloserBonuses = lazyPage(() => import("./pages/my-bonuses/SalesCloserBonuses"));
 const StaffBonuses = lazyPage(() => import("./pages/my-bonuses/StaffBonuses"));
+const NewRulesPreview = lazyPage(() => import("./pages/my-bonuses/NewRulesPreview"));
 const StockCheckPage = lazyPage(() => import("./pages/stock-check/StockCheckPage"));
 const EmailMarketingPage = lazyPage(() => import("./pages/email-marketing/EmailMarketingPage"));
 const SalesCloserWorkspacePage = lazyPage(() => import("./pages/SalesCloserWorkspacePage").then((m) => ({ default: m.SalesCloserWorkspacePage })));
@@ -34121,7 +34122,19 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         weekText={weekStart === thisWeek ? "This week" : myBonusWeekLabel(weekStart, weekEnd)}
         branchName={activeBranch?.name ?? "This branch"}
         rows={rows} monthRows={monthRows} paidThisMonth={Math.round(paidThisMonth)} chart={chart}
-        loading={weeklyLoading} error={weeklyError} onRetry={weeklyRefresh} />
+        loading={weeklyLoading} error={weeklyError} onRetry={weeklyRefresh}
+        preview={currentRole === "Owner" ? (
+          <NewRulesPreview
+            weekStart={weekStart}
+            money={(value) => formatMoney(value)}
+            oldReps={rows.filter((r) => r.role === "Sales Rep" && r.detail).map((r) => ({
+              repId: r.key.slice(4), name: r.name, rate: r.detail!.rate, orders: r.detail!.orders, delivered: r.detail!.delivered,
+              // Before fines: fines come off the same way under both rules.
+              oldPay: Math.round(r.detail!.final + r.detail!.fines)
+            }))}
+            oldManager={manager ? { name: rows.find((r) => r.role === "Manager")?.name ?? "Manager", total: Math.round(manager.total), rate: Number(manager.deliveryRate) || 0 } : null}
+            oldHeadOfSales={(() => { const hos = rows.find((r) => r.role === "Head of Sales"); return hos ? { name: hos.name, amount: hos.paid } : null; })()} />
+        ) : undefined} />
     );
   };
 

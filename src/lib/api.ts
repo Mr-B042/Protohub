@@ -4658,6 +4658,21 @@ export const fineSwitchesApi = {
   set: (kind: string, on: boolean, why = "") => put<{ ready: boolean; switches: FineSwitch[] }>("/api/fine-switches", { kind, on, why })
 };
 
+/** New bonus rules preview (Bright, 2 Jan 2027): Owner only, read-only. */
+export type BonusPreviewRep = {
+  repId: string; name: string; placed: number; delivered: number; deliveredProfit: number; adCost: number;
+  upsellProfit: number; crossSellProfit: number; addOnProfit: number; addOnOrders: number;
+  lateProfit: number; lateOrders: number; monthlySalary: number;
+};
+export type BonusPreviewWeek = {
+  weekStart: string; weekEnd: string; currency: string; reportDay: string;
+  adSpend: number; placedAll: number; adPerOrder: number; previousAddOnProfit: number[];
+  reps: BonusPreviewRep[];
+};
+export const bonusPreviewApi = {
+  week: (weekStart: string) => get<BonusPreviewWeek>(`/api/bonus-preview/week?weekStart=${encodeURIComponent(weekStart)}`)
+};
+
 export const fineAppealsApi = {
   appeal: (penaltyId: string, reason: string) => post<{ id: string }>("/api/fine-appeals", { penaltyId, reason }),
   decide: (id: string, outcome: "cancel" | "keep", note: string) => post<{ ok: true; status: string }>(`/api/fine-appeals/${encodeURIComponent(id)}/decide`, { outcome, note })

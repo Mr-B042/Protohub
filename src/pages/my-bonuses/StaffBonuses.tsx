@@ -49,6 +49,8 @@ type Props = {
   paidThisMonth: number;
   chart: StaffChartWeek[];
   loading: boolean; error: string; onRetry: () => void;
+  /** New bonus rules side by side (Owner preview, 2 Jan 2027). */
+  preview?: ReactNode;
 };
 
 const ROLES: Array<"All" | StaffRole> = ["All", "Sales Rep", "Head of Sales", "Manager", "Logistics"];
@@ -273,6 +275,8 @@ export default function StaffBonuses(p: Props) {
           </div>
         ) : <Empty>No weekly bonuses match these filters.</Empty>}
       </Panel>
+
+      {p.preview ?? null}
 
       <Panel title="Monthly bonuses" sub="Recovery and Sales Closer are paid by the month.">
         {p.monthRows.length ? (
