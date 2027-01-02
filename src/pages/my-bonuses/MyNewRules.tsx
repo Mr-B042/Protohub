@@ -12,7 +12,11 @@ import { ManagerLines, RepLines } from "./NewRulesLines";
  * Preview only: the weekly report still pays today's rules.
  */
 
-const Notice = () => (
+const Notice = ({ paid }: { paid?: boolean }) => paid ? (
+  <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900">
+    <b>This week is paid on the new rules.</b> Your weekly report shows this bonus, and it is frozen when the report is sent.
+  </div>
+) : (
   <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-[13px] text-violet-900">
     <b>Preview: not paid yet.</b> Your weekly report still pays today's rules. This shows what the new bonus rules would pay for the same week, so you can see how they work before they start.
   </div>
@@ -44,7 +48,7 @@ const Failed = ({ error, retry }: { error: string; retry: () => void }) => (
   </Panel>
 );
 
-const title = <span className="inline-flex items-center gap-2"><FlaskConical className="h-5 w-5 text-[#7C3AED]" />New bonus rules (preview)</span>;
+const title = (paid?: boolean) => <span className="inline-flex items-center gap-2"><FlaskConical className="h-5 w-5 text-[#7C3AED]" />{paid ? "New bonus rules" : "New bonus rules (preview)"}</span>;
 
 /** A sales rep's own week. `rate` and `oldPay` come from their weekly report. */
 export function RepNewRulesCard({ weekStart, money, rate, oldPay }: { weekStart: string; money: (v: number) => string; rate: number | null; oldPay: number | null }) {
@@ -58,9 +62,9 @@ export function RepNewRulesCard({ weekStart, money, rate, oldPay }: { weekStart:
   const pay = repNewPay(m, rate ?? ownRate);
   const diff = oldPay === null ? null : pay.total - oldPay;
   return (
-    <Panel title={title} sub="Your base is a share of the profit your delivered orders made after ads. Add-ons earn a bigger share the more often you sell them.">
-      <Notice />
-      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+    <Panel title={title(data.paid)} sub="Your base is a share of the profit your delivered orders made after ads. Add-ons earn a bigger share the more often you sell them.">
+      <Notice paid={data.paid} />
+      <div className={`mb-3 grid gap-3 sm:grid-cols-3 ${data.paid ? "[&>section:not(:nth-child(2))]:hidden" : ""}`}>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">Today's rules (before fines)</p><p className="m-0 text-[20px] font-black">{oldPay === null ? "—" : money(oldPay)}</p></section>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">New rules</p><p className="m-0 text-[20px] font-black text-[#7C3AED]">{money(pay.total)}</p></section>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">Difference</p><p className={`m-0 text-[20px] font-black ${diff === null || diff === 0 ? "" : diff > 0 ? "text-emerald-700" : "text-rose-600"}`}>{diff === null ? "—" : diff === 0 ? "same" : `${diff > 0 ? "+" : "−"}${money(Math.abs(diff))}`}</p></section>
@@ -96,11 +100,12 @@ export function ManagerNewRulesCard({ weekStart, money, teamRate, oldTotal, repo
   if (weekStart < PROFIT_SHARE_FIRST_WEEK) return null;
   if (error) return <Failed error={error} retry={retry} />;
   if (!view) return null;
+  const paid = !!(data && data.on && data.paid);
   const diff = oldTotal === null ? null : view.manager.total - oldTotal;
   return (
-    <Panel title={title} sub="Your bonus becomes a share of the team's profit after ads, plus add-on growth and a bonus when every rep delivers.">
-      <Notice />
-      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+    <Panel title={title(paid)} sub="Your bonus becomes a share of the team's profit after ads, plus add-on growth and a bonus when every rep delivers.">
+      <Notice paid={paid} />
+      <div className={`mb-3 grid gap-3 sm:grid-cols-3 ${paid ? "[&>section:not(:nth-child(2))]:hidden" : ""}`}>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">Today's rules</p><p className="m-0 text-[20px] font-black">{oldTotal === null ? "—" : money(oldTotal)}</p></section>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">New rules</p><p className="m-0 text-[20px] font-black text-[#7C3AED]">{money(view.manager.total)}</p></section>
         <section className={`${card} p-3`}><p className="m-0 text-[12.5px] font-semibold text-gray-600">Difference</p><p className={`m-0 text-[20px] font-black ${diff === null || diff === 0 ? "" : diff > 0 ? "text-emerald-700" : "text-rose-600"}`}>{diff === null ? "—" : diff === 0 ? "same" : `${diff > 0 ? "+" : "−"}${money(Math.abs(diff))}`}</p></section>

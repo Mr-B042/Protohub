@@ -1,9 +1,9 @@
 /**
  * New bonus rules (Bright, chosen 25 Dec 2026, rules page
- * https://claude.ai/artifact/3x8MmpREeNjpr4dh1FdLz5). PREVIEW ONLY: these
- * numbers sit next to today's pay on Staff Bonuses. Nothing here pays anyone.
- * Weeks before 3 Jan 2027 are paid on the old rules (last year's bonuses are
- * still being cleared), so they are only ever shown as a test.
+ * https://claude.ai/artifact/3x8MmpREeNjpr4dh1FdLz5). Shown side by side with
+ * today's pay, and PAID for weeks from 3 Jan 2027 while the Owner's "Pay on
+ * the new bonus rules" switch is on. Weeks before 3 Jan 2027 are always paid
+ * on the old rules (last year's bonuses are still being cleared).
  *
  * Pure maths, no app state, so the same figures come out in tests and on screen.
  */
@@ -176,5 +176,103 @@ export function managerNewPay(input: {
     rate, teamProfitAfterAds: round(input.teamProfitAfterAds), teamAddOnProfit: round(extra), addOnAverage: round(addOnAverage),
     share, teamShare: round(teamShare), addOns: round(addOns), weakestRate, weakestName, weakestBonus,
     beforeCap: round(beforeCap), cap: round(cap), capped, total: round(Math.min(beforeCap, cap)), notes
+  };
+}
+
+// ── Paying on the new rules (step 3, Bright, 2 Jan 2027) ─────────────────────
+// Weeks from 3 Jan 2027 are paid on these rules once the Owner's "Pay on the
+// new bonus rules" switch is on. This file is copied word for word to
+// backend/src/lib/profit-share-bonus.ts (a test checks the two match), so the
+// report a rep sees, the figure the server freezes and payroll all agree.
+
+/** Marks a weekly report (or the manager's snapshot) worked out on these rules. */
+export const NEW_RULES_ID = "profit_share_2027";
+
+/** Money for a rep with no orders this week (so the report still shows the new rules). */
+export const emptyRepWeek = (repId: string, name: string, monthlySalary = 0): RepWeekInputs => ({
+  repId, name, placed: 0, delivered: 0, deliveredProfit: 0, adCost: 0, addOnProfit: 0,
+  addOnOrders: 0, lateProfit: 0, lateOrders: 0, monthlySalary
+});
+
+const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+
+/**
+ * A weekly report's bonus lines on the new rules. The old extras go (₦200 per
+ * delivered order, upsell and cross-sell rule bonuses, the weekly delivery
+ * bonus, the delivery-rate cut). These stay exactly as before: customer review
+ * bonus, adjustments, fines and fines carried from earlier weeks. A payout
+ * change is laid on afterwards, as on the old rules.
+ *
+ * baseBonus = profit share (base + late deliveries), crossSellBonus = add-on
+ * share. When the 8% limit applies, both are scaled down so they still add up
+ * to the bonus, and rateCut shows what the limit took off.
+ */
+export function newRulesReportTotals<T extends Record<string, any>>(totals: T, pay: RepNewPay): T {
+  const earned = pay.total;
+  const baseBefore = pay.base + pay.late;
+  const base = pay.beforeCap > 0 ? Math.round(baseBefore * (earned / pay.beforeCap)) : 0;
+  const addOns = earned - base;
+  const extraOnTop = num(totals.adjustments) + num(totals.reviewBonus);
+  const fines = Math.round(num(totals.fines));
+  const carried = Math.round(num(totals.carriedFines));
+  const next: Record<string, any> = {
+    ...totals,
+    baseBonus: base,
+    upsellBonus: 0,
+    crossSellBonus: addOns,
+    deliveryBonus: 0,
+    bonusBeforeRateCut: pay.beforeCap,
+    rateCut: Math.max(0, pay.beforeCap - earned),
+    finalBonus: Math.max(0, earned + extraOnTop - fines - carried),
+    unpaidFines: Math.max(0, fines + carried - earned - extraOnTop)
+  };
+  if (pay.capped) next.rateCutLabel = "8% limit"; else delete next.rateCutLabel;
+  delete next.systemFinalBonus;
+  delete next.payoutChange;
+  return next as T;
+}
+
+/** A rep's weekly report snapshot moved onto the new rules. */
+export function withNewRulesPay<T extends { totals: Record<string, any> }>(snapshot: T, money: RepWeekInputs): T & { rules: string; newRules: { money: RepWeekInputs; pay: RepNewPay } } {
+  const pay = repNewPay(money, num(snapshot.totals.deliveryRate));
+  return { ...snapshot, rules: NEW_RULES_ID, newRules: { money, pay }, totals: newRulesReportTotals(snapshot.totals, pay) };
+}
+
+/**
+ * The manager's week on the new rules, as the weekly company report stores it
+ * (same shape as before so every page that reads the total keeps working).
+ * teamRate = the team delivery rate the report already uses; repRates = each
+ * rep's own report rate.
+ */
+export function managerNewRulesSnapshot(input: {
+  teamRate: number;
+  reps: RepWeekInputs[];
+  repRates: Record<string, number>;
+  previousAddOnProfit: number[];
+}) {
+  const pays = input.reps.map((money) => ({ money, pay: repNewPay(money, num(input.repRates[money.repId])) }));
+  const manager = managerNewPay({
+    rate: input.teamRate,
+    teamProfitAfterAds: pays.reduce((sum, row) => sum + row.pay.profitAfterAds, 0),
+    teamAddOnProfit: pays.reduce((sum, row) => sum + row.money.addOnProfit, 0),
+    previousAddOnProfit: input.previousAddOnProfit,
+    reps: pays.filter((row) => row.money.placed > 0).map((row) => ({ name: row.money.name, rate: row.pay.rate, placed: row.money.placed }))
+  });
+  // Scale the three parts to the 7% limit so they still add up to the total.
+  const scale = manager.beforeCap > 0 ? manager.total / manager.beforeCap : 0;
+  const performanceBonus = Math.round(manager.teamShare * scale);
+  const supportBonus = Math.round(manager.weakestBonus * scale);
+  const upsellBonus = manager.total - performanceBonus - supportBonus;
+  return {
+    performanceBonus,
+    performanceNote: `New rules: ${(manager.share * 100).toFixed(1)}% of the team's profit after ads (add-on profit taken out) at a ${manager.rate}% team delivery rate.`,
+    supportBonus,
+    supportNote: manager.weakestName ? `Weakest-rep bonus: ${manager.weakestName} at ${manager.weakestRate}%.` : "Weakest-rep bonus: no reps with orders.",
+    upsellBonus,
+    upsellNote: "New rules: 3% of the team's add-on profit plus 10% of growth over the last 4 weeks.",
+    total: manager.total,
+    deliveryRate: manager.rate,
+    rules: NEW_RULES_ID,
+    newRules: manager
   };
 }

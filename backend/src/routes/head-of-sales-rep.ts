@@ -19,6 +19,7 @@ import {
   type TrailingBaseline
 } from "../lib/head-of-sales-metrics.js";
 import { DEFAULT_HEAD_OF_SALES_BONUS_SETTINGS, evaluateHeadOfSalesBonus } from "../lib/head-of-sales-bonus.js";
+import { newRulesPayOn } from "../lib/profit-share-pay.js";
 import { REPORT_ROW_CEILING } from "../lib/query-limits.js";
 import { silentFilterFor } from "../lib/product-launch.js";
 
@@ -310,7 +311,10 @@ router.get("/overview", async (req, res) => {
     // show a rep as if Level 2/3 were already signed off before anyone
     // actually reviewed the week - that only happens on Bonus & Payouts.
     const bonusSettings = await loadHeadOfSalesBonusSettings(orgId);
-    const bonus = evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
+    // New bonus rules (from 3 Jan 2027): no Head of Sales bonus, she is paid as a sales rep.
+    const bonus = (await newRulesPayOn(orgId, weekStart))
+      ? { amount: 0, level: "none" as const, label: "No Head of Sales bonus on the new rules (paid as a sales rep)", matchedTier: null, nextTier: null }
+      : evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
 
     // Flagged at 90% of target rather than exactly at target, so someone a
     // hair under target isn't lumped in with someone genuinely struggling.
@@ -421,7 +425,10 @@ router.get("/scorecard", async (req, res) => {
     const baseline = computeTrailingBaseline(orders, repIds, weekStart, 4);
     const { scorecard, totalWeightedScore, target } = buildScorecard(thisWeek, baseline, scorecardSettings);
     const bonusSettings = await loadHeadOfSalesBonusSettings(orgId);
-    const bonus = evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
+    // New bonus rules (from 3 Jan 2027): no Head of Sales bonus, she is paid as a sales rep.
+    const bonus = (await newRulesPayOn(orgId, weekStart))
+      ? { amount: 0, level: "none" as const, label: "No Head of Sales bonus on the new rules (paid as a sales rep)", matchedTier: null, nextTier: null }
+      : evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
 
     // Last week's own AOV per rep, just for the Trend column - a smaller,
     // separate question from "vs target," using the same computeRepWeekMetrics
@@ -2069,9 +2076,13 @@ router.get("/bonus-payouts", async (req, res) => {
     const baseline = computeTrailingBaseline(orders, repIds, weekStart, 4);
     const { scorecard, totalWeightedScore } = buildScorecard(thisWeek, baseline, scorecardSettings);
 
+    // New bonus rules (from 3 Jan 2027): no Head of Sales bonus, she is paid as a sales rep.
+    const droppedForNewRules = await newRulesPayOn(orgId, weekStart);
     let preview: any = null;
     if (!record) {
-      const evaluation = evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
+      const evaluation = droppedForNewRules
+        ? { amount: 0, level: "none", label: "No Head of Sales bonus on the new rules (paid as a sales rep)", matchedTier: null, nextTier: null }
+        : evaluateHeadOfSalesBonus(bonusSettings, thisWeek.team.aov, thisWeek.team.deliveryRate);
       preview = { teamAov: thisWeek.team.aov, teamDeliveryRate: thisWeek.team.deliveryRate, ...evaluation };
     }
 
@@ -2108,6 +2119,7 @@ router.get("/bonus-payouts", async (req, res) => {
       appointment: appointmentFromRow(rep.head_of_sales_rep_appointed_at),
       record,
       preview,
+      droppedForNewRules,
       scorecard,
       totalWeightedScore,
       summary,
@@ -2157,6 +2169,10 @@ router.put("/bonus-payouts", async (req, res) => {
     }
     if (await ownerReleaseFor(orgId, rep.id, parsed.data.weekStart)) {
       res.status(409).json({ error: "The Owner has already decided this week's bonus on the weekly report." });
+      return;
+    }
+    if (await newRulesPayOn(orgId, parsed.data.weekStart)) {
+      res.status(409).json({ error: "This week is paid on the new bonus rules, so there is no Head of Sales bonus. She is paid as a sales rep." });
       return;
     }
 

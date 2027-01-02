@@ -18,6 +18,8 @@ export type StaffRepDetail = {
   orders: number; delivered: number; rate: number; upsellOrders: number; crossSellOrders: number;
   base: number; upsell: number; crossSell: number; delivery: number; review: number; corrections: number;
   rateCut: number; rateCutLabel?: string; fines: number; payoutChange: number; final: number;
+  /** Paid on the new bonus rules (weeks from 3 Jan 2027). */
+  newRules?: boolean;
   lines: StaffOrderLine[];
   challenges: Array<{ id: string; product: string; from: string; to: string; placed: number; delivered: number; rate: number | null; tierPercent: number; earned: number; payable: number; paid: boolean }>;
   team: { challenge: string; sellTo: string; teamName: string; teamColor: string; teamPoints: number; rivals: Array<{ name: string; points: number; color: string }>; points: number; orders: number; upsells: number; crossSells: number; pending: number } | null;
@@ -64,11 +66,13 @@ const sign = (v: number, money: (v: number) => string) => (v < 0 ? `−${money(-
 
 function RepBreakdown({ d, money, onOpenOrder }: { d: StaffRepDetail; money: (v: number) => string; onOpenOrder: (id: string) => void }) {
   const lines: Array<[string, number, string?]> = [
-    ["Base bonus", d.base], ["Upgrades (upsell)", d.upsell], ["Add-ons (cross-sell)", d.crossSell],
+    ...(d.newRules
+      ? [["Profit share (new rules)", d.base], ["Add-on share (new rules)", d.crossSell]] as Array<[string, number]>
+      : [["Base bonus", d.base], ["Upgrades (upsell)", d.upsell], ["Add-ons (cross-sell)", d.crossSell]] as Array<[string, number]>),
     ...(d.delivery ? [["Weekly delivery bonus", d.delivery] as [string, number]] : []),
     ...(d.review ? [["Customer reviews", d.review] as [string, number]] : []),
     ...(d.corrections ? [["Bonus corrections", d.corrections] as [string, number]] : []),
-    ...(d.rateCut ? [["Delivery-rate cut", -d.rateCut, d.rateCutLabel] as [string, number, string?]] : []),
+    ...(d.rateCut ? [[d.newRules ? "8% limit" : "Delivery-rate cut", -d.rateCut, d.newRules ? undefined : d.rateCutLabel] as [string, number, string?]] : []),
     ...(d.fines ? [["Fines", -d.fines] as [string, number]] : []),
     ...(d.payoutChange ? [["Manager's change", d.payoutChange] as [string, number]] : [])
   ];

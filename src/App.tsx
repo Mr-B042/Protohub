@@ -1,4 +1,5 @@
 import { storedCurrencyOr } from "./lib/currencies";
+import { PROFIT_SHARE_FIRST_WEEK, emptyRepWeek, managerNewRulesSnapshot, withNewRulesPay } from "./lib/profit-share-bonus";
 import { suggestWinBack } from "./lib/win-back";
 import WinBackModal from "./components/WinBackModal";
 import { FestiveGreeting, FestiveLights, FestiveSnow, SantaHat, useFestiveSeason } from "./components/FestiveSeason";
@@ -27627,12 +27628,39 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       });
     };
     const before = one(windowShiftDay(weekStart, -7), previousFines, previousAdjustments, previousLogMisses, 0, null, null, previousReviewBonuses);
-    return one(weekStart, fines, adjustments, logMisses, carriedFines, {
+    const snapshot = one(weekStart, fines, adjustments, logMisses, carriedFines, {
       orders: before.totals.orders,
       delivered: before.totals.delivered,
       deliveryRate: before.totals.deliveryRate,
       finalBonus: before.totals.finalBonus
     }, weeklyIncentiveFor(weekStart, (line) => line.kind === "rep" && line.personId === rep.id), reviewBonuses);
+    // Weeks paid on the new bonus rules (from 3 Jan 2027, Owner switch on):
+    // the server sends the week's money and the report shows the new bonus.
+    // The server works it out again when the rep submits, so that is what is frozen.
+    const newRulesSource = weeklyWeek?.weekStart === weekStart ? weeklyWeek.newRules : weeklyMine?.weekStart === weekStart ? weeklyMine.newRules : null;
+    if (!newRulesSource || weekStart < PROFIT_SHARE_FIRST_WEEK) return snapshot;
+    return withNewRulesPay(snapshot, newRulesSource.reps.find((row) => row.repId === rep.id) ?? emptyRepWeek(rep.id, rep.name));
+  };
+
+  /**
+   * The manager's bonus for a week paid on the new bonus rules (from 3 Jan
+   * 2027, Owner switch on), in the old snapshot shape so every page reading
+   * the total keeps working. Other weeks: the old figure, unchanged. The
+   * server works it out again when the manager submits, so that is frozen.
+   */
+  const managerBonusForWeek = (weekStart: string, oldPreview: ManagerBonusPreview | null): ManagerBonusPreview | null => {
+    const week = weeklyWeek && weeklyWeek.weekStart === weekStart ? weeklyWeek : null;
+    if (!week?.newRules || weekStart < PROFIT_SHARE_FIRST_WEEK) return oldPreview;
+    const repRates: Record<string, number> = {};
+    for (const money of week.newRules.reps) {
+      const report = week.repReports.find((item) => item.repId === money.repId);
+      const frozenRate = report && report.status !== "draft" ? Number(report.snapshot?.totals?.deliveryRate) : NaN;
+      repRates[money.repId] = Number.isFinite(frozenRate) ? frozenRate : money.placed > 0 ? Math.round((money.delivered / money.placed) * 100) : 0;
+    }
+    const placed = week.newRules.reps.reduce((sum, money) => sum + money.placed, 0);
+    const delivered = week.newRules.reps.reduce((sum, money) => sum + money.delivered, 0);
+    const teamRate = oldPreview ? Number(oldPreview.deliveryRate) : placed > 0 ? Math.round((delivered / placed) * 100) : 0;
+    return managerNewRulesSnapshot({ teamRate, reps: week.newRules.reps, repRates, previousAddOnProfit: week.newRules.previousAddOnProfit });
   };
 
   /** The Funds & Expenses tab for the manager (her wallet) or the owner (any wallet). */
@@ -34014,6 +34042,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
           base: Math.round(t.baseBonus), upsell: Math.round(t.upsellBonus), crossSell: Math.round(t.crossSellBonus),
           delivery: Math.round(t.deliveryBonus ?? 0), review: Math.round(t.reviewBonus ?? 0), corrections: Math.round(t.adjustments ?? 0),
           rateCut: Math.round(t.rateCut ?? 0), rateCutLabel: t.rateCutLabel, fines: Math.round(t.fines ?? 0), payoutChange: Math.round(t.payoutChange ?? 0), final: Math.round(t.finalBonus),
+          newRules: snap.rules === "profit_share_2027",
           lines: (snap.orders ?? []).map((o) => ({
             id: o.id, customer: o.customer, product: o.product, type: o.type, delivered: Boolean(o.deliveredDate) && o.status === "Delivered", status: o.status, amount: o.amount,
             base: Math.round(o.baseBonus ?? Math.max(0, o.bonus - (o.upsellBonus ?? 0) - (o.crossSellBonus ?? 0))), upsell: Math.round(o.upsellBonus ?? 0), crossSell: Math.round(o.crossSellBonus ?? 0),
@@ -34044,7 +34073,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
       rows.push({ key: "hos", name: review.head.name, role: "Head of Sales", roleLabel: "Head of Sales bonus", weekStart, weekEnd,
         earned: review.evaluation.amount, takenOff: hs?.key === "withheld" ? review.evaluation.amount : 0, paid: hs?.key === "withheld" ? 0 : amount, ...status, onView: () => openPersonBonuses(review.head!.id, "Head of Sales") });
     }
-    const managerPreview = withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weekStart ? weeklyManagerBonus : null));
+    const managerPreview = managerBonusForWeek(weekStart, withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weekStart ? weeklyManagerBonus : null)));
     const frozenManager = week?.company?.managerBonusSnapshot as ManagerBonusPreview | null | undefined;
     const manager = week?.company && week.company.status !== "open" && frozenManager ? frozenManager : managerPreview;
     if (manager) {
@@ -34488,7 +34517,7 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         editedAfterSubmit: (week.editedAfterSubmit ?? []).filter((edit) => edit.repId === repId)
       };
     }).sort((a, b) => a.repName.localeCompare(b.repName)) : [];
-    const managerBonus = withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weeklyReportWeekStart ? weeklyManagerBonus : null));
+    const managerBonus = managerBonusForWeek(weeklyReportWeekStart, withManagerUpsellBonus(toManagerBonusPreview(weeklyManagerBonus && weeklyManagerBonus.weekStart === weeklyReportWeekStart ? weeklyManagerBonus : null)));
 
     if (sub === "Report History") {
       const backToReview = inDashboard ? "Manager Review" : defaultWeeklyReportSubPage(currentRole);

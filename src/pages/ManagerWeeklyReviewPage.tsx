@@ -20,7 +20,7 @@ import { HeadOfSalesBadge } from "../components/HeadOfSalesParts";
 import InventoryWeeklyReviewCard from "../components/InventoryWeeklyReviewCard";
 import WaybillCostsWeekCard from "../components/WaybillCostsWeekCard";
 import {
-  CORRECTION_SECTION_LABEL, bonusComponentsFull, bonusInitialFinal, buildCompanySnapshot, type ManagerBonusPreview, type MonthlyIncentiveReport, type SnapshotDifference, type WeeklyReportSnapshot
+  CORRECTION_SECTION_LABEL, bonusComponentsFull, bonusInitialFinal, bonusLineLabels, buildCompanySnapshot, type ManagerBonusPreview, type MonthlyIncentiveReport, type SnapshotDifference, type WeeklyReportSnapshot
 } from "./weekly-report-model";
 import type {
   LogMissDispute, FineAppeal, ManagerFundTotals, WeeklyBonusQuery, WeeklyPayoutChange, WeeklyCompanyReport, WeeklyRepReport, WeeklyReportAuditEntry, WeeklyReportCorrection, WeeklyReportResponseInput, WeeklyReportQuestion
@@ -970,10 +970,11 @@ export default function ManagerWeeklyReviewPage({
         const finalBonus = t?.finalBonus ?? 0;
         const change = t?.payoutChange ?? 0;
         const takenOff = (t?.fines ?? 0) + (t?.carriedFines ?? 0);
+        const names = bonusLineLabels(snap);
         const lines: Array<{ label: string; value: number; minus?: boolean }> = [
-          { label: "Base bonus", value: t?.baseBonus ?? 0 },
-          { label: "Upsell bonus", value: t?.upsellBonus ?? 0 },
-          { label: "Cross-sell bonus", value: t?.crossSellBonus ?? 0 },
+          { label: names.base, value: t?.baseBonus ?? 0 },
+          ...(names.newRules ? [] : [{ label: names.upsell, value: t?.upsellBonus ?? 0 }]),
+          { label: names.crossSell, value: t?.crossSellBonus ?? 0 },
           ...((t?.adjustments ?? 0) !== 0 ? [{ label: "Bonus corrections", value: Math.abs(t?.adjustments ?? 0), minus: (t?.adjustments ?? 0) < 0 }] : []),
           ...((t?.reviewBonus ?? 0) !== 0 ? [{ label: "Customer review bonus", value: Math.abs(t?.reviewBonus ?? 0), minus: (t?.reviewBonus ?? 0) < 0 }] : []),
           ...(takenOff > 0 ? [{ label: "Fines taken off", value: takenOff, minus: true }] : []),

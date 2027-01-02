@@ -7,7 +7,7 @@ import {
 import type { WeeklyRepReport, WeeklyReportCorrection } from "../lib/api";
 import type { LateSendWeek } from "./WeeklyReportParts";
 import type { SnapshotDifference, WeeklyReportSnapshot } from "../pages/weekly-report-model";
-import { CORRECTION_SECTION_LABEL, paidInReportWeek } from "../pages/weekly-report-model";
+import { CORRECTION_SECTION_LABEL, isNewRulesSnapshot, paidInReportWeek } from "../pages/weekly-report-model";
 import { useProblemPopup } from "../lib/problem-popup";
 
 // Rep weekly report review window, built to Bright's image (8 Oct 2026):
@@ -211,9 +211,9 @@ export default function WeeklyRepReportModal(props: WeeklyRepReportModalProps) {
   const adjustments = t?.adjustments ?? 0;
   const carried = t?.carriedFines ?? 0;
   const formulaTiles: Array<{ icon: ReactNode; tone: string; label: string; value: number; op?: string }> = t ? [
-    { icon: <Database />, tone: "bg-blue-50 text-blue-600", label: "Base Bonus", value: t.baseBonus },
-    { icon: <ArrowUpRight />, tone: "bg-blue-50 text-blue-600", label: "Upsell Bonus", value: t.upsellBonus, op: "+" },
-    { icon: <Tag />, tone: "bg-rose-50 text-rose-500", label: "Cross-sell", value: t.crossSellBonus, op: "+" },
+    { icon: <Database />, tone: "bg-blue-50 text-blue-600", label: isNewRulesSnapshot(shown) ? "Profit share" : "Base Bonus", value: t.baseBonus },
+    ...(isNewRulesSnapshot(shown) ? [] : [{ icon: <ArrowUpRight />, tone: "bg-blue-50 text-blue-600", label: "Upsell Bonus", value: t.upsellBonus, op: "+" }]),
+    { icon: <Tag />, tone: "bg-rose-50 text-rose-500", label: isNewRulesSnapshot(shown) ? "Add-on share" : "Cross-sell", value: t.crossSellBonus, op: "+" },
     ...(adjustments > 0 ? [{ icon: <Check />, tone: "bg-emerald-50 text-emerald-600", label: "Corrections", value: adjustments, op: "+" }] : []),
     { icon: <Minus />, tone: "bg-rose-50 text-rose-500", label: "Fines", value: t.fines, op: "−" },
     ...(carried > 0 ? [{ icon: <Minus />, tone: "bg-rose-50 text-rose-500", label: "Last week's fines", value: carried, op: "−" }] : [])

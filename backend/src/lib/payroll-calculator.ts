@@ -5,6 +5,10 @@ import { reviewBonusByRepForMonth } from "./customer-reviews.js";
 import { approvedPayoutChanges } from "./weekly-payout-changes.js";
 import { REPORT_ROW_CEILING } from "./query-limits.js";
 import { WAYBILL_PENALTY_TYPE, bonusPayrollFor } from "./logistics-bonus.js";
+import { featureSwitchOn } from "./feature-switches.js";
+import { PAY_SWITCH } from "./profit-share-pay.js";
+import { PROFIT_SHARE_FIRST_WEEK } from "./profit-share-bonus.js";
+import { legacyOrderBonusApplies, newRulesBonusByRep, newRulesWeeksForMonth, type NewRulesPayrollRep } from "./profit-share-payroll.js";
 
 type BonusRule = { quantity: number; amount: number };
 type UpgradeBonusRule = { fromQty: number; toQty: number; amount: number };
@@ -489,10 +493,23 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
   }
   const weeklyBonusContexts = buildWeeklyBonusContextMap(weeklyContextOrders);
 
+  // New bonus rules (step 3, 2 Jan 2027): with the Owner's pay switch on,
+  // weeks from 3 Jan 2027 are paid from the locked weekly reports and the old
+  // engine only pays earlier weeks. Switch off = exactly as before.
+  const newRulesPay = await featureSwitchOn(orgId, PAY_SWITCH);
   const salesBonusByRep = await calculateSalesBonusPayroll(orgId, {
     periodStartDate: bounds.periodStartDate,
     periodEndDate: bounds.periodEndDate
-  });
+  }, newRulesPay ? { weeksBefore: PROFIT_SHARE_FIRST_WEEK } : {});
+  let newRulesByRep = new Map<string, NewRulesPayrollRep>();
+  const newRulesWeeks = newRulesPay ? newRulesWeeksForMonth(bounds.periodStartDate, bounds.periodEndDate) : [];
+  if (newRulesWeeks.length > 0) {
+    const { data: newRulesRows, error: newRulesError } = await supabase.from("rep_weekly_reports")
+      .select("rep_id, week_start, status, snapshot")
+      .eq("org_id", orgId).in("week_start", newRulesWeeks).limit(REPORT_ROW_CEILING);
+    if (newRulesError) throw new Error(newRulesError.message);
+    newRulesByRep = newRulesBonusByRep((newRulesRows ?? []) as any[], newRulesWeeks);
+  }
 
   // Payout changes the Owner approved on the weekly reports (migration 299).
   // The bonus on record for a rep's week is the system figure plus the
@@ -540,11 +557,15 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
       const engineRuleBonus = Math.max(0, Number(bonusSnapshot?.autoBonus ?? 0) - engineManualAdjustments);
       const legacyOrderBonus = payrollMonthDelivered
         .filter((order) => order.assigned_rep_id === user.id)
+        .filter((order) => !newRulesPay || legacyOrderBonusApplies(orderCreatedKey(order), orderDeliveredKey(order)))
         .reduce((sum, order) => {
           const context = weeklyBonusContextForOrder(order, weeklyBonusContexts);
           return sum + computeOrderBonus(order, productMap, context.rate, context.aov, context.count);
         }, 0);
-      const systemBonus = engineRuleBonus + legacyOrderBonus + adjustedTierBonus;
+      // Locked weekly reports on the new rules (weeks ending this month).
+      const newRules = user.role === "Sales Rep" ? newRulesByRep.get(user.id) : undefined;
+      const newRulesBonus = newRules?.total ?? 0;
+      const systemBonus = engineRuleBonus + legacyOrderBonus + adjustedTierBonus + newRulesBonus;
       // Never below nothing: a change cannot take more than the bonus there is.
       const approvedPayoutChange = Math.max(-systemBonus, approvedChangeByRep.get(user.id) ?? 0);
       const customerReviewBonus = reviewBonusByRep.get(user.id) ?? 0;
@@ -566,7 +587,11 @@ export const calculatePayrollPreview = async (orgId: string, period: string): Pr
           engineRuleBonus,
           engineManualAdjustmentsExcludedFromEngine: engineManualAdjustments,
           legacyOrderBonus,
-          combinedSalesBonus: engineRuleBonus + legacyOrderBonus,
+          combinedSalesBonus: engineRuleBonus + legacyOrderBonus + newRulesBonus,
+          // New bonus rules: locked weekly reports of weeks ending this month, already inside autoBonus.
+          newRulesBonus,
+          newRulesWeeks: newRules?.weeks ?? [],
+          newRulesWeeksNotLocked: newRules?.notLocked ?? 0,
           // Owner-approved changes from the weekly reports, already inside autoBonus.
           approvedPayoutChange,
           // Approved customer reviews, already inside autoBonus.

@@ -8,7 +8,7 @@ import {
   RepStatusPill, StepBadge, WeekPicker, WorkflowSteps, dailyChartRows, dateTimeText, deltaPct, downloadCsv, longDate, nf,
   pctText, shortDateTime, topProductsWithOthers, type WorkflowStep
 } from "../components/WeeklyReportParts";
-import { CORRECTION_SECTION_LABEL, signedMoney, withPayoutChange, type BonusCheckFinding, type WeeklyReportSnapshot } from "./weekly-report-model";
+import { CORRECTION_SECTION_LABEL, isNewRulesSnapshot, signedMoney, withPayoutChange, type BonusCheckFinding, type WeeklyReportSnapshot } from "./weekly-report-model";
 import type { FineAppeal, RepFlaggedOrder, WeeklyPayoutChange, LogMissDispute, WeeklyLogMissRow, WeeklyBonusQuery, WeeklyReportCorrection, WeeklyRepReport, WeeklyCompanyReportStatus, WeeklyReportResponseInput } from "../lib/api";
 import { Modal } from "../components/WeeklyReportParts";
 import { MyMissedLogsPanel } from "../components/LogMissParts";
@@ -344,7 +344,7 @@ export default function RepWeeklyReportPage({
 
             {/* ── 4 Bonus Breakdown ──────────────────────────────── */}
             <Panel>
-              <NumberedHeader n={4} title="Bonus Breakdown" subtitle="Calculated from your orders, upsells and cross-sells." right={
+              <NumberedHeader n={4} title="Bonus Breakdown" subtitle={isNewRulesSnapshot(snap) ? "Paid on the new bonus rules: a share of your profit after ads, plus a share of your add-on profit." : "Calculated from your orders, upsells and cross-sells."} right={
                 <button type="button" onClick={() => setCheckOpen(true)} disabled={!live}
                   className="!min-h-0 mr-5 mt-4 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-[12px] font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-40 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-200">
                   <SearchCheck className="h-4 w-4" /> Check My Bonus
@@ -359,9 +359,9 @@ export default function RepWeeklyReportPage({
                     </tr>
                   </thead>
                   <tbody className="text-gray-800 dark:text-slate-200 [&_td]:[color:inherit]">
-                    <tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">Base Bonus</td><td className="px-3 py-2 text-right">{nf(totals?.baseBonus ?? 0)}</td></tr>
-                    <tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">Cross-Sell Bonus ({nf(totals?.crossSellOrders ?? 0)} order{totals?.crossSellOrders === 1 ? "" : "s"})</td><td className="px-3 py-2 text-right">{nf(totals?.crossSellBonus ?? 0)}</td></tr>
-                    <tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">Upsell Bonus ({nf(totals?.upsellOrders ?? 0)} order{totals?.upsellOrders === 1 ? "" : "s"})</td><td className="px-3 py-2 text-right">{nf(totals?.upsellBonus ?? 0)}</td></tr>
+                    <tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">{isNewRulesSnapshot(snap) ? "Profit share (your delivered orders' profit after ads)" : "Base Bonus"}</td><td className="px-3 py-2 text-right">{nf(totals?.baseBonus ?? 0)}</td></tr>
+                    <tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">{isNewRulesSnapshot(snap) ? "Add-on share" : "Cross-Sell Bonus"} ({nf(totals?.crossSellOrders ?? 0)} order{totals?.crossSellOrders === 1 ? "" : "s"})</td><td className="px-3 py-2 text-right">{nf(totals?.crossSellBonus ?? 0)}</td></tr>
+                    {!isNewRulesSnapshot(snap) && (<tr className="border-t border-gray-100 dark:border-slate-800"><td className="px-3 py-2">Upsell Bonus ({nf(totals?.upsellOrders ?? 0)} order{totals?.upsellOrders === 1 ? "" : "s"})</td><td className="px-3 py-2 text-right">{nf(totals?.upsellBonus ?? 0)}</td></tr>)}
                     {(totals?.carryOverOrders ?? 0) > 0 && (
                       <tr className="border-t border-gray-100 bg-blue-50/50 text-[11px] dark:border-slate-800 dark:bg-blue-500/10 [&>td]:[color:inherit]">
                         <td className="px-3 py-1.5 italic text-blue-800 dark:text-blue-200">of which carried over from earlier weeks ({nf(totals?.carryOverOrders ?? 0)} order{totals?.carryOverOrders === 1 ? "" : "s"} placed before {longDate(weekStart)}, delivered this week)</td>

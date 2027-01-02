@@ -13,6 +13,8 @@ import { LATE_SEND_FINE_TYPE, lateSendsFor } from "../lib/late-send.js";
 import { appealsForWeek, heldPenaltyIds, undecidedAppealCount } from "./fine-appeals.js";
 import { NO_FEE_CHARGE_TYPE, attachDecisions, chargeReason, removeDecision, saveDecision, undecidedFor } from "../lib/review-order-decisions.js";
 import { lateDeliveriesFor, payWeeksFor } from "../lib/late-deliveries.js";
+import { newRulesPayWeek, newRulesWeekFor } from "../lib/profit-share-pay.js";
+import { emptyRepWeek, managerNewRulesSnapshot, withNewRulesPay } from "../lib/profit-share-bonus.js";
 import { QUESTION_COLUMNS, mapQuestion, notifyManagers, notifyOwner, openQuestionCount, questionsForWeek, syncAutoQuestions, type QuestionMessage } from "../lib/review-questions.js";
 import { addDaysToDateKey, sundayWeekStartForDateKey, lagosDateKey, weekEndFromStart } from "../lib/sales-bonus-engine.js";
 import { FIRST_REPORT_WEEK,
@@ -581,6 +583,8 @@ router.get("/mine", requireScopedRep, async (req, res) => {
       reviewBonusesForWeek(orgId, branchId, [repId], addDaysToDateKey(weekStart, -7)),
       flaggedOrdersFor(orgId, repId, weekStart)
     ]);
+    // New bonus rules (step 3): this rep's money for the week, when the week is paid on them.
+    const newRulesWeek = await newRulesWeekFor(orgId, branchId, weekStart, repId);
     const [corrections, auditRows] = report
       ? await Promise.all([
           supabase.from("weekly_report_corrections").select(CORRECTION_COLUMNS)
@@ -615,6 +619,8 @@ router.get("/mine", requireScopedRep, async (req, res) => {
       lateDeliveries,
       // Orders that may be charged at the review, so the rep can explain them first.
       flaggedOrders,
+      // Paid on the new bonus rules (weeks from 3 Jan 2027, Owner switch on): this rep's money only.
+      newRules: newRulesWeek ? { reps: newRulesWeek.reps.filter((row) => row.repId === repId) } : null,
       // Last week must reach the owner before this one can be sent.
       gate,
       // Flags are for the owner. The rep sees returns, not flags.
@@ -751,13 +757,19 @@ router.post("/mine/submit", requireRole("Sales Rep"), async (req, res) => {
       }
     }
 
+    // Weeks paid on the new bonus rules: the server works out the bonus
+    // itself and freezes that, whatever the browser sent (step 3, 2 Jan 2027).
+    const payWeek = await newRulesPayWeek(orgId, branchId, weekStart, req.user!.id);
+    const money = payWeek ? payWeek.reps.find((row) => row.repId === req.user!.id) ?? emptyRepWeek(req.user!.id, String((snapshot as any)?.repName ?? "")) : null;
+    const frozenSnapshot = money && (snapshot as any)?.totals ? withNewRulesPay(snapshot as any, money) : snapshot;
+
     const now = new Date().toISOString();
     const isResubmit = report.status === "returned";
     const { data: updated, error: updateError } = await supabase
       .from("rep_weekly_reports")
       .update({
         status: "submitted",
-        snapshot,
+        snapshot: frozenSnapshot,
         rep_note: note ?? null,
         submit_count: Number(report.submit_count ?? 0) + 1,
         submitted_at: now,
@@ -791,7 +803,7 @@ router.post("/mine/submit", requireRole("Sales Rep"), async (req, res) => {
       }
     }
 
-    const totals = (snapshot as any)?.totals ?? {};
+    const totals = (frozenSnapshot as any)?.totals ?? {};
     await audit(req, {
       branchId, weekStart, action: isResubmit ? "rep_resubmitted" : "rep_submitted",
       repReportId: report.id, repId: req.user!.id,
@@ -1049,6 +1061,8 @@ router.get("/week", requireRole(...LEADERSHIP), async (req, res) => {
       questions: questions ?? [],
       questionsReady: questions !== null,
       lateDeliveries,
+      // Paid on the new bonus rules (weeks from 3 Jan 2027, Owner switch on): every rep's money.
+      newRules: await newRulesWeekFor(orgId, branchId, weekStart),
       funds: funds.map(({ manager, fund }) => ({
         managerId: manager.id,
         managerName: manager.name,
@@ -1633,6 +1647,28 @@ router.post("/company/submit", requireRole(...REVIEWERS), async (req, res) => {
     const openAppeals = await undecidedAppealCount(orgId, branchId, weekStart);
     if (openAppeals > 0) throw httpError(409, `${openAppeals} fine appeal${openAppeals === 1 ? " is" : "s are"} still undecided. Keep or cancel ${openAppeals === 1 ? "it" : "them"} first (a fine the owner charged waits for the owner).`);
 
+    // Weeks paid on the new bonus rules: the manager's bonus is worked out
+    // here from every rep's money and their sent report rates (step 3).
+    let managerSnapshot: unknown = managerBonusSnapshot;
+    const payWeek = await newRulesPayWeek(orgId, branchId, weekStart);
+    if (payWeek) {
+      const { data: sent, error: sentError } = await supabase.from("rep_weekly_reports").select("rep_id, snapshot")
+        .eq("org_id", orgId).eq("branch_id", branchId).eq("week_start", weekStart);
+      if (sentError) throw sentError;
+      const repRates: Record<string, number> = {};
+      for (const row of sent ?? []) {
+        const rate = Number((row as any).snapshot?.totals?.deliveryRate);
+        if (Number.isFinite(rate)) repRates[String((row as any).rep_id)] = rate;
+      }
+      const teamRate = Number((managerBonusSnapshot as any)?.deliveryRate ?? (companySnapshot as any)?.totals?.deliveryRate ?? 0);
+      managerSnapshot = managerNewRulesSnapshot({
+        teamRate: Number.isFinite(teamRate) ? teamRate : 0,
+        reps: payWeek.reps,
+        repRates,
+        previousAddOnProfit: payWeek.previousAddOnProfit
+      });
+    }
+
     const now = new Date().toISOString();
     const { data: updated, error } = await supabase.from("company_weekly_reports")
       .update({
@@ -1643,7 +1679,7 @@ router.post("/company/submit", requireRole(...REVIEWERS), async (req, res) => {
           ...companySnapshot,
           funds: funds.map(({ manager, fund }) => ({ managerId: manager.id, managerName: manager.name, totals: fund.totals, varianceExplanation: fund.week?.variance_explanation ?? null }))
         },
-        manager_bonus_snapshot: managerBonusSnapshot ?? null,
+        manager_bonus_snapshot: managerSnapshot ?? null,
         submit_count: Number(company.submit_count ?? 0) + 1,
         submitted_by: req.user!.id,
         submitted_at: now,
