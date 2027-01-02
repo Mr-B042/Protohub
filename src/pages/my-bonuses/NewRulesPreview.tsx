@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
-import { bonusPreviewApi, type BonusPreviewWeek } from "../../lib/api";
-import { PROFIT_SHARE_FIRST_WEEK, managerNewPay, repNewPay, type RepNewPay } from "../../lib/profit-share-bonus";
+import { bonusPreviewApi, featureSwitchesApi, type BonusPreviewWeek } from "../../lib/api";
+import { PROFIT_SHARE_FIRST_WEEK, managerNewPay, repNewPay } from "../../lib/profit-share-bonus";
 import { Empty, Panel, card, td, th } from "./kit";
+import { ManagerLines, RepLines } from "./NewRulesLines";
 
 /**
  * New bonus rules, side by side with today's pay (Bright, 2 Jan 2027, step 1).
@@ -20,8 +21,6 @@ type Props = {
   oldHeadOfSales: { name: string; amount: number } | null;
 };
 
-const pct = (share: number) => `${Math.round(share * 10000) / 100}%`;
-
 export default function NewRulesPreview(p: Props) {
   const { money, weekStart } = p;
   const [data, setData] = useState<BonusPreviewWeek | null>(null);
@@ -29,6 +28,32 @@ export default function NewRulesPreview(p: Props) {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [tries, setTries] = useState(0);
+  // Owner's switch: show the new rules on the reps' and manager's My Bonuses pages.
+  const [staffOn, setStaffOn] = useState<boolean | null>(null);
+  const [staffBusy, setStaffBusy] = useState(false);
+  const [staffMsg, setStaffMsg] = useState("");
+  useEffect(() => {
+    let live = true;
+    featureSwitchesApi.list()
+      .then((result) => { if (live) setStaffOn(result.switches.find((row) => row.key === "bonus.new_rules_staff")?.on ?? false); })
+      .catch(() => { if (live) setStaffOn(null); });
+    return () => { live = false; };
+  }, []);
+  const flipStaff = async () => {
+    if (staffOn === null) return;
+    setStaffBusy(true);
+    setStaffMsg("");
+    try {
+      const result = await featureSwitchesApi.set("bonus.new_rules_staff", !staffOn);
+      const on = result.switches.find((row) => row.key === "bonus.new_rules_staff")?.on ?? false;
+      setStaffOn(on);
+      setStaffMsg(on ? "Reps and the manager now see the new-rules preview on My Bonuses (weeks from 3 Jan 2027)." : "Hidden from reps and the manager again.");
+    } catch (err) {
+      setStaffMsg(`Could not change it. ${(err as Error)?.message ?? "Try again."}`);
+    } finally {
+      setStaffBusy(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -90,6 +115,18 @@ export default function NewRulesPreview(p: Props) {
         {lastYear
           ? <><b>Last year's week: paid on the old rules.</b> Last year's bonuses are still being cleared, so this week stays on today's rules. The new column is a test only.</>
           : <><b>Nothing is paid on the new column yet.</b> Pay, weekly reports and payroll still follow today's rules. The new rules start from the week of 3 Jan 2027 once you switch them on.</>}
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-[13.5px] font-bold text-gray-900 dark:text-white">Show the preview to staff</p>
+          <p className="m-0 text-[12px] text-gray-500">Reps and the manager see their own new-rules pay next to today's on My Bonuses, for weeks from 3 Jan 2027. Pay is unchanged either way.</p>
+          {staffMsg ? <p className="m-0 mt-1 text-[12px] font-semibold text-violet-800">{staffMsg}</p> : null}
+        </div>
+        <button type="button" role="switch" aria-checked={Boolean(staffOn)} aria-label={`Show the preview to staff: ${staffOn ? "on" : "off"}`}
+          disabled={staffBusy || staffOn === null} onClick={flipStaff}
+          className={`!min-h-0 shrink-0 rounded-full border px-3 py-1.5 text-[12.5px] font-bold disabled:opacity-60 ${staffOn ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-gray-300 bg-gray-100 text-gray-600"}`}>
+          {staffOn === null ? "…" : staffOn ? "On" : "Off"}
+        </button>
       </div>
       {error ? (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-700">
@@ -168,54 +205,5 @@ export default function NewRulesPreview(p: Props) {
         </>
       )}
     </Panel>
-  );
-}
-
-function Line({ label, value, note, money, strong }: { label: string; value: number; note?: string; money: (v: number) => string; strong?: boolean }) {
-  return (
-    <div className={`flex items-baseline justify-between gap-3 py-0.5 text-[13px] ${strong ? "mt-1 border-t border-gray-200 pt-1.5 font-black dark:border-slate-700" : ""}`}>
-      <span className="text-gray-600 dark:text-slate-400">{label}{note ? <span className="block text-[11.5px] text-gray-400">{note}</span> : null}</span>
-      <b className="shrink-0 whitespace-nowrap">{money(value)}</b>
-    </div>
-  );
-}
-
-function RepLines({ pay, m, money }: { pay: RepNewPay; m: BonusPreviewWeek["reps"][number]; money: (v: number) => string }) {
-  return (
-    <div className="grid gap-4 bg-violet-50/40 px-4 py-4 md:grid-cols-2 dark:bg-slate-800/30">
-      <div className="rounded-xl border border-gray-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-        <p className="m-0 mb-2 text-[13px] font-extrabold">The week's profit</p>
-        <Line money={money} label={`Profit from ${m.delivered} delivered orders`} note="Price − product cost − delivery fee" value={m.deliveredProfit} />
-        <Line money={money} label={`Ad cost for ${m.placed} orders placed`} value={-m.adCost} />
-        <Line money={money} label="Profit after ads" value={pay.profitAfterAds} strong />
-        <Line money={money} label="Of which add-on profit" note={`Upgrades ${money(Math.max(0, m.upsellProfit))} · cross-sells ${money(Math.max(0, m.crossSellProfit))}`} value={m.addOnProfit} />
-        {m.lateOrders ? <Line money={money} label={`${m.lateOrders} late deliveries from earlier weeks`} note="Paid this week, no second ad cost" value={m.lateProfit} /> : null}
-        <p className="m-0 mt-2 text-[12px] text-gray-500">Weekly salary {money(pay.weeklySalary)}: {pay.gateMet ? "profit after ads is above it." : "profit after ads is below it, so nothing is paid."}</p>
-      </div>
-      <div className="rounded-xl border border-gray-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-        <p className="m-0 mb-2 text-[13px] font-extrabold">New bonus</p>
-        <Line money={money} label={`Base: ${pct(pay.baseShare)} of profit (add-ons taken out)`} note={`Delivery rate ${pay.rate}%`} value={pay.base} />
-        {m.lateOrders ? <Line money={money} label={`Late deliveries at ${pct(pay.baseShare)}`} value={pay.late} /> : null}
-        <Line money={money} label={`Add-ons: ${pct(pay.addOnShare * pay.addOnFactor)} of add-on profit`} note={`${m.addOnOrders} of ${m.delivered} delivered orders had a ₦3,000+ add-on (${pay.addOnRate}%)`} value={pay.addOns} />
-        {pay.capped ? <Line money={money} label="8% limit" note={`8% of ${money(pay.cap / 0.08)}`} value={pay.cap - pay.beforeCap} /> : null}
-        <Line money={money} label="= New rules pay" value={pay.total} strong />
-        {pay.notes.length ? <ul className="m-0 mt-2 list-disc pl-5 text-[12px] text-amber-800">{pay.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-      </div>
-    </div>
-  );
-}
-
-function ManagerLines({ m, money }: { m: ReturnType<typeof managerNewPay>; money: (v: number) => string }) {
-  return (
-    <div className="bg-violet-50/40 px-4 py-4 dark:bg-slate-800/30">
-      <div className="max-w-[560px] rounded-xl border border-gray-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-        <Line money={money} label={`Team share: ${pct(m.share)} of team profit (add-ons taken out)`} note={`Team delivery rate ${m.rate}% · team profit after ads ${money(m.teamProfitAfterAds)}`} value={m.teamShare} />
-        <Line money={money} label="Add-ons: 3% + 10% of growth" note={`Team add-on profit ${money(m.teamAddOnProfit)} vs last 4 weeks' average ${money(m.addOnAverage)}`} value={m.addOns} />
-        <Line money={money} label="Weakest-rep bonus" note={m.weakestName ? `Weakest: ${m.weakestName} at ${Math.round((m.weakestRate ?? 0) * 10) / 10}%. ₦30,000 if everyone is 60%+, ₦15,000 if 55%+` : "No reps this week"} value={m.weakestBonus} />
-        {m.capped ? <Line money={money} label="7% limit" value={m.cap - m.beforeCap} /> : null}
-        <Line money={money} label="= New rules pay" value={m.total} strong />
-        {m.notes.length ? <ul className="m-0 mt-2 list-disc pl-5 text-[12px] text-amber-800">{m.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-      </div>
-    </div>
   );
 }

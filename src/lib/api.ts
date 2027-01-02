@@ -4669,8 +4669,13 @@ export type BonusPreviewWeek = {
   adSpend: number; placedAll: number; adPerOrder: number; previousAddOnProfit: number[];
   reps: BonusPreviewRep[];
 };
+export type BonusPreviewMine = { on: false; weekStart: string } | { on: true; weekStart: string; weekEnd: string; currency: string; reportDay: string; adPerOrder: number; rep: BonusPreviewRep | null };
+export type BonusPreviewTeam = { on: false; weekStart: string } | ({ on: true } & BonusPreviewWeek);
 export const bonusPreviewApi = {
-  week: (weekStart: string) => get<BonusPreviewWeek>(`/api/bonus-preview/week?weekStart=${encodeURIComponent(weekStart)}`)
+  week: (weekStart: string) => get<BonusPreviewWeek>(`/api/bonus-preview/week?weekStart=${encodeURIComponent(weekStart)}`),
+  /** A rep's own week; `on: false` while the Owner's staff switch is off or the week is last year's. */
+  mine: (weekStart: string) => get<BonusPreviewMine>(`/api/bonus-preview/mine?weekStart=${encodeURIComponent(weekStart)}`),
+  team: (weekStart: string) => get<BonusPreviewTeam>(`/api/bonus-preview/team?weekStart=${encodeURIComponent(weekStart)}`)
 };
 
 export const fineAppealsApi = {

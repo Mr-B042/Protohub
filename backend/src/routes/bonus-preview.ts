@@ -6,14 +6,21 @@ import { supabase } from "../lib/supabase.js";
 import { REPORT_ROW_CEILING } from "../lib/query-limits.js";
 import { expectedRepIdsForWeek } from "../lib/weekly-report-data.js";
 import { addDays, repMoneyForWeek, type PreviewOrder } from "../lib/profit-share-inputs.js";
+import { featureSwitchOn } from "../lib/feature-switches.js";
+import { scopeOf } from "../middleware/auth.js";
 
 /**
  * New bonus rules, side by side with today's pay (Bright, 2 Jan 2027).
- * Owner only, read-only: nothing here is saved or paid. Step 1 of the move
- * to profit-share bonuses; weeks before 3 Jan 2027 stay on the old rules.
+ * Read-only: nothing here is saved or paid. Weeks before 3 Jan 2027 stay on
+ * the old rules. Step 1: the Owner's view (/week). Step 2: each rep's own
+ * week (/mine) and the manager's team (/team), shown only while the Owner's
+ * "New bonus rules on staff pages" switch is on and only from 3 Jan 2027.
  */
 const router = Router();
-router.use(requireAuth, requireRole("Owner"));
+router.use(requireAuth);
+
+const FIRST_WEEK = "2027-01-03";
+const STAFF_SWITCH = "bonus.new_rules_staff" as const;
 
 const QuerySchema = z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 
@@ -22,16 +29,54 @@ const lagosEnd = (key: string) => new Date(`${key}T23:59:59.999+01:00`).toISOStr
 const lagosKey = (iso: string) => new Date(new Date(iso).getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
 const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 
-router.get("/week", async (req, res) => {
-  const parsed = QuerySchema.safeParse(req.query);
-  if (!parsed.success) { res.status(400).json({ error: humanFieldErrors(parsed.error) }); return; }
-  const { weekStart } = parsed.data;
-  if (new Date(`${weekStart}T12:00:00Z`).getUTCDay() !== 0) { res.status(400).json({ error: "Weeks start on a Sunday." }); return; }
-  const orgId = req.user!.orgId;
-  const branchId = req.user!.branchId;
-  if (!branchId) { res.status(400).json({ error: "Open a branch first." }); return; }
+class BadRequest extends Error { constructor(public body: unknown) { super(typeof body === "string" ? body : "Bad request"); } }
 
+function weekFrom(req: any): { weekStart: string; orgId: string; branchId: string } {
+  const parsed = QuerySchema.safeParse(req.query);
+  if (!parsed.success) throw new BadRequest(humanFieldErrors(parsed.error));
+  const { weekStart } = parsed.data;
+  if (new Date(`${weekStart}T12:00:00Z`).getUTCDay() !== 0) throw new BadRequest("Weeks start on a Sunday.");
+  const branchId = req.user!.branchId;
+  if (!branchId) throw new BadRequest("Open a branch first.");
+  return { weekStart, orgId: req.user!.orgId, branchId };
+}
+
+const fail = (res: any, error: any) => {
+  if (error instanceof BadRequest) { res.status(400).json({ error: error.body }); return; }
+  res.status(500).json({ error: error?.message ?? "Could not work out the new-rules preview." });
+};
+
+router.get("/week", requireRole("Owner"), async (req, res) => {
   try {
+    const { weekStart, orgId, branchId } = weekFrom(req);
+    res.json(await previewWeek(orgId, branchId, weekStart));
+  } catch (error: any) { fail(res, error); }
+});
+
+/** A sales rep's own week (or the rep the Owner is viewing as). Nothing about other reps. */
+router.get("/mine", async (req, res) => {
+  try {
+    const scope = scopeOf(req);
+    if (scope.role !== "Sales Rep") { res.status(403).json({ error: "Only a sales rep has this page." }); return; }
+    const { weekStart, orgId, branchId } = weekFrom(req);
+    if (weekStart < FIRST_WEEK || !(await featureSwitchOn(orgId, STAFF_SWITCH))) { res.json({ on: false, weekStart }); return; }
+    const week = await previewWeek(orgId, branchId, weekStart, scope.id);
+    const rep = week.reps.find((row) => row.repId === scope.id) ?? null;
+    res.json({ on: true, weekStart, weekEnd: week.weekEnd, currency: week.currency, reportDay: week.reportDay, adPerOrder: week.adPerOrder, rep });
+  } catch (error: any) { fail(res, error); }
+});
+
+/** The manager's team week: every rep's money plus the team's last 4 weeks of add-on profit. */
+router.get("/team", requireRole("Owner", "Admin", "Manager"), async (req, res) => {
+  try {
+    const { weekStart, orgId, branchId } = weekFrom(req);
+    if (weekStart < FIRST_WEEK || !(await featureSwitchOn(orgId, STAFF_SWITCH))) { res.json({ on: false, weekStart }); return; }
+    res.json({ on: true, ...(await previewWeek(orgId, branchId, weekStart)) });
+  } catch (error: any) { fail(res, error); }
+});
+
+async function previewWeek(orgId: string, branchId: string, weekStart: string, onlyRepId?: string) {
+  {
     const earliest = addDays(weekStart, -56); // late deliveries from up to 8 weeks back
     const growthFrom = addDays(weekStart, -28); // the 4 weeks the manager's add-on growth compares with
     const weekEnd = addDays(weekStart, 6);
@@ -85,7 +130,7 @@ router.get("/week", async (req, res) => {
     const currentRepIds = Array.from(new Set([
       ...expected,
       ...orders.filter((o) => o.placedKey >= weekStart && o.placedKey <= weekEnd && o.assigned_rep_id && nameOf.has(o.assigned_rep_id)).map((o) => o.assigned_rep_id as string)
-    ]));
+    ])).filter((id) => !onlyRepId || id === onlyRepId);
 
     const spendFor = (ws: string) => (expensesResult.data ?? [])
       .filter((row: any) => row.date >= ws && row.date <= addDays(ws, 6))
@@ -93,7 +138,7 @@ router.get("/week", async (req, res) => {
     const placedFor = (ws: string) => orders.filter((o) => o.placedKey >= ws && o.placedKey <= addDays(ws, 6)).length;
 
     const current = repMoneyForWeek({ weekStart, orders, placedAll: placedFor(weekStart), adSpend: spendFor(weekStart), costOf, repIds: currentRepIds });
-    const previousAddOnProfit = [4, 3, 2, 1].map((back) => {
+    const previousAddOnProfit = onlyRepId ? [] : [4, 3, 2, 1].map((back) => {
       const ws = addDays(weekStart, -7 * back);
       const week = repMoneyForWeek({ weekStart: ws, orders, placedAll: placedFor(ws), adSpend: spendFor(ws), costOf, repIds: branchRepIds });
       return Math.round(week.reps.reduce((sum, rep) => sum + rep.addOnProfit, 0));
@@ -105,7 +150,7 @@ router.get("/week", async (req, res) => {
     if (payError) throw payError;
     const salaryOf = new Map((pay ?? []).map((row: any) => [row.user_id as string, num(row.fixed_salary)]));
 
-    res.json({
+    return {
       weekStart, weekEnd, currency,
       reportDay: addDays(weekStart, 9),
       adSpend: Math.round(spendFor(weekStart)),
@@ -120,10 +165,8 @@ router.get("/week", async (req, res) => {
         upsellProfit: Math.round(rep.upsellProfit), crossSellProfit: Math.round(rep.crossSellProfit),
         addOnProfit: Math.round(rep.addOnProfit), lateProfit: Math.round(rep.lateProfit)
       })).sort((a, b) => a.name.localeCompare(b.name))
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error?.message ?? "Could not work out the new-rules preview." });
+    };
   }
-});
+}
 
 export default router;
