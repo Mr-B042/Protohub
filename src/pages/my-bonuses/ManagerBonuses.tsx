@@ -35,6 +35,8 @@ type Props = {
   byRep: Array<{ name: string; orders: number; profit: number }>;
   weeks: MgrWeek[];
   loading: boolean; error: string; onRetry: () => void;
+  /** New bonus rules preview (2 Jan 2027); only while the Owner's staff switch is on. */
+  newRules?: ReactNode;
 };
 
 const change = (v: number | null, unit = "%") => (v === null ? null : <span className={v >= 0 ? "text-emerald-700" : "text-rose-600"}>{v >= 0 ? "+" : ""}{v}{unit} vs last week</span>);
@@ -53,6 +55,7 @@ export default function ManagerBonuses(p: Props) {
       <PageHead title={<>My Bonuses <span className="text-gray-400">·</span> Manager</>} sub="My weekly, growth and monthly challenge bonuses" />
       {p.dateBar ?? <PeriodPills options={["this_week", "last_week", "last_4", "this_month", "custom"]} value={p.period} onChange={p.onPeriod} custom={p.customPicker} />}
       <LoadState loading={p.loading && !w} error={p.error} onRetry={p.onRetry} />
+      {p.newRules ?? null}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Left column */}

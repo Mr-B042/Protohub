@@ -50,6 +50,8 @@ type Props = {
   onOpenOrder: (orderId: string) => void;
   /** Head of Sales only: the "My sales bonus | Head of Sales bonus" switch and the page subtitle. */
   tabs?: ReactNode; roleLabel?: string;
+  /** New bonus rules preview (2 Jan 2027); only while the Owner's staff switch is on. */
+  newRules?: ReactNode;
 };
 
 const sumBy = <T,>(rows: T[], pick: (r: T) => number) => rows.reduce((s, r) => s + (pick(r) || 0), 0);
@@ -135,6 +137,8 @@ export default function SalesRepBonuses(p: Props) {
         <Kpi icon={CircleDollarSign} label="Average order" value={money(f.aov)} sub="per delivered order" />
         <Kpi icon={Layers} label="Upsells / Add-ons" value={addOns} sub={<span className="font-bold text-emerald-700">{f.upsells} upsell · {f.crossSells} cross-sell</span>} />
       </div>
+
+      {p.newRules ?? null}
 
       {/* Row 2: eligibility + where the bonus comes from */}
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

@@ -326,6 +326,8 @@ const RecoveryBonuses = lazyPage(() => import("./pages/my-bonuses/RecoveryBonuse
 const SalesCloserBonuses = lazyPage(() => import("./pages/my-bonuses/SalesCloserBonuses"));
 const StaffBonuses = lazyPage(() => import("./pages/my-bonuses/StaffBonuses"));
 const NewRulesPreview = lazyPage(() => import("./pages/my-bonuses/NewRulesPreview"));
+const RepNewRulesCard = lazyPage(() => import("./pages/my-bonuses/MyNewRules").then((m) => ({ default: m.RepNewRulesCard })));
+const ManagerNewRulesCard = lazyPage(() => import("./pages/my-bonuses/MyNewRules").then((m) => ({ default: m.ManagerNewRulesCard })));
 const StockCheckPage = lazyPage(() => import("./pages/stock-check/StockCheckPage"));
 const EmailMarketingPage = lazyPage(() => import("./pages/email-marketing/EmailMarketingPage"));
 const SalesCloserWorkspacePage = lazyPage(() => import("./pages/SalesCloserWorkspacePage").then((m) => ({ default: m.SalesCloserWorkspacePage })));
@@ -33855,6 +33857,12 @@ export function App({ onLogout }: { onLogout?: () => void }) {
         tabs={headTabs} roleLabel={headTabs ? "Head of Sales" : undefined}
         weeks={weeks} before={before} history={history} challenges={challenges} team={myTeamChallenge}
         loading={loadingWeek} error={weeklyError} onRetry={weeklyRefresh}
+        newRules={weeks.length === 1 ? (
+          <RepNewRulesCard weekStart={weeks[0].weekStart} money={(value) => formatMoney(value)}
+            rate={weeks[0].snapshot ? weeks[0].snapshot.totals.deliveryRate : null}
+            // Before fines: fines come off the same way under both rules.
+            oldPay={weeks[0].snapshot ? Math.round(weeks[0].snapshot.totals.finalBonus + (weeks[0].snapshot.totals.fines ?? 0)) : null} />
+        ) : undefined}
         onOpenOrder={(orderId) => { setSelectedOrderId(orderId); setModal("orderDetails"); }} />
     );
   };
@@ -34306,8 +34314,27 @@ export function App({ onLogout }: { onLogout?: () => void }) {
     const metrics = detail?.metrics;
     const pctChange = (now: number, before: number | undefined | null) => (before ? Math.round(((now - before) / Math.abs(before)) * 100) : null);
     const multi = wanted.length > 1;
+    // New bonus rules preview: the manager's old pay and each rep's report rate for the detail week.
+    const mgrWeek = weeklyWeek && weeklyWeek.weekStart === detailWeek ? weeklyWeek : null;
+    const mgrFrozen = mgrWeek?.company && mgrWeek.company.status !== "open" ? mgrWeek.company.managerBonusSnapshot as ManagerBonusPreview | null | undefined : null;
+    const mgrOld = mgrFrozen ?? withManagerUpsellBonus(toManagerBonusPreview(detail));
+    const reportRates: Record<string, number> = {};
+    if (mgrWeek) {
+      const repIds = Array.from(new Set([...(mgrWeek.expectedRepIds ?? []), ...mgrWeek.repReports.map((report) => report.repId)]));
+      for (const repId of repIds) {
+        const report = mgrWeek.repReports.find((item) => item.repId === repId) ?? null;
+        const frozen = report && report.status !== "draft" && report.snapshot ? report.snapshot as WeeklyReportSnapshot : null;
+        const snap = frozen ?? buildWeeklyRepSnapshot({ id: repId, name: users.find((user) => user.id === repId)?.name ?? "Rep" }, detailWeek, mgrWeek.fines ?? [], mgrWeek.previousFines ?? [], mgrWeek.adjustments ?? [], mgrWeek.previousAdjustments ?? [], mgrWeek.logMisses ?? [], mgrWeek.previousLogMisses ?? [], mgrWeek.carriedFines?.[repId] ?? 0, mgrWeek.reviewBonuses ?? [], mgrWeek.previousReviewBonuses ?? []);
+        if (snap) reportRates[repId] = snap.totals.deliveryRate;
+      }
+    }
     return (
       <ManagerBonuses
+        newRules={
+          <ManagerNewRulesCard weekStart={detailWeek} money={(value) => formatMoney(value)}
+            teamRate={mgrOld ? Number(mgrOld.deliveryRate) || null : null} oldTotal={mgrOld ? Math.round(mgrOld.total) : null}
+            reportRates={reportRates} />
+        }
         money={(value) => formatMoney(value)}
         period={myBonusPeriod} onPeriod={setMyBonusPeriod}
         customPicker={myBonusCustomPicker()} dateBar={renderMyBonusDateBar()}

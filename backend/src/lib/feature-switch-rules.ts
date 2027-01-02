@@ -6,6 +6,11 @@ export const FEATURE_SWITCHES = [
     key: "lists.slim",
     label: "Lighter order and cart lists",
     detail: "Lists download only the fields they show, in a shorter format. Off = the lists download exactly as before."
+  },
+  {
+    key: "bonus.new_rules_staff",
+    label: "New bonus rules on staff pages",
+    detail: "Sales reps and the manager see what the new bonus rules would pay them, next to today's pay, on My Bonuses (weeks from 3 Jan 2027). Preview only: pay is unchanged. Off = hidden."
   }
 ] as const;
 export type FeatureSwitchKey = typeof FEATURE_SWITCHES[number]["key"];
